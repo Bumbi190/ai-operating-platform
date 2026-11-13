@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import { OSPage } from '@/components/platform/os'
+import { OSPage } from '@/components/platform/os/OSPage'
 
 export const metadata: Metadata = { title: 'Crypto Lab · Paper Trading · Omnira' }
 export const dynamic = 'force-dynamic'

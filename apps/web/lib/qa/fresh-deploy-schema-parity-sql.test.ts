@@ -87,7 +87,8 @@ const MIGRATION_DIRS = [
 /** Supabase gives every new public table these grants. Reproducing that default is
  *  the whole point: without it a fresh DB looks safe for the wrong reason. */
 const SUPABASE_DEFAULTS = `
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 create extension if not exists "uuid-ossp";
 do $$ begin
   if not exists (select 1 from pg_roles where rolname='service_role') then begin create role service_role; exception when duplicate_object or unique_violation then null; end; end if;

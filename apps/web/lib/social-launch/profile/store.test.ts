@@ -18,8 +18,9 @@ it('saves exact project context without creating posts, bindings or authority',a
  const v=await saveSocialProfile(db,f.p,input(f));expect(v.revision!.profile).toEqual(f.profile);expect(v.revision!.sequence).toBe(1);expect(v.revision!.sha256).toMatch(/^[a-f0-9]{64}$/);expect(v.workspaceUrl).toBe('/projects/profile-'+f.projectId+'/social#profile')
  expect(testSql("select count(*) from social_content_posts where project_id='"+f.projectId+"';")).toBe('0');expect(testSql("select count(*) from social_account_bindings where project_id='"+f.projectId+"';")).toBe('0')
 })
-it('refuses foreign users, omitted allowed scope and another project conversation',async()=>{
+it('refuses foreign users, omitted allowed scope and foreign source conversations',async()=>{
  const f=profileFixture(),other=profileFixture()
+ testSql("update conversations set user_id='20000000-0000-4000-8000-000000000002' where id='"+other.conversationId+"';")
  await expect(readSocialProfile(db,{...f.p,userId:randomUUID()},{projectId:f.projectId})).rejects.toMatchObject({code:'NOT_FOUND'})
  await expect(readSocialProfile(db,{...f.p,allowedProjectIds:[]},{projectId:f.projectId})).rejects.toMatchObject({code:'NOT_FOUND'})
  await expect(saveSocialProfile(db,f.p,{...input(f),conversationId:other.conversationId})).rejects.toMatchObject({code:'NOT_FOUND'})

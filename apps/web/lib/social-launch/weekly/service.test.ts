@@ -29,8 +29,11 @@ it('saves a complete derived four-post set and preserves an identical retry',asy
  const rpc=vi.fn(async(name:string)=>({data:name==='social_weekly_context'?r:saved,error:null}));
  const drafts=saved.posts.map(x=>({...x,assetId:id,title:'Family activity',text:'Verified project facts for this test',sourceReferences:['profile:'+'b'.repeat(64)]}));
  const input:any={...scope,generation:1,contextHash:'a'.repeat(64),idempotencyKey:'save',drafts};
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-26T10:00:00Z'));
+ try{
  expect(await prepareWeeklyDrafts({rpc} as any,p,input)).toEqual(saved);
  const args:any=rpc.mock.calls.find(c=>c[0]==='social_weekly_save');expect(args).toBeTruthy();
  r.preparation=saved;r.content.posts=saved.posts.map((x,i)=>({id:'saved'+i,revision:{id:'rev'+i,draft:{channel:x.channel,scheduledAt:x.slotKey.startsWith('2026-11-03')?'2026-11-03T16:00:00Z':'2026-11-06T19:30:00Z'}}}));
  expect(await prepareWeeklyDrafts({rpc} as any,p,input)).toEqual(saved)
+ }finally{vi.useRealTimers()}
 });

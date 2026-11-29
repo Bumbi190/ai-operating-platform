@@ -2,14 +2,18 @@ name: Project dashboard review
 on:
   pull_request:
     paths:
+      - 'apps/web/app/(platform)/dashboard/**'
+      - 'apps/web/app/(platform)/projects/**/page.tsx'
       - 'apps/web/components/platform/overview/**'
+      - 'apps/web/components/platform/vnext/MobileMenuLink.tsx'
+      - 'apps/web/lib/nav/breadcrumbs.ts'
+      - 'apps/web/lib/qa/chat-workflow-read-isolation.test.ts'
       - 'apps/web/lib/overview/**'
       - 'apps/web/app/api/chat/route.ts'
       - 'apps/web/lib/atlas/runtime.tsx'
       - 'apps/web/components/platform/Sidebar.tsx'
       - 'apps/web/components/platform/vnext/AtlasMobileNav.tsx'
       - 'apps/web/e2e/atlas-overview-messenger-entry.tsx'
-      - 'apps/web/app/(platform)/projects/**/statistics/**'
       - 'apps/web/lib/qa/project-statistics.test.ts'
       - 'apps/web/e2e/atlas-overview-dashboard.spec.ts'
       - '.github/workflows/project-dashboard-review.yml'
@@ -32,7 +36,7 @@ jobs:
       - run: npm run typecheck --workspace web
       - name: Check project metrics, navigation and isolation
         working-directory: apps/web
-        run: npx vitest run lib/qa/project-statistics.test.ts lib/qa/overview-*.test.ts lib/qa/breadcrumbs.test.ts
+        run: npx vitest run lib/qa/project-statistics.test.ts lib/qa/overview-*.test.ts lib/qa/breadcrumbs.test.ts lib/qa/chat-workflow-read-isolation.test.ts
       - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium

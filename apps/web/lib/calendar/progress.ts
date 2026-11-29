@@ -25,6 +25,22 @@ export function calendarProgress(entry:CalendarEntry):CalendarProgress{
    const link=entry.linkedWorkflow;
    return link?state(link.tone,link.label):state('review','Flödet behöver kontrolleras');
   }
+   if(entry.linkedRun){
+   switch(entry.linkedRun.status){
+    case 'pending':return state('waiting','Körning i kö');
+    case 'running':return state('waiting','Körning pågår');
+    case 'awaiting_approval':return state('review','Körning väntar på godkännande');
+    case 'done':return entry.linkedRun.resultSaved
+     ?state('success','Körning klar · resultat sparat')
+     :entry.linkedRun.websitePreviewHref
+      ?state('review','Förhandsvisning sparad')
+      :state('review','Körning avslutad · resultat saknas');
+    case 'failed':return state('error','Körning misslyckades');
+    case 'cancelled':return state('neutral','Körning avbruten');
+    case 'rejected':return state('review','Körning avvisad');
+    default:return state('review','Körningens resultat behöver kontrolleras');
+   }
+  }
   const status=entry.manualEvent.workStatus;
   if(status==='done')return state('success','Klart');
   if(status==='in_progress')return state('waiting','Pågår');
@@ -41,6 +57,7 @@ export function calendarProgress(entry:CalendarEntry):CalendarProgress{
  return state('neutral','Status okänd');
 }
 export function calendarResponsibility(entry:CalendarEntry):string|null{
+ if(entry.source.kind==='manual'&&entry.linkedRun)return 'Atlas';
  if(entry.source.kind==='manual'&&entry.manualEvent?.kind==='work_block')return entry.manualEvent.responsibility==='atlas_planned'?'Atlas – planerat':'Du';
  if(entry.source.kind==='workflow')return 'Atlas-flöde';
  if(entry.source.kind==='social'&&entry.source.jobId!==null)return 'Publiceringsflöde';

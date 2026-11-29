@@ -169,8 +169,7 @@ export function AtlasRuntimeProvider({
   const pathname = usePathname()
 
   // Synk pathname i ref så att async-funktioner alltid läser aktuellt värde
-  const pathnameRef = useRef(pathname)
-  pathnameRef.current = pathname
+
 
   // ── Mount-skydd (SSR-säkerhet) ────────────────────────────────────────────
   const [mounted, setMounted] = useState(false)
@@ -735,7 +734,7 @@ export function AtlasRuntimeProvider({
           serverTiming=mergeServerTiming(serverTiming,{contextMs:d.contextMs as number,firstTokenMs:d.firstTokenMs as number,serverTotalMs:d.serverTotalMs as number})
         }else if(d.event==='navigate'&&typeof d.href==='string'){
           setExecutiveState('delegating')
-          if(d.href.split('?')[0]!==pathnameRef.current)openWorkspace(d.href)
+          if(d.href!==window.location.pathname+window.location.search)openWorkspace(d.href)
         }else if(d.event==='tool_call'&&typeof d.tool==='string'&&ATLAS_ACTION_TOOL_NAMES.has(d.tool)){
           beginExecution(d.tool)
         }else if(d.event==='tool_result'&&typeof d.tool==='string'&&ATLAS_ACTION_TOOL_NAMES.has(d.tool)){
@@ -801,7 +800,7 @@ export function AtlasRuntimeProvider({
   function handleVoiceEvent(event: StreamEvent, id: string) {
     if (event.event === 'navigate' && typeof event.href === 'string') {
       setExecutiveState('delegating')
-      if (event.href.split('?')[0] !== pathnameRef.current) openWorkspace(event.href)
+      if (event.href !== window.location.pathname+window.location.search) openWorkspace(event.href)
     } else if (event.event === 'tool_call' && typeof event.tool === 'string' && ATLAS_ACTION_TOOL_NAMES.has(event.tool)) {
       beginExecution(event.tool)
     } else if (event.event === 'tool_result' && typeof event.tool === 'string' && ATLAS_ACTION_TOOL_NAMES.has(event.tool)) {

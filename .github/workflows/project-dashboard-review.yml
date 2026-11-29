@@ -1,0 +1,47 @@
+name: Project dashboard review
+on:
+  pull_request:
+    paths:
+      - 'apps/web/components/platform/overview/**'
+      - 'apps/web/lib/overview/**'
+      - 'apps/web/app/api/chat/route.ts'
+      - 'apps/web/lib/atlas/runtime.tsx'
+      - 'apps/web/components/platform/Sidebar.tsx'
+      - 'apps/web/components/platform/vnext/AtlasMobileNav.tsx'
+      - 'apps/web/e2e/atlas-overview-messenger-entry.tsx'
+      - 'apps/web/app/(platform)/projects/**/statistics/**'
+      - 'apps/web/lib/qa/project-statistics.test.ts'
+      - 'apps/web/e2e/atlas-overview-dashboard.spec.ts'
+      - '.github/workflows/project-dashboard-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: dashboard-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck --workspace web
+      - name: Check project metrics, navigation and isolation
+        working-directory: apps/web
+        run: npx vitest run lib/qa/project-statistics.test.ts lib/qa/overview-*.test.ts lib/qa/breadcrumbs.test.ts
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Review desktop, mobile and conversation navigation
+        working-directory: apps/web
+        run: npx playwright test --config playwright.atlas-overview-messenger.config.ts e2e/atlas-overview-dashboard.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-review
+          path: .superpowers/sdd/2026-10-15-atlas-overview-messenger-plan/overview-*.png
+          include-hidden-files: true

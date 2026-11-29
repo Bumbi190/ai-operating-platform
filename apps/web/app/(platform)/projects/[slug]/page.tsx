@@ -7,6 +7,7 @@ import {
 } from '@/lib/atlas/project-analytics/analysis-review-contract'
 import { hashAnalysisSource } from '@/lib/atlas/project-analytics/analysis-source-binding'
 import { HANDLARBORSEN_INSIGHT_RULE_VERSION } from '@/lib/atlas/project-analytics/handlarborsen-insights'
+import Link from 'next/link'
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
@@ -54,6 +55,7 @@ export default async function ProjectPage({ params }: { params: { slug: string }
 
   return (
     <Suspense fallback={<ProjectCommandCenterLoading name={project.name} color={project.color} />}>
+      <Link className="inline-flex m-4 px-4 py-2 rounded-full border border-cyan-300/30 text-cyan-200" href={'/projects/'+encodeURIComponent(slug)+'/statistics'}>Projektstatistik ↗</Link>
       <LoadedProjectCommandCenter project={project} />
     </Suspense>
   )

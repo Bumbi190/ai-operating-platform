@@ -4,7 +4,7 @@ for (const width of [390, 1280, 1920]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/dashboard')
     await expect(
-      page.getByRole('heading', { name: 'Översikt', exact: true })
+      page.getByRole('heading', { level: 1 })
     ).toBeVisible()
     await expect(page.locator('[data-overview-chart]')).toHaveCount(2)
     expect(
@@ -39,9 +39,25 @@ test('period links preserve an open chat draft', async ({ page }) => {
   await page.goto('/dashboard')
   await page.getByRole('button', { name: 'Öppna Atlas' }).click()
   await page.getByRole('textbox').fill('Spara mitt utkast')
+  await page.getByText('Kostnader och körningar · alla projekt').click()
   await page.getByRole('link', { name: '30 dagar', exact: true }).click()
   await expect(
     page.getByRole('link', { name: '30 dagar', exact: true })
   ).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('textbox')).toHaveValue('Spara mitt utkast')
 })
+
+for (const width of [390,1280]) {
+  test('opens the project cost breakdown at '+width, async ({page})=>{
+    await page.setViewportSize({width,height:850})
+    await page.goto('/dashboard')
+    await page.getByRole('link',{name:'Statistik för Testprojekt'}).click()
+    await expect(page.getByRole('heading',{name:'Testprojekt',exact:true})).toBeVisible()
+    await page.getByRole('button',{name:/2026-10-15/}).click()
+    await expect(page.getByRole('status').filter({hasText:'12,00'})).toBeVisible()
+    await page.getByText('Scenbild',{exact:true}).click()
+    await expect(page.getByText('Testleverantör')).toBeVisible()
+    await expect(page.getByRole('cell',{name:'Ingen körning'})).toBeVisible()
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

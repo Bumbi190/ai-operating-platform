@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import { AtlasChatConversation } from '../components/platform/vnext/AtlasChatConversation'
 import { AtlasHomeVNext } from '../components/platform/vnext/AtlasHomeVNext'
 import type { AtlasHomeViewModel } from '../lib/atlas/home-view-model'
+import { ProjectStatistics } from '../components/platform/overview/ProjectStatistics'
 import { OverviewDashboard } from '../components/platform/overview/OverviewDashboard'
 import { overviewFixture } from './atlas-overview-messenger-model'
 import { createRoot } from 'react-dom/client'
@@ -94,6 +95,12 @@ function Workspace() {
               params.has('fixture-empty')
             )}
           />
+        ) : path === '/projects/test-project/statistics' ? (
+          <ProjectStatistics stats={{
+            name:'Testprojekt',slug:'test-project',period:7,dates:['2026-10-15'],running:0,
+            agents:[{id:'a',name:'Testagent',model:'Testmodell',inRunningWorkflow:false}],
+            costs:{total:12,days:[{date:'2026-10-15',amount:12}],lines:[{operation:'Scenbild',agent:'Testagent',provider:'Testleverantör',model:'Testmodell',count:2,amount:12}]}
+          }} />
         ) : path.startsWith('/chat/') ? (
           <AtlasChatConversation model={chatModel} />
         ) : path === '/atlas' ? (

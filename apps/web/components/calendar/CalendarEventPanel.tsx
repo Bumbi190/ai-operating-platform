@@ -36,13 +36,19 @@ export function CalendarEventPanel({state:s,undated}:{state:CalendarWorkspaceSta
  const detailSource=undated?.source??s.selected?.contentSource??s.selected?.source;
  const field=(key: keyof NonNullable<typeof f>,value:string|boolean)=>s.patchForm({[key]:value});
  const shownTime=s.selected?.time;
+ const selected=s.selected;
+ const manualSource=selected?.source.kind==='manual'?selected.source:null;
+ // Refresh the run link without advancing the editor's optimistic lock version.
+ const linkedRun=manualSource?s.model.entries.find(entry=>entry.id===selected?.id
+  &&entry.source.kind==='manual'&&entry.source.version===manualSource.version)?.linkedRun:undefined;
+ const summary=selected?{...selected,linkedRun}:null;
  return <aside className={styles.panel} role="dialog" aria-modal="false" aria-labelledby="calendar-panel-title" ref={panel}>
   <div className={styles.panelTop}><div><p className={styles.eyebrow}>{social||source==='media'?'Publicering':s.selected?'Kalenderhändelse':'Ny kalenderhändelse'}</p><h2 id="calendar-panel-title">{undated?.title??s.selected?.title??'Boka en stund'}</h2></div><button type="button" aria-label="Stäng panel" className={styles.iconButton} onClick={s.closePanel}><X size={20}/></button></div>
-  {s.selected&&<div className={styles.sourceSummary}><span>{calendarStatus(s.selected)}</span>{shownTime?.kind==='timed'?<p>{stockholmMinute(shownTime.startUtc).replace('T',' kl ')}{shownTime.endUtc?' – '+stockholmMinute(shownTime.endUtc).replace('T',' kl '):' · sluttid saknas'}</p>:shownTime?.kind==='all_day'?<p>{source==='media'?'Datum: ':'Heldag från '}{shownTime.startDate}</p>:null}
-   {calendarResponsibility(s.selected)&&<p>{manual?'Planerat ansvar':'Utförs av'}: {calendarResponsibility(s.selected)}</p>}
+  {s.selected&&<div className={styles.sourceSummary}><span>{calendarStatus(summary!)}</span>{shownTime?.kind==='timed'?<p>{stockholmMinute(shownTime.startUtc).replace('T',' kl ')}{shownTime.endUtc?' – '+stockholmMinute(shownTime.endUtc).replace('T',' kl '):' · sluttid saknas'}</p>:shownTime?.kind==='all_day'?<p>{source==='media'?'Datum: ':'Heldag från '}{shownTime.startDate}</p>:null}
+   {calendarResponsibility(summary!)&&<p>{manual?'Planerat ansvar':'Utförs av'}: {calendarResponsibility(summary!)}</p>}
    {s.selected.linkedWorkflow&&<p>{s.selected.linkedWorkflow.title}. Planeringsflöde; detta bekräftar inte att material har producerats.</p>}
    {source==='media'&&<p>{s.selected.dateBasis==='first_publication'?'Första publicering · kanalernas egna utfall visas nedan.':s.selected.dateBasis==='reported_publication'?'Rapporterad publicering · kvitto saknas.':s.selected.dateBasis==='approval'?'Godkännandedatum · ingen fast publiceringstid.':'Nyhetens skapandedatum · ingen fast publiceringstid.'}</p>}
-   {calendarProgress(s.selected).needsAttention&&source!=='media'&&!social&&<p>Öppna källan nedan för att granska läget och nästa steg.</p>}
+   {calendarProgress(summary!).needsAttention&&source!=='media'&&!social&&<p>Öppna källan nedan för att granska läget och nästa steg.</p>}
    {s.selected.pendingChange&&<p>Föreslagen tid: {s.selected.pendingChange.time.kind==='timed'?stockholmMinute(s.selected.pendingChange.time.startUtc).replace('T',' kl '):s.selected.pendingChange.time.startDate}</p>}
   </div>}
   {undated&&<p className={styles.help}>Datum saknas · ingen publiceringstid har antagits.</p>}
@@ -93,6 +99,8 @@ export function CalendarEventPanel({state:s,undated}:{state:CalendarWorkspaceSta
    <button type="button" className={styles.textButton} onClick={s.discard}>Kasta utkast</button>
   </form>}
   {!f&&s.saveError&&<p className={styles.error} role="alert">{s.saveError}</p>}
+  {linkedRun?.websitePreviewHref&&<a className={styles.sourceLink} href={linkedRun.websitePreviewHref}>Hämta sparat webbpaket</a>}
+ {linkedRun&&<a className={styles.sourceLink} href={linkedRun.href}>Öppna körningen <span aria-hidden="true">↗</span></a>}
   {s.selected?.linkedWorkflow?.href&&<a className={styles.sourceLink} href={s.selected.linkedWorkflow.href}>Öppna planeringsflödet <span aria-hidden="true">↗</span></a>}
   {s.selected?.href&&s.selected.source.kind!=='buffer'&&<a className={styles.sourceLink} href={s.selected.href}>{source==='media'?'Öppna nyhetsfilmerna':social||source==='monthly'?'Öppna granskningen':'Visa arbetsflödet'} <span aria-hidden="true">↗</span></a>}
  </aside>;

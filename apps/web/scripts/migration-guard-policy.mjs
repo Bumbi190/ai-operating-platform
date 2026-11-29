@@ -105,8 +105,9 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // SHA-256 6b2c7486824c757ee60629a55b658385478e5b066d3084ac4f30c4738a813204.
 // 179/165 -> 180/166. NO SQL replay, no legacy/grandfathered expansion,
 // no bypass, no migration ledger mutation, no data changes.
-export const EXPECTED_CANONICAL_SQL_COUNT = 180
-export const EXPECTED_ENFORCED_COUNT = 166
+// Calendar run linking is additive and enforced; the target ledger must contain calendar_run_link.
+export const EXPECTED_CANONICAL_SQL_COUNT = 181
+export const EXPECTED_ENFORCED_COUNT = 167
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

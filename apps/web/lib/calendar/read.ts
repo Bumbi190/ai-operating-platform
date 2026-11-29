@@ -7,6 +7,7 @@ import {readCalendarTasks} from './source-tasks';
 import {readCalendarWorkflows} from './source-workflows';
 import {parseCalendarRange} from './validate';
 import {projectCalendarWorkflowLinks} from './workflow-link';
+import {projectCalendarLinkedRuns} from './source-linked-runs';
 import {projectManualOccurrences} from './occurrences';
 import {readCalendarMediaEvents,emptyMediaEvents} from './source-media-events';
 import {reportTable} from './manual-publication-api';
@@ -25,7 +26,8 @@ export async function readCalendarWeek(deps:CalendarReadDeps,actor:CalendarActor
   projectRead(()=>readCalendarBuffer(deps.adminDb,actor,range))
  ]);
  const manualEntries:CalendarEntry[]=manual.status==='fulfilled'?projectManualOccurrences(manual.value.events,range):[];
- const linked=projectCalendarWorkflowLinks(manualEntries,workflows.status==='fulfilled'?workflows.value.instances:[],actor.projectScopeAvailable===false?[]:actor.allowedProjectIds);
+ const workflowLinks=projectCalendarWorkflowLinks(manualEntries,workflows.status==='fulfilled'?workflows.value.instances:[],actor.projectScopeAvailable===false?[]:actor.allowedProjectIds);
+ const linked=await projectCalendarLinkedRuns(deps.adminDb,actor,workflowLinks);
  const media=mediaQueue.status==='fulfilled'?mediaQueue.value:emptyMediaEvents(false);
  const reportRows=reports.status==='fulfilled'&&!reports.value.error?reports.value.data??[]:[];
  const reportMap=new Map(reportRows.map(r=>[r.project_id+':'+r.post_id,r]));

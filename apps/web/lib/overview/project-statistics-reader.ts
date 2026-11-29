@@ -2,7 +2,6 @@ import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAllowedProjectIds } from '@/lib/atlas/isolation'
-import { getProjectBySlug } from '@/lib/project/get-project'
 import { readOverviewPages } from './read-pages'
 import { stockholmPeriod } from './period'
 import type { OverviewPeriod } from './types'
@@ -30,13 +29,17 @@ export async function readProjectStatistics(
   period: OverviewPeriod,
   allowedIds?: readonly string[],
 ) {
-  const project = await getProjectBySlug(slug)
-  if (!project || (allowedIds && !allowedIds.includes(project.id))) return null
   const session = await createClient()
   const {
     data: { user },
   } = await session.auth.getUser()
   if (!user) return null
+  const { data: project } = await session
+    .from('projects')
+    .select('id,name,slug')
+    .eq('slug', slug)
+    .maybeSingle()
+  if (!project || (allowedIds && !allowedIds.includes(project.id))) return null
   const db = createAdminClient()
   const owned = await getAllowedProjectIds(db, user.id)
   if (!owned.includes(project.id)) return null

@@ -1,0 +1,112 @@
+name: Growth Migration Scanner Verification
+
+on:
+  push:
+    tags:
+      - 'ci-growth-scanner-20261130-r8'
+
+permissions:
+  contents: read
+
+jobs:
+  scanner:
+    name: Verify the Growth scanner and SQL parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify the tested source and historical evidence
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 0827c93084137fe1a5daf6f919849261dd06e563
+          sha256sum --check <<'SHA256'
+          fc389025bcd71d4be015f9f751082ec9799c719283a12dad0f7cf50742f4aeb3  package-lock.json
+          cb21e064dbb99e32b661e6a81cce2a18fe1d6dc8908dfdf18ca0299d2fdd9929  apps/web/lib/qa/migration-security-gate.ts
+          b2db6d361e51abeaeba9e8ac147128f298112c5a9ce6fb1bd04d14022a0304e2  apps/web/lib/qa/migration-security-gate.test.ts
+          c5329143f0ab85ebc364577f3c4a162280f651e0d2aa89a730c5dcddf98e0b53  apps/web/lib/qa/historical-policy-bindings.json
+          SHA256
+          git diff --exit-code HEAD^ HEAD -- supabase/migrations apps/web/supabase/migrations packages/db/full_schema_run_in_supabase.sql apps/web/tests/isolation apps/web/lib/qa/fresh-deploy-schema-parity-sql.test.ts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+          cache: npm
+
+      - name: Install locked test dependencies
+        run: |
+          npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run the migration scanner suite
+        working-directory: apps/web
+        run: |
+          npx --no vitest run lib/qa/migration-security-gate.test.ts --maxWorkers=1 \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/growth-scanner.json"
+
+      - name: Run the unchanged SQL parity suite
+        working-directory: apps/web
+        env:
+          ATLAS_SQL_TEST_REQUIRED: '1'
+          ATLAS_SQL_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          PGCONNECT_TIMEOUT: '10'
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -d "$ATLAS_SQL_TEST_URL" <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          SQL
+          npx --no vitest run lib/qa/fresh-deploy-schema-parity-sql.test.ts --maxWorkers=1 \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/growth-sql-parity.json"
+
+      - name: Prove both suites completed without skips
+        if: always()
+        run: |
+          node - "$RUNNER_TEMP" <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const dir = process.argv[2]
+          for (const [reportName, testFile, count] of [
+            ['growth-scanner.json', 'migration-security-gate.test.ts', 202],
+            ['growth-sql-parity.json', 'fresh-deploy-schema-parity-sql.test.ts', 13],
+          ]) {
+            const report = JSON.parse(fs.readFileSync(path.join(dir, reportName), 'utf8'))
+            assert.equal(report.success, true, reportName)
+            assert.equal(report.testResults.length, 1, reportName)
+            assert.equal(path.basename(report.testResults[0].name), testFile)
+            assert.equal(report.testResults[0].assertionResults.length, count)
+            assert(report.testResults[0].assertionResults.every(test => test.status === 'passed'))
+            console.log(testFile, count, 'passed')
+          }
+          NODE
+
+      - name: Retain scanner and SQL parity reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-scanner-verification-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/growth-scanner.json
+            ${{ runner.temp }}/growth-sql-parity.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -42,7 +42,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Review desktop, mobile and conversation navigation
         working-directory: apps/web
-        run: npx playwright test --config playwright.atlas-overview-messenger.config.ts e2e/atlas-overview-dashboard.spec.ts
+        run: |
+          node scripts/build-voice-vad.mjs
+          npx playwright test --config playwright.atlas-overview-messenger.config.ts e2e/atlas-overview-dashboard.spec.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

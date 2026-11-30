@@ -85,6 +85,7 @@ function Workspace() {
       <main style={{ padding: path === '/dashboard' ? 0 : 32 }}>
         {path === '/dashboard' ? (
           <OverviewDashboard
+            operatorName="André"
             model={overviewFixture(
               params.get('period') === '30' ? 30 : 7,
               params.get('fixture-state') === 'partial'

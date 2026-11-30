@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { presentationForProject } from '@/lib/atlas/project-presentation'
 import type { OverviewModel } from '@/lib/overview/types'
 import { OverviewCharts, dataStateLabel } from './OverviewCharts'
+import { AtlasScene } from './AtlasScene'
 import { AtlasTalk } from './AtlasTalk'
 import s from './desk.module.css'
 
@@ -30,7 +31,7 @@ export function OverviewDashboard({
     )
   return (
     <div className={s.workspace} aria-label="Översikt">
-      <header className={s.hero}>
+      <AtlasScene>
         <h1>
           {greeting}
           {operatorName ? ', ' + operatorName : ''}.
@@ -46,7 +47,8 @@ export function OverviewDashboard({
             'Inget väntar på granskning.'
           )}
         </p>
-      </header>
+        <AtlasTalk />
+      </AtlasScene>
       <section aria-label="Dina projekt">
         <h2>Dina projekt</h2>
         {projects.state !== 'complete' ? (
@@ -89,7 +91,6 @@ export function OverviewDashboard({
           <p>Inga projekt att visa ännu.</p>
         )}
       </section>
-      <AtlasTalk />
       <details className={s.sections} open={model.period === 30 || undefined}>
         <summary>Kostnader och körningar · alla projekt</summary>
         <div>

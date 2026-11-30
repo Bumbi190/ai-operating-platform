@@ -3,7 +3,7 @@ name: Growth Migration Replay Verification
 on:
   push:
     tags:
-      - 'ci-growth-replay-20261130-v1'
+      - 'ci-growth-replay-20261130-v2'
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
       - name: Pull pinned PostgreSQL test images
         run: |
           set -euo pipefail
-          docker pull public.ecr.aws/supabase/postgres@sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2
+          docker pull docker.io/supabase/postgres@sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2
           docker pull docker.io/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
 
       - name: Replay all 218 migrations in disposable PostgreSQL

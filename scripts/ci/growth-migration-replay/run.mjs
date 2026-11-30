@@ -20,7 +20,8 @@ const sourceHash = 'f0fb3e4cc403e7698d90db45aed4691d0c4a49e697992df3a85a42b522ab
 const planHash = 'a149dd579fa3fddca015e24d5fc831a5602e47d72bc01e2bc677b10a19a2b1e1'
 const expectedLedger = '358e8621396d3457dde41712209ae698b3a34f380b9bab34cb177728c91cbc96'
 const serverDigest = 'sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2'
-const serverImage = 'public.ecr.aws/supabase/postgres@' + serverDigest
+const serverRepository = process.env.GITHUB_ACTIONS === 'true' ? 'docker.io/supabase/postgres' : 'public.ecr.aws/supabase/postgres'
+const serverImage = serverRepository + '@' + serverDigest
 const clientImage = 'docker.io/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d'
 const windows = process.platform === 'win32'
 const docker = windows ? 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' : 'docker'
@@ -148,6 +149,7 @@ try {
   call(['cp', node, client + ':/proof/node'], 90000)
   call(['exec', '--user', '0', client, 'chmod', '755', '/proof/node'])
   call(['exec', '--user', '0', client, 'chmod', '-R', 'a+rwX', '/proof'])
+  report.serverImage = serverImage
   report.clientNode = call(['exec', client, '/proof/node', '--version'])
   let result
   try {

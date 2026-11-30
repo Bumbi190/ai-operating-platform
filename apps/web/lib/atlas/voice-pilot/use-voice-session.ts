@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AtlasConversationController } from '@/lib/atlas/conversation/controller'
 import { browserDependencies, createPcmVoiceCapture } from '@/lib/atlas/voice-pilot/pcm-capture'
+import { forgetLocalVoiceIdentity } from '@/lib/atlas/voice-pilot/browser-voice-identity'
+import { BrowserVoicePair, loopbackVoicePermission, serverSpeech } from '@/lib/atlas/voice-pilot/browser-voice-pair'
 import { createPcmSpeechPlayer } from '@/lib/atlas/voice-pilot/player'
 import { takeSpeechChunk } from '@/lib/atlas/voice-pilot/reply'
 import { isAtlasSwedishVoice, preferredAtlasVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
@@ -28,6 +30,15 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.snapshot, conversation.snapshot)
   const [voices, setVoices] = useState<{ key: AtlasSwedishVoice; label: string }[]>([])
   const [voice, setVoice] = useState<AtlasSwedishVoice>('anders')
+  const [localOnly, setLocalOnly] = useState(false)
+  const localOnlyRef = useRef(false)
+  const [pairingRequired,setPairingRequired] = useState(false)
+  const pairingRequiredRef = useRef(false)
+  const [paired,setPaired] = useState(false)
+  const [pairing,setPairing] = useState(false)
+  const pairRef = useRef<BrowserVoicePair|null>(null)
+  const pairingAttempt = useRef(0)
+  const pairingBusy = useRef(false)
   const [inputMode, setInputMode] = useState<'batch' | 'streaming'>(live && streamingAvailable ? 'streaming' : 'batch')
   const [measurements, setMeasurements] = useState<{ mode: 'batch' | 'streaming'; endToPlaybackMs: number }[]>([])
   const [pauseMs, setPauseMs] = useState(1400)
@@ -71,7 +82,13 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         if (current.quietMs !== null) setMeasurements(previous => [...previous, { mode: current.mode, endToPlaybackMs: current.quietMs! + current.audioMs! }].slice(-40))
       }
     },
-  })
+  }, { request: (text, selected, signal) => {
+    if (pairingRequiredRef.current && selected === 'cillian') {
+      if (!pairRef.current?.ready()) return Promise.reject(Error('local_pair_required'))
+      return pairRef.current.speech(text, signal)
+    }
+    return serverSpeech(text, selected, signal)
+  } })
   function stopSpeech() { speechEpoch.current++; timedReply.current = null; player.current?.stop() }
   function interruptForCorrection() {
     queuedVoice.current = null
@@ -94,6 +111,44 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     lifetime.current++; draftReceiver.current = null; stopSpeech(); pauseMic()
   }
 
+  function disconnectLocalVoice() {
+    pairingAttempt.current++; pairingBusy.current=false; stopAll()
+    const old = pairRef.current; pairRef.current=null
+    if (mounted.current && pairingRequiredRef.current) { setPaired(false); setPairing(false); setVoice('cillian') }
+    if (old) void old.disconnect()
+  }
+  async function connectLocalVoice():Promise<boolean> {
+    if(pairRef.current?.ready())return true
+    if (!mounted.current || !pairingRequiredRef.current || pairingBusy.current) return false
+    pairingBusy.current=true; setPairing(true); setNotice('')
+    const attempt=++pairingAttempt.current
+    try {
+      if (await loopbackVoicePermission() === 'denied') {
+        if (mounted.current && attempt===pairingAttempt.current) setNotice('Tillåt lokala anslutningar för Omnira i webbläsarens webbplatsinställningar och försök igen.')
+        return false
+      }
+      if (!mounted.current || attempt!==pairingAttempt.current) return false
+      let wasPaired=false
+      const client=new BrowserVoicePair((input,init)=>fetch(input,init), ready => {
+        if (!mounted.current || attempt!==pairingAttempt.current) return
+        setPaired(ready)
+        if (!ready && wasPaired) { stopAll(); setVoice('cillian'); setNotice('Den lokala rösten är frånkopplad. Ingen betald reservröst används.') }
+        wasPaired=ready
+      })
+      pairRef.current=client
+      setNotice('Ansluter till Hultgren. Godkänn den lokala dialogen om den visas.')
+      await client.connectAutomatic()
+      if (!mounted.current || attempt!==pairingAttempt.current) { void client.disconnect(); return false }
+      setVoice('cillian');setNotice('')
+      return true
+    } catch {
+      if (mounted.current && attempt===pairingAttempt.current) {
+        const old=pairRef.current;pairRef.current=null;void old?.disconnect()
+        setNotice('Kunde inte ansluta till Hultgren. Starta Atlas Voice på datorn och godkänn lokal åtkomst. Ingen molnreserv används.')
+      }
+      return false
+    } finally { if (attempt===pairingAttempt.current) { pairingBusy.current=false;if(mounted.current)setPairing(false) } }
+  }
   async function refreshMicDevices() {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return
     try {
@@ -108,7 +163,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   }
 
   useEffect(() => {
-    if (!enabled) { stopAll(); return }
+    if (!enabled) { disconnectLocalVoice(); return }
     mounted.current = true
     void refreshMicDevices()
     const devicesChanged = () => { void refreshMicDevices() }
@@ -120,21 +175,29 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       if (!mounted.current || abort.signal.aborted) return false
       if (!Array.isArray(data.voices)) throw new Error('invalid_voice_catalog')
       const found = data.voices.filter((v: any) => isAtlasSwedishVoice(v.key) && typeof v.label === 'string')
+      localOnlyRef.current = data.localOnly === true
+      pairingRequiredRef.current = data.pairingRequired === true && localOnlyRef.current
+      setPairingRequired(pairingRequiredRef.current)
+      setLocalOnly(localOnlyRef.current)
+      if (localOnlyRef.current) {
+        setInputMode('batch')
+        if (data.localReady !== true) setNotice(pairingRequiredRef.current ? 'Tryck på Prata med Atlas för att ansluta till Hultgren.' : 'Den lokala rösten är inte startad. Ingen betald reservröst används.')
+      }
       setVoices(found)
       if (found.length) setVoice(preferredAtlasVoice(found))
-      else setNotice('Uppläsning är inte tillgänglig. Du kan prata med Atlas och läsa svaret i chatten.')
+      else if (!localOnlyRef.current) setNotice('Uppläsning är inte tillgänglig. Du kan prata med Atlas och läsa svaret i chatten.')
       // The authorized catalogue may be empty while transcription still works.
       return true
     }).catch(() => { if (mounted.current && !abort.signal.aborted) setNotice('Rösterna kunde inte hämtas. Ladda om sidan och försök igen.'); return false })
     // A live, owner-started call must survive app navigation and a temporarily hidden tab.
     // A full document unload cannot retain a browser-owned microphone; stop it on pagehide.
-    const leave = () => stopAll()
+    const leave = () => { if (pairingRequiredRef.current) disconnectLocalVoice(); else stopAll() }
     window.addEventListener('pagehide', leave)
     const { data: auth } = createClient().auth.onAuthStateChange(event => {
-      if (event === 'SIGNED_OUT') { stopAll(); heldDraft.current = ''; writeDraft('', 'text'); setReply(''); setNotice(''); conversation.clearOnSignout() }
+      if (event === 'SIGNED_OUT') { disconnectLocalVoice(); if(pairingRequiredRef.current)void forgetLocalVoiceIdentity().catch(()=>{}); heldDraft.current = ''; writeDraft('', 'text'); setReply(''); setNotice(''); conversation.clearOnSignout() }
     })
     return () => {
-      mounted.current = false; abort.abort(); stopAll(); player.current?.dispose(); player.current = null
+      mounted.current = false; abort.abort(); disconnectLocalVoice(); player.current?.dispose(); player.current = null
       auth.subscription.unsubscribe(); window.removeEventListener('pagehide', leave)
       navigator.mediaDevices?.removeEventListener?.('devicechange', devicesChanged)
     }
@@ -178,6 +241,8 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   }, [mic])
 
   async function sample(text: string) {
+    if (voice === 'silent') return
+    if (pairingRequiredRef.current && voice === 'cillian' && !pairRef.current?.ready()) { setNotice('Parkoppla Hultgren först.'); return }
     latest.current.beforeStart?.(); stopSpeech(); setNotice('')
     const token = lifetime.current, audioToken = speechEpoch.current
     try {
@@ -187,7 +252,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   }
   async function startMic(mode: 'speakers' | 'headphones' = playbackMode) {
     if (micRef.current || openingRef.current) return
-    if (!enabled || !mounted.current) return
+    if (!enabled || !mounted.current || voice === 'silent') return
     openingRef.current = true
     setMicProblem(null)
     latest.current.beforeStart?.(); setNotice(''); setOpening(true)
@@ -198,10 +263,24 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       // Resume in the tap before awaiting the lazy transport module.
       const prepared = speak().prepare()
       void prepared.catch(() => {})
-      const streamTurn = streamingAvailable && inputMode === 'streaming'
+      if (!await voiceAccessReady.current) {
+        if (currentMic()) {
+          pauseMic()
+          const detail = 'Röståtkomsten kunde inte bekräftas. Ladda om sidan och försök igen.'
+          setMicProblem(detail); setNotice(detail)
+        }
+        return
+      }
+      if (!currentMic()) return
+      if (pairingRequiredRef.current && !pairRef.current?.ready()) {
+        const connected=await connectLocalVoice()
+        if (!currentMic()) return
+        if (!connected || !pairRef.current?.ready()) { pauseMic(); return }
+      }
+      const streamTurn = !localOnlyRef.current && streamingAvailable && inputMode === 'streaming'
       ? (await import('@/lib/atlas/voice-pilot/stream-client')).beginVoiceStream : undefined
       if (!currentMic()) return
-      const next = createPcmVoiceCapture({ pauseMs, playbackMode: mode,
+      const next = createPcmVoiceCapture({ pauseMs, playbackMode: mode, ...(localOnlyRef.current ? {maxPcmBytes:960000} : {}),
       endpoint: quietMs => { lastQuietMs.current = quietMs },
       onSignal: value => { if (currentMic()) micSignalStoreRef.current?.update(value) },
       listening: value => { if (currentMic()) setListening(value) },
@@ -234,20 +313,15 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
           setNotice('Jag hörde dig. Din fortsättning skickas när det pågående svaret är klart. Redigera texten om du vill ändra den först.')
         } else void submitRef.current(combined, 'voice', lastQuietMs.current)
       },
-    }, streamTurn
-      ? { ...browserDependencies(selectedDeviceId), streamTurn }
-      : browserDependencies(selectedDeviceId))
+    }, pairingRequiredRef.current
+      ? { ...browserDependencies(selectedDeviceId), transcribe: (pcm, signal) => {
+        if (!pairRef.current?.ready()) return Promise.reject(Error('local_pair_required'))
+        return pairRef.current.transcribe(pcm,signal)
+      } }
+      : streamTurn ? { ...browserDependencies(selectedDeviceId), streamTurn } : browserDependencies(selectedDeviceId))
       capture.current = next
       next.setOutputActive(outputActive.current)
       await prepared
-      if (!await voiceAccessReady.current) {
-        if (currentMic()) {
-          pauseMic()
-          const detail = 'Röståtkomsten kunde inte bekräftas. Ladda om sidan och försök igen.'
-          setMicProblem(detail); setNotice(detail)
-        }
-        return
-      }
       if (currentMic()) {
         await next.start()
         if (currentMic()) void refreshMicDevices()
@@ -284,7 +358,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     let responseText = '', spoken = 0, completed = false, submittedConversationId: string | null = null
     const current = () => mounted.current && token === lifetime.current
     const flush = (final: boolean) => {
-      if (!current() || audioToken !== speechEpoch.current || !voices.some(v => v.key === selectedVoice)) return
+      if (!current() || audioToken !== speechEpoch.current || !voices.some(v => v.key === selectedVoice) || (pairingRequiredRef.current && selectedVoice === 'cillian' && !pairRef.current?.ready())) return
       for (;;) {
         const rest = responseText.slice(spoken)
         const length = takeSpeechChunk(rest, spoken === 0, final)
@@ -325,7 +399,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   submitRef.current = submit
 
   const phase = speaking ? 'speaking' as const : sending || transcribing ? 'thinking' as const : listening ? 'listening' as const : 'idle' as const
-  return { snapshot, voices, voice, setVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
+  return { snapshot, voices, voice, setVoice, localOnly, pairingRequired, paired, pairing, connectLocalVoice, disconnectLocalVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
     outputBusy, listening, transcribing, timing, mic, micProblem, micSignalStore: micSignalStoreRef.current,
     micDevices, micDeviceId, opening, speaking, draft, reply, notice, sending, phase,
     active: mic || opening || outputBusy, sample,

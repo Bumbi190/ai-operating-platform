@@ -490,12 +490,11 @@ test('persistent voice has one owner on the canonical voice page and repeated ac
 test('persistent voice cancels a first tap during voice lookup without a late microphone start', async ({ page }) => {
   await page.goto('/atlas/rosttest?shell=1&live=1&slow-voices=1', { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
-  await page.getByRole('button', { name: 'Avsluta röstsamtalet' }).click()
+  await page.getByRole('button', { name: 'Avsluta globalt samtal', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as any).voiceLookupsCompleted)).toBe(1)
   expect(await page.evaluate(() => (window as any).microphoneStarts)).toBe(0)
   await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
-  await expect(page.getByRole('status').filter({ hasText: /^Atlas lyssnar$/ })).toBeVisible()
-  expect(await page.evaluate(() => (window as any).microphoneStarts)).toBe(1)
+  await expect.poll(() => page.evaluate(() => (window as any).microphoneStarts)).toBe(1)
 })
 
 test('persistent voice controls remain usable with a short mobile keyboard viewport', async ({ page }) => {

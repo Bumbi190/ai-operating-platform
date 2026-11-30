@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Mic, MicOff, Play, Send, Square, ArrowLeft, Headphones } from 'lucide-react'
 import { useOptionalAtlas } from '@/lib/atlas/runtime'
 import { useAtlasVoiceSession } from '@/lib/atlas/voice-pilot/use-voice-session'
+import { LocalVoicePairingControls } from '@/components/platform/os/LocalVoicePairingControls'
 import { isAtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 const SAMPLE = 'Hej André! Det är Atlas. Vi tar det lugnt, du får tänka färdigt. Tryck på Avbryt och rätta om du vill ändra något. Ska vi kika på Omnira tillsammans?'
 const SAMPLE_NAMES = 'I dag är det fredag den sextonde oktober. Vi ses i Hässleholm klockan halv tre. Jag har tittat på Handlarbörsen och Familje-Stunden. Vad vill du börja med?'
@@ -20,18 +21,20 @@ export function AtlasVoiceTrial(props: { streamingAvailable?: boolean; live?: bo
 }
 function AtlasVoiceTrialView({ streamingAvailable = false, live = false }: { streamingAvailable?: boolean; live?: boolean }) {
   const atlas = useOptionalAtlas()
-  const { snapshot, voices, voice, setVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
+  const session = useAtlasVoiceSession({ streamingAvailable, live, beforeStart: () => atlas?.deactivate() })
+  const { snapshot, voices, voice, setVoice, localOnly, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
     outputBusy, listening, transcribing, timing, mic, opening, speaking, draft, reply, notice, sending, sample, toggleMic,
-    stopAll, interruptForCorrection, finish, editDraft, submitDraft } = useAtlasVoiceSession({ streamingAvailable, live, beforeStart: () => atlas?.deactivate() })
+    stopAll, interruptForCorrection, finish, editDraft, submitDraft } = session
   const button = 'inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40'
   return <main className="mx-auto w-full max-w-3xl px-5 py-8 text-white">
     <Link href="/atlas" onClick={stopAll} className="mb-8 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"><ArrowLeft size={16} /> Till Atlas</Link>
     <p className="text-xs font-medium uppercase tracking-widest text-teal-300">{live ? 'Omnira · röstsamtal' : 'Omnira · separat rösttest'}</p>
     <h1 className="mt-3 text-3xl font-semibold">{live ? 'Prata med Atlas' : 'Atlas, på naturlig svenska'}</h1>
-    <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{live ? 'Välj röst, ljudläge och hur lång tankepaus du vill ha.' : 'Prova två svenska ElevenLabs-röster. Välj ljudläge och hur lång tankepaus du vill ha.'}</p>
+    <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{localOnly ? 'Atlas använder lokal Cillian och KB Whisper. Ingen automatisk molnreserv.' : live ? 'Välj röst, ljudläge och hur lång tankepaus du vill ha.' : 'Prova två svenska ElevenLabs-röster. Välj ljudläge och hur lång tankepaus du vill ha.'}</p>
+    <LocalVoicePairingControls session={session} />
     <section className="mt-7 rounded-2xl border border-white/10 bg-slate-900/70 p-5" aria-label="Röstinställningar">
       <div className="grid gap-4 sm:grid-cols-2">
-        {streamingAvailable && <label className="text-sm text-slate-300">Taligenkänning<select value={inputMode} onChange={e => { stopAll(); setInputMode(e.target.value === 'streaming' ? 'streaming' : 'batch') }} className="mt-2 block w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-white"><option value="batch">Vanlig taligenkänning</option><option value="streaming">{live ? 'Strömmande tal' : 'Strömmande tal · test'}</option></select></label>}
+        {streamingAvailable && !localOnly && <label className="text-sm text-slate-300">Taligenkänning<select value={inputMode} onChange={e => { stopAll(); setInputMode(e.target.value === 'streaming' ? 'streaming' : 'batch') }} className="mt-2 block w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-white"><option value="batch">Vanlig taligenkänning</option><option value="streaming">{live ? 'Strömmande tal' : 'Strömmande tal · test'}</option></select></label>}
         <label className="text-sm text-slate-300">Röst<select value={voice} disabled={!voices.length} onChange={e => { stopAll(); if (isAtlasSwedishVoice(e.target.value)) setVoice(e.target.value) }} className="mt-2 block w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-white">{!voices.length && <option>Hämtar svenska röster…</option>}{voices.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}</select></label>
         <label className="text-sm text-slate-300">Tid att tänka<select value={pauseMs} onChange={e => { stopAll(); setPauseMs(Number(e.target.value)) }} className="mt-2 block w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-white"><option value={1200}>1,2 sekunder · snabbare turer</option><option value={1400}>1,4 sekunder · standard</option><option value={2000}>2 sekunders tystnad</option><option value={3500}>3,5 sekunder · gott om tid</option><option value={5000}>5 sekunder · längre tankepauser</option></select></label>
         <label className="text-sm text-slate-300">Ljud<select value={playbackMode} onChange={e => { stopAll(); setPlaybackMode(e.target.value === 'headphones' ? 'headphones' : 'speakers') }} className="mt-2 block w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-white"><option value="speakers">Högtalare</option><option value="headphones">Hörlurar</option></select></label>
@@ -62,6 +65,6 @@ function AtlasVoiceTrialView({ streamingAvailable = false, live = false }: { str
       {measurements.length > 0 && <details className="mt-3 text-xs leading-6 text-slate-400"><summary>Svarstider under detta besök ({measurements.length}/40)</summary><p>Från sista tal till schemalagd ljudstart. Bekräfta själv att ljudet hörs.</p><ol>{measurements.map((sample, index) => <li key={index}>{sample.mode === 'streaming' ? 'Strömmande' : 'Vanlig'}: {(sample.endToPlaybackMs / 1000).toFixed(2)} s</li>)}</ol></details>}
       {snapshot.id && <Link href={'/chat/' + snapshot.id} onClick={stopAll} className="mt-4 inline-block text-sm text-teal-200 underline underline-offset-4">Öppna samtalet för projektjobb och godkännanden</Link>}
     </section>
-    <p className="mt-5 text-xs leading-5 text-slate-400">Taligenkänning debiteras efter inspelad ljudtid och rösten per uppläst tecken inom Omniras kostnadskontroll. Atlas chattkostnad tillkommer. Avbryter du talet fortsätter ett redan påbörjat jobb; din talade fortsättning väntar i textrutan och skickas när svaret är klart. Redigering eller Stoppa allt ljud avbryter automatisk skickning.</p>
+    <p className="mt-5 text-xs leading-5 text-slate-400">{localOnly ? 'Lokal taligenkänning och talsyntes har ingen API-avgift. En lokal inspelning får vara högst 30 sekunder.' : 'Taligenkänning debiteras efter inspelad ljudtid och rösten per uppläst tecken inom Omniras kostnadskontroll.'} Atlas chattkostnad tillkommer. Avbryter du talet fortsätter ett redan påbörjat jobb; din talade fortsättning väntar i textrutan och skickas när svaret är klart. Redigering eller Stoppa allt ljud avbryter automatisk skickning.</p>
   </main>
 }

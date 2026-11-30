@@ -94,6 +94,7 @@ export interface MissionControlProps {
   totalCostStr: string
   conversationId: string | null
   initialChatMessages: ChatMsg[]
+  legacyVoiceDisabled?: boolean
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -130,7 +131,7 @@ function sanitizeLog(content: string): string {
 
 export function MissionControlClient({
   projects, agents, runs, approvalCount, tasks,
-  agentMessages, totalCostStr, conversationId: initConvId, initialChatMessages,
+  agentMessages, totalCostStr, conversationId: initConvId, initialChatMessages, legacyVoiceDisabled = false,
 }: MissionControlProps) {
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -193,6 +194,7 @@ export function MissionControlClient({
 
   // ── Voice: speak agent response via Victoria (ElevenLabs) ──────────────────
   async function speakText(text: string) {
+    if (legacyVoiceDisabled) return
     try {
       const res = await fetch('/api/chat/tts', {
         method: 'POST',
@@ -214,6 +216,7 @@ export function MissionControlClient({
 
   // ── Voice: start/stop microphone listening ─────────────────────────────────
   function toggleListening() {
+    if (legacyVoiceDisabled) return
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     if (!SpeechRecognition) {
@@ -373,7 +376,7 @@ export function MissionControlClient({
       setChatHistory(prev => [...prev, { role: 'assistant', content: assistantText }])
 
       // Auto-play response with Victoria's voice if voice mode is on
-      if (voiceMode && assistantText) speakText(assistantText)
+      if (!legacyVoiceDisabled && voiceMode && assistantText) speakText(assistantText)
 
     } catch (err) {
       setChatDisplay(prev =>
@@ -768,6 +771,7 @@ export function MissionControlClient({
                 className="flex-1 bg-white/[0.05] border border-white/[0.08] rounded-lg px-3 py-2 text-[11px] text-zinc-300 placeholder:text-faint focus:outline-none focus:border-indigo-500/40 disabled:opacity-50 transition-colors"
               />
 
+              {legacyVoiceDisabled ? <Link href="/atlas" className="shrink-0 rounded-lg border border-white/10 px-2 py-2 text-[10px] text-teal-300" title="Använd Atlas parkopplade röstpanel">Atlas röst</Link> : <>
               {/* Mic button */}
               <button
                 type="button"
@@ -802,6 +806,7 @@ export function MissionControlClient({
                 <Volume2 className="w-3.5 h-3.5" />
               </button>
 
+              </>}
               {/* Send button */}
               <button
                 type="submit"

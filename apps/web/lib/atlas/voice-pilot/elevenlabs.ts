@@ -1,7 +1,7 @@
 import 'server-only'
 import { listStandardVoiceIds, streamAtlasSwedishVoice } from '@/lib/media/elevenlabs'
 import { resolveNovaVoiceId } from './nova-voice'
-import { ATLAS_NOVA_VOICE, ATLAS_NOVA_ELEVEN_MODEL, ATLAS_SWEDISH_VOICES, isAtlasSwedishVoice, type AtlasSwedishVoice } from './voices'
+import { ATLAS_NOVA_VOICE, ATLAS_NOVA_ELEVEN_MODEL, ATLAS_SWEDISH_VOICES, isAtlasSwedishVoice, isLocalAtlasVoice, isPremiumAtlasVoice, type AtlasSwedishVoice } from './voices'
 
 /** Server-owned voice selection; all provider I/O stays in the sanctioned adapter. */
 export async function availableSwedishVoices(signal: AbortSignal): Promise<AtlasSwedishVoice[]> {
@@ -16,7 +16,7 @@ export async function availableSwedishVoices(signal: AbortSignal): Promise<Atlas
 export async function streamSwedishSpeech(
   ctx: Parameters<typeof streamAtlasSwedishVoice>[0], text: string, voice: AtlasSwedishVoice, signal: AbortSignal,
 ): Promise<Response> {
-  if (!isAtlasSwedishVoice(voice)) throw new Error('unsupported_voice')
+  if (!isAtlasSwedishVoice(voice) || isLocalAtlasVoice(voice) || isPremiumAtlasVoice(voice)) throw new Error('unsupported_voice')
   if (voice === ATLAS_NOVA_VOICE.key) {
     // Fail closed before any lookup or paid call unless the owner approved a configured ID.
     const novaId = resolveNovaVoiceId()

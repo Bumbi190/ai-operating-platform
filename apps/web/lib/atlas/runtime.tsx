@@ -155,6 +155,7 @@ interface AtlasRuntimeProviderProps {
   /** Server-selected conversation release; never inferred from URL or storage. */
   voiceConversationEnabled?: boolean
   voiceReadOnly?: boolean
+  legacyVoiceDisabled?: boolean
   projects?: { id: string; slug: string; name: string; color: string }[]
 }
 
@@ -163,6 +164,7 @@ export function AtlasRuntimeProvider({
   projects = [],
   voiceConversationEnabled = false,
   voiceReadOnly = false,
+  legacyVoiceDisabled = false,
 }: AtlasRuntimeProviderProps) {
 
   const router   = useRouter()
@@ -361,6 +363,7 @@ export function AtlasRuntimeProvider({
 
   // ── STT ──────────────────────────────────────────────────────────────────
   function startListening() {
+    if (legacyVoiceDisabled || voiceReadOnly) return
     if (closedRef.current)    return
     if (recActiveRef.current) return
     cancelRef.current = false
@@ -471,6 +474,7 @@ export function AtlasRuntimeProvider({
 
   // ── TTS ──────────────────────────────────────────────────────────────────
   async function fetchTTSUrl(sentence: string): Promise<{ url: string | null; errorCode?: unknown }> {
+    if (legacyVoiceDisabled || voiceReadOnly) return { url: null }
     try {
       const res = await fetch('/api/chat/tts', {
         method:  'POST',
@@ -537,9 +541,18 @@ export function AtlasRuntimeProvider({
       deactivateLegacy()
       voiceTrigger.current = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null
       // Begin in the compact, persistent call dock. Chat opens only on demand.
+      // The first local call must expose the pairing controls instead of
+      // leaving a user in a minimized, disconnected microphone dock.
+      if (voiceSession.pairingRequired && !voiceSession.paired) {
+        setVoicePanel('open')
+        return
+      }
       setVoicePanel('minimized')
       voiceSession.startMic()
       return
+    }
+    if (legacyVoiceDisabled) {
+      deactivate(); setWarning({ active: true, detail: 'Röstanslutningen är inte tillgänglig. Du kan fortsätta med text.' }); return
     }
     captureDriverRef.current?.stop()
     closedRef.current    = false
@@ -553,7 +566,8 @@ export function AtlasRuntimeProvider({
   }
 
   function deactivate() {
-    voiceSession.stopAll(); setVoicePanel('closed'); deactivateLegacy()
+    if (voiceSession.pairing) voiceSession.disconnectLocalVoice(); else voiceSession.stopAll()
+    setVoicePanel('closed'); deactivateLegacy()
   }
 
   function deactivateLegacy() {
@@ -685,6 +699,7 @@ export function AtlasRuntimeProvider({
     }
 
     const enqueue = (sentence: string) => {
+      if (legacyVoiceDisabled || voiceReadOnly) return
       const s = sentence.trim()
       if (!s) return
       // enqueue is only ever reached with a COMPLETE speakable segment, so this
@@ -770,7 +785,7 @@ export function AtlasRuntimeProvider({
 
   function captureUtterance(onTranscript: (text: string) => void): () => void {
     if (voiceConversationEnabled && !voiceReadOnly) { setVoicePanel('open'); return voiceSession.captureDraft(onTranscript) }
-    if (voiceReadOnly) return () => {}
+    if (voiceReadOnly || legacyVoiceDisabled) return () => {}
     deactivate()
     setCaptureError(null)
     setVoicePhase('listening')
@@ -784,7 +799,7 @@ export function AtlasRuntimeProvider({
 
   async function speakText(text: string): Promise<void> {
     if (voiceConversationEnabled && !voiceReadOnly) return voiceSession.sample(text)
-    if (voiceReadOnly) return
+    if (voiceReadOnly || legacyVoiceDisabled) return
     // Close auto-chat listening first; optional build narration never auto-sends.
     deactivate()
     const generation = ++buildSpeechGeneration.current
@@ -822,6 +837,11 @@ export function AtlasRuntimeProvider({
     beforeStart: deactivateLegacy, onEvent: handleVoiceEvent, onDraftCaptureEnd: setCaptureError,
   })
   const managedVoice = voiceConversationEnabled && !voiceReadOnly
+  // The initial server capabilities may arrive after the phone button click.
+  useEffect(() => {
+    if (managedVoice && voicePanel === 'minimized' && voiceSession.pairingRequired && !voiceSession.paired)
+      setVoicePanel('open')
+  }, [managedVoice, voicePanel, voiceSession.pairingRequired, voiceSession.paired])
   const currentVoicePhase = managedVoice ? voiceSession.phase : voicePhase
   // Muting capture must not make the call look ended to the phone entry points.
   const currentSessionActive = managedVoice ? voicePanel !== 'closed' : isSessionActive

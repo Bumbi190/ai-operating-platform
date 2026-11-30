@@ -1,0 +1,109 @@
+name: Growth Calendar Fixture Verification
+
+on:
+  push:
+    tags:
+      - 'ci-growth-calendar-fixture-20261130'
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: Compare Calendar against the same CI template
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the candidate baseline
+        run: |
+          test "$(git rev-parse HEAD^)" = 6496e1a8e8b3758b35dd6b786054cba13410ed92
+          git diff --exit-code HEAD^ HEAD -- apps/web/supabase supabase/migrations apps/web/lib/website-build scripts/ci/full-web-fixture.mjs package-lock.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+          cache: npm
+
+      - name: Install locked test dependencies
+        run: |
+          npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          npm ci
+
+      - name: Prepare the canonical disposable CI template
+        run: |
+          docker pull postgres:17
+          node scripts/ci/full-web-fixture.mjs prepare
+
+      - name: Run the checked-in Calendar fixture
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test -n "$WEBSITE_BUILD_TEST_TEMPLATE_DATABASE_NAME"
+          git show HEAD^:apps/web/lib/calendar/social-fixtures.test-utils.ts > lib/calendar/social-fixtures.test-utils.ts
+          status=0
+          npx --no vitest run lib/calendar/{atlas-tools,integration,source-changes,sources}.test.ts \
+            --maxWorkers=2 --reporter=default --reporter=json \
+            --outputFile="$RUNNER_TEMP/calendar-baseline.json" || status=$?
+          echo "$status" > "$RUNNER_TEMP/calendar-baseline.exit"
+          test -s "$RUNNER_TEMP/calendar-baseline.json"
+
+      - name: Run the candidate Calendar fixture
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test -n "$WEBSITE_BUILD_TEST_TEMPLATE_DATABASE_NAME"
+          git show HEAD:apps/web/lib/calendar/social-fixtures.test-utils.ts > lib/calendar/social-fixtures.test-utils.ts
+          npx --no vitest run lib/calendar/{atlas-tools,integration,source-changes,sources}.test.ts \
+            --maxWorkers=2 --reporter=default --reporter=json \
+            --outputFile="$RUNNER_TEMP/calendar-candidate.json"
+
+      - name: Compare the test cases and require a clean candidate run
+        run: |
+          node - "$RUNNER_TEMP" <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const dir = process.argv[2]
+          const read = name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))
+          const baseline = read('calendar-baseline.json')
+          const candidate = read('calendar-candidate.json')
+          const suites = ['atlas-tools.test.ts', 'integration.test.ts', 'source-changes.test.ts', 'sources.test.ts']
+          const cases = report => report.testResults.flatMap(file => file.assertionResults.map(test => ({
+            name: path.basename(file.name) + ' ' + test.fullName, status: test.status,
+          })))
+          for (const report of [baseline, candidate]) {
+            assert.deepEqual(report.testResults.map(file => path.basename(file.name)).sort(), suites)
+          }
+          const before = cases(baseline)
+          const after = cases(candidate)
+          assert.deepEqual(before.map(test => test.name).sort(), after.map(test => test.name).sort())
+          assert.equal(fs.readFileSync(path.join(dir, 'calendar-baseline.exit'), 'utf8').trim(), '1')
+          assert.equal(baseline.numFailedTests, 10)
+          assert.equal(before.filter(test => test.status === 'failed').length, 10)
+          assert.equal(candidate.success, true)
+          assert(after.length > 0 && after.every(test => test.status === 'passed'))
+          console.log(JSON.stringify({ cases: after.length, baselineFailed: 10, candidateFailed: 0 }))
+          NODE
+
+      - name: Remove only this run's temporary template
+        if: always()
+        run: node scripts/ci/full-web-fixture.mjs cleanup
+
+      - name: Retain both Calendar reports and the fixture receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-calendar-fixture-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/calendar-baseline.json
+            ${{ runner.temp }}/calendar-baseline.exit
+            ${{ runner.temp }}/calendar-candidate.json
+            ${{ runner.temp }}/full-web-fixture.json
+          if-no-files-found: warn
+          retention-days: 7

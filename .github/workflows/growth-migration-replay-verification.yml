@@ -3,7 +3,7 @@ name: Growth Migration Replay Verification
 on:
   push:
     tags:
-      - 'ci-growth-replay-20261130-v2'
+      - 'ci-growth-replay-20261130-v3'
 
 permissions:
   contents: read

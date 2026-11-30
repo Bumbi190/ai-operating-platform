@@ -139,16 +139,22 @@ try {
     '-w', 'start'], 90000)
   ready = true
   call(['exec', '--user', '0', client, 'mkdir', '-p', '/proof/root', '/proof/results'])
+  call(['exec', '--user', '0', client, 'chmod', '0777', '/proof', '/proof/results'])
   call(['cp', stage.replaceAll('\\', '/') + '/.', client + ':/proof/root'], 90000)
   for (const file of ['verify-sql.mjs', 'fixture.sql', 'targets.json', 'pause-probe.sql', 'replay-plan.v1.json', 'canonical-sql-inputs.json']) {
     const target = file === 'canonical-sql-inputs.json' ? 'current-inputs.json' : file
     call(['cp', path.join(source, file), client + ':/proof/' + target])
   }
   if (windows) assert(values['client-node'], 'Supply the cached Linux Node executable with --client-node')
-  const node = path.resolve(values['client-node'] ?? process.execPath)
+  let node = path.resolve(values['client-node'] ?? process.execPath)
+  if (!windows) {
+    const executable = path.join(out, 'client-node')
+    fs.copyFileSync(node, executable, fs.constants.COPYFILE_EXCL)
+    fs.chmodSync(executable, 0o755)
+    node = executable
+  }
   call(['cp', node, client + ':/proof/node'], 90000)
-  call(['exec', '--user', '0', client, 'chmod', '755', '/proof/node'])
-  call(['exec', '--user', '0', client, 'chmod', '-R', 'a+rwX', '/proof'])
+  if (windows) call(['exec', '--user', '0', client, 'chmod', '755', '/proof/node'])
   report.serverImage = serverImage
   report.clientNode = call(['exec', client, '/proof/node', '--version'])
   let result

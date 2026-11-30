@@ -19,7 +19,7 @@ export function OfficeShortcut({
     )
       return
     event.preventDefault()
-    window.location.assign('omnira-office://open')
+    window.location.assign('omnira-office-current://open')
   }
   return (
     <a href="/atlas/office" onClick={open} className={className}>

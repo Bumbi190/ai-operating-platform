@@ -23,6 +23,7 @@ function walk(n) { nodes.push(n); for (const child of n.childNodes || []) walk(c
 walk(parse(html))
 const links = nodes.filter(n => n.tagName === 'a')
 const href = n => n.attrs.find(a => a.name === 'href')?.value
+assert.equal(links.filter(n => href(n) === 'omnira-office-current://open').length, 1, 'Current playable Office link missing')
 const opening = links.filter(n => href(n) === 'omnira-office://open')
 assert.equal(opening.length, 1, 'Office needs one explicit local protocol launch action')
 const visits = links.filter(n => href(n) === 'omnira-office://visit')

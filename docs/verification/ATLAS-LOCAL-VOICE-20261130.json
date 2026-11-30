@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-11-30T07:04:05.801Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Cillian ZONOS KB Whisper Hultgren authenticated browser loopback companion",
+  "workId": "ATLAS-LOCAL-VOICE-20261130",
+  "proposedBranch": "feat/atlas-local-voice-release-20261130",
+  "mainSha": "5bde1e26545d67591cba9033fab53c7090a25595",
+  "openPrCount": 127,
+  "worktreeCount": 268,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Reviewed 545 and incident-fence: no overlapping files; preserve distinct dirty cloud PRs 578/266 and active visual draft 660; exact tested companion scope only, see release-preflight-scope-review.md",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

@@ -1,144 +1,125 @@
 import Link from 'next/link'
-import type { OverviewModel, Metric } from '@/lib/overview/types'
-import { OverviewCharts, formatSek, dataStateLabel } from './OverviewCharts'
-import styles from './overview.module.css'
-function Stat({
-  label,
-  value,
-  money = false
-}: {
-  label: string
-  value: Metric<number>
-  money?: boolean
-}) {
-  return (
-    <div className={styles.stat}>
-      <span>{label}</span>
-      <strong>
-        {value.state === 'complete' && value.value !== null
-          ? money
-            ? formatSek(value.value)
-            : value.value
-          : '—'}
-      </strong>
-      {value.state !== 'complete' && (
-        <small>{dataStateLabel(value.state)}</small>
-      )}
-    </div>
-  )
-}
+import { presentationForProject } from '@/lib/atlas/project-presentation'
+import type { OverviewModel } from '@/lib/overview/types'
+import { OverviewCharts, dataStateLabel } from './OverviewCharts'
+import { AtlasScene } from './AtlasScene'
+import { AtlasTalk } from './AtlasTalk'
+import s from './desk.module.css'
+
 export function OverviewDashboard({
-  model
+  model,
+  operatorName,
 }: {
   model: OverviewModel
-}): JSX.Element {
-  const cost: Metric<number> = {
-    state: model.costByDay.state,
-    value:
-      model.costByDay.state === 'complete' && model.costByDay.value
-        ? model.costByDay.value.reduce((n, d) => n + d.costSek, 0)
-        : null
-  }
-  const updated = new Intl.DateTimeFormat('sv-SE', {
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Stockholm'
-  }).format(new Date(model.generatedAt))
+  operatorName?: string
+}) {
+  const { projects, totals } = model
+  const hour = Number(
+    new Intl.DateTimeFormat('sv-SE', {
+      hour: 'numeric',
+      hourCycle: 'h23',
+      timeZone: 'Europe/Stockholm',
+    }).format(new Date(model.generatedAt)),
+  )
+  const greeting =
+    hour < 5 || hour >= 18 ? 'God kväll' : hour < 10 ? 'God morgon' : 'Hej'
+  const ranked = projects.rows
+    .map((p) => ({ p, art: presentationForProject(p.slug, p.name) }))
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.art.heroImage)) - Number(Boolean(a.art.heroImage)),
+    )
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
+    <div className={s.workspace} aria-label="Översikt">
+      <AtlasScene>
+        <h1>
+          {greeting}
+          {operatorName ? ', ' + operatorName : ''}.
+        </h1>
+        <p>
+          {totals.pendingApprovals.value === null ? (
+            'Granskningsstatus är okänd.'
+          ) : totals.pendingApprovals.value ? (
+            <Link href="/approvals">
+              {totals.pendingApprovals.value} väntar på granskning ↗
+            </Link>
+          ) : (
+            'Inget väntar på granskning.'
+          )}
+        </p>
+        <AtlasTalk />
+      </AtlasScene>
+      <section aria-label="Dina projekt">
+        <h2>Dina projekt</h2>
+        {projects.state !== 'complete' ? (
+          <p role="status">{dataStateLabel(projects.state)}</p>
+        ) : ranked.length ? (
+          <>
+            <div className={s.gallery}>
+              {ranked.slice(0, 4).map(({ p, art }) => (
+                <div key={p.id}>
+                  <Link
+                    className={s.tile}
+                    href={p.href}
+                    style={{
+                      backgroundImage:
+                        p.slug === 'handlarborsen'
+                          ? "url('/project-covers/handlarborsen-showroom-v1.png')"
+                          : art.heroImage
+                            ? 'url(' + art.heroImage + ')'
+                            : undefined,
+                      backgroundPosition: art.heroPosition,
+                    }}
+                  >
+                    <span>{p.name}</span>
+                  </Link>
+                  <Link
+                    className={s.all}
+                    aria-label={'Statistik för ' + p.name}
+                    href={p.href + '/statistics'}
+                  >
+                    Projektstatistik ↗
+                  </Link>
+                </div>
+              ))}
+            </div>
+            <Link className={s.all} href="/projects">
+              Visa alla projekt ({ranked.length}) ↗
+            </Link>
+          </>
+        ) : (
+          <p>Inga projekt att visa ännu.</p>
+        )}
+      </section>
+      <details className={s.sections} open={model.period === 30 || undefined}>
+        <summary>Kostnader och körningar · alla projekt</summary>
         <div>
-          <p className={styles.eyebrow}>OMNIRA</p>
-          <h1>Översikt</h1>
-          <p className={styles.subtitle}>Så går dina projekt.</p>
-        </div>
-        <div className={styles.headerActions}>
-          <nav aria-label="Tidsperiod" className={styles.period}>
-            {([7, 30] as const).map((period) => (
+          <nav aria-label="Tidsperiod" className={s.period}>
+            {([7, 30] as const).map((n) => (
               <Link
-                key={period}
-                href={'/dashboard?period=' + period}
-                aria-current={model.period === period ? 'page' : undefined}
+                key={n}
+                href={'/dashboard?period=' + n}
+                aria-current={model.period === n ? 'page' : undefined}
               >
-                {period} dagar
+                {n} dagar
               </Link>
             ))}
           </nav>
-          <Link className={styles.atlasLink} href="/atlas">
-            Öppna Atlas <span aria-hidden="true">↗</span>
-          </Link>
-        </div>
-      </header>
-      <p className={styles.updated}>Uppdaterad {updated} · Stockholm</p>
-      <section className={styles.stats} aria-label="Sammanfattning">
-        <Stat label="AI-kostnad under perioden" value={cost} money />
-        <Stat label="Pågående körningar" value={model.totals.running} />
-        <Stat label="Fel senaste dygnet" value={model.totals.failed24h} />
-        <Stat
-          label="Väntar på granskning"
-          value={model.totals.pendingApprovals}
-        />
-      </section>
-      <OverviewCharts model={model} />
-      <section className={styles.projects} aria-label="Dina projekt">
-        <div className={styles.sectionHeading}>
-          <div>
-            <h2>Dina projekt</h2>
-            <p>Aktiva projekt du har åtkomst till</p>
-          </div>
-          {model.projects.state === 'complete' && (
-            <span className={styles.count}>{model.projects.rows.length}</span>
-          )}
-        </div>
-        {model.projects.state !== 'complete' ? (
-          <p role="status" className={styles.empty}>
-            {dataStateLabel(model.projects.state)}
+          <p>
+            Pågår {totals.running.value ?? '—'} · Fel senaste dygnet{' '}
+            {totals.failed24h.value ?? '—'}
           </p>
-        ) : model.projects.rows.length ? (
-          <div className={styles.projectGrid}>
-            {model.projects.rows.map((p) => (
-              <Link key={p.id} className={styles.projectCard} href={p.href}>
-                <div className={styles.projectTitle}>
-                  <span
-                    className={styles.projectDot}
-                    style={{
-                      background: /^#[0-9a-f]{3,8}$/i.test(p.color ?? '')
-                        ? p.color!
-                        : '#77d4c4'
-                    }}
-                  />
-                  <h3>{p.name}</h3>
-                  <span className={styles.projectArrow} aria-hidden="true">
-                    ↗
-                  </span>
-                </div>
-                <div className={styles.projectStatus}>
-                  <span>
-                    {p.runningRuns.value === null
-                      ? 'Status otillgänglig'
-                      : p.runningRuns.value + ' pågår'}
-                  </span>
-                  <span>
-                    {p.pendingApprovals.value === null
-                      ? 'Granskningar otillgängliga'
-                      : p.pendingApprovals.value + ' att granska'}
-                  </span>
-                  {p.failedRuns24h.value !== null &&
-                    p.failedRuns24h.value > 0 && (
-                      <span className={styles.failed}>
-                        {p.failedRuns24h.value} fel senaste dygnet
-                      </span>
-                    )}
-                </div>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <p className={styles.empty}>Inga projekt att visa ännu.</p>
-        )}
-      </section>
+          <p>
+            Uppdaterad{' '}
+            {new Intl.DateTimeFormat('sv-SE', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+              timeZone: 'Europe/Stockholm',
+            }).format(new Date(model.generatedAt))}
+          </p>
+          <OverviewCharts model={model} />
+        </div>
+      </details>
     </div>
   )
 }

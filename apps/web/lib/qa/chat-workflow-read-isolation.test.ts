@@ -84,12 +84,14 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => makeDb() }))
 
 let streamCall = 0
+let firstToolChoice: string | undefined
 vi.mock('@anthropic-ai/sdk', () => {
   class FakeAnthropic {
     messages = {
       stream: (args: any) => {
         streamCall += 1
         const turn = streamCall
+        if (turn === 1) firstToolChoice = args.tool_choice?.name
         if (turn > 1) for (const m of args.messages ?? []) {
           const c = (m as any).content
           if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_result') TOOL_RESULTS.push(b.content)
@@ -108,21 +110,21 @@ vi.mock('@anthropic-ai/sdk', () => {
   return { default: FakeAnthropic }
 })
 
-async function ask(name = 'list_workflows', input: Record<string, unknown> = {}, conversationId?: string,inputSource?:'voice') {
+async function ask(name = 'list_workflows', input: Record<string, unknown> = {}, conversationId?: string,inputSource?:'voice', question = 'lista mina workflows') {
   TOOL_NAME = name; TOOL_INPUT = input
   streamCall = 0; TOOL_RESULTS = []; WORKFLOW_OPS = []
   vi.resetModules()
   const { POST } = await import('@/app/api/chat/route')
   const res: any = await POST(new Request('http://localhost/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages: [{ role: 'user', content: 'lista mina workflows' }], conversation_id: conversationId,...(inputSource?{inputSource,voice:true}:{}) }),
+    body: JSON.stringify({ messages: [{ role: 'user', content: question }], conversation_id: conversationId,...(inputSource?{inputSource,voice:true}:{}) }),
   }) as any)
-  if (res?.body) await new Response(res.body).text()
+  const events = res?.body ? await new Response(res.body).text() : ''
   await new Promise(r => setTimeout(r, 30))
   const raw = JSON.stringify(TOOL_RESULTS)
   let rows: any[] = []
   try { for (const r of TOOL_RESULTS) { const p = typeof r === 'string' ? JSON.parse(r) : r; if (Array.isArray(p)) rows = p } } catch { /* non-array result */ }
-  return { res, raw, rows }
+  return { res, raw, rows, events }
 }
 
 beforeEach(() => {
@@ -314,4 +316,26 @@ it('an ordinary voice question makes zero test-data integration calls',async()=>
  await ask('get_current_time',{},undefined,'voice')
  expect(integration).not.toHaveBeenCalled()
  vi.doUnmock('@/lib/atlas/handlarborsen-test-data/atlas-tools')
+})
+
+describe('Atlas project statistics in a spoken conversation', () => {
+  it.each([
+    ['Atlas, visa vad The Prompt kostade de senaste sju dagarna', true],
+    ['Vad kostade The Prompt de senaste sju dagarna?', false],
+  ] as const)('responds to %s', async (question, navigate) => {
+    const read = vi.fn().mockResolvedValue({
+      name: 'The Prompt', slug: 'ai-media-automation', period: 7,
+      dates: [], costs: null, agents: [], running: 0,
+    })
+    vi.doMock('@/lib/overview/project-statistics-reader', () => ({ readProjectStatistics: read }))
+    try {
+      const { events, raw } = await ask('read_project_statistics', {project: 'The Prompt'}, undefined, 'voice', question)
+      expect(firstToolChoice).toBe('read_project_statistics')
+      expect(read).toHaveBeenCalledWith('ai-media-automation', 7, [A_PROJECT])
+      expect(raw).toContain('The Prompt')
+      expect(events.includes('/projects/ai-media-automation/statistics?period=7')).toBe(navigate)
+    } finally {
+      vi.doUnmock('@/lib/overview/project-statistics-reader')
+    }
+  })
 })

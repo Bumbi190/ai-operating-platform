@@ -5,7 +5,11 @@ import type { ReactNode } from 'react'
 
 /** Close the native menu before Next.js starts client-side navigation. */
 export function closeMobileMenuOnNavigation(link: HTMLAnchorElement): void {
-  link.closest('details')?.removeAttribute('open')
+  let menu = link.closest('details')
+  while (menu) {
+    menu.removeAttribute('open')
+    menu = menu.parentElement?.closest('details') ?? null
+  }
 }
 
 /**

@@ -26,7 +26,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const latest = useRef({ beforeStart, onEvent, onDraftCaptureEnd, projectId })
   latest.current = { beforeStart, onEvent, onDraftCaptureEnd, projectId }
   const openingRef = useRef(false), micRef = useRef(false), captureEpoch = useRef(0)
-  const draftReceiver = useRef<((text: string) => void) | null>(null), voicesReady = useRef<Promise<boolean>>(Promise.resolve(false))
+  const draftReceiver = useRef<((text: string) => void) | null>(null), voiceAccessReady = useRef<Promise<boolean>>(Promise.resolve(false))
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.snapshot, conversation.snapshot)
   const [voices, setVoices] = useState<{ key: AtlasSwedishVoice; label: string }[]>([])
   const [voice, setVoice] = useState<AtlasSwedishVoice>('anders')
@@ -169,11 +169,12 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     const devicesChanged = () => { void refreshMicDevices() }
     navigator.mediaDevices?.addEventListener?.('devicechange', devicesChanged)
     const abort = new AbortController()
-    voicesReady.current = fetch('/api/atlas/voice-pilot/speech', { signal: abort.signal }).then(async response => {
+    voiceAccessReady.current = fetch('/api/atlas/voice-pilot/speech', { signal: abort.signal }).then(async response => {
       if (!response.ok) throw new Error('lookup_failed')
       const data = await response.json()
       if (!mounted.current || abort.signal.aborted) return false
-      const found = Array.isArray(data.voices) ? data.voices.filter((v: any) => isAtlasSwedishVoice(v.key) && typeof v.label === 'string') : []
+      if (!Array.isArray(data.voices)) throw new Error('invalid_voice_catalog')
+      const found = data.voices.filter((v: any) => isAtlasSwedishVoice(v.key) && typeof v.label === 'string')
       localOnlyRef.current = data.localOnly === true
       pairingRequiredRef.current = data.pairingRequired === true && localOnlyRef.current
       setPairingRequired(pairingRequiredRef.current)
@@ -184,8 +185,9 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       }
       setVoices(found)
       if (found.length) setVoice(preferredAtlasVoice(found))
-      else setNotice('Anders och Peter är inte tillgängliga i det anslutna ElevenLabs-kontot. Du kan fortfarande testa textchatten.')
-      return found.length > 0
+      else if (!localOnlyRef.current) setNotice('Uppläsning är inte tillgänglig. Du kan prata med Atlas och läsa svaret i chatten.')
+      // The authorized catalogue may be empty while transcription still works.
+      return true
     }).catch(() => { if (mounted.current && !abort.signal.aborted) setNotice('Rösterna kunde inte hämtas. Ladda om sidan och försök igen.'); return false })
     // A live, owner-started call must survive app navigation and a temporarily hidden tab.
     // A full document unload cannot retain a browser-owned microphone; stop it on pagehide.
@@ -261,10 +263,15 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       // Resume in the tap before awaiting the lazy transport module.
       const prepared = speak().prepare()
       void prepared.catch(() => {})
-      if (!await voicesReady.current) {
-        if (currentMic()) { pauseMic(); setNotice('Inga röster är tillgängliga. Samtalet är kvar.') }
+      if (!await voiceAccessReady.current) {
+        if (currentMic()) {
+          pauseMic()
+          const detail = 'Röståtkomsten kunde inte bekräftas. Ladda om sidan och försök igen.'
+          setMicProblem(detail); setNotice(detail)
+        }
         return
       }
+      if (!currentMic()) return
       if (pairingRequiredRef.current && !pairRef.current?.ready()) {
         const connected=await connectLocalVoice()
         if (!currentMic()) return
@@ -315,10 +322,6 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       capture.current = next
       next.setOutputActive(outputActive.current)
       await prepared
-      if (!await voicesReady.current) {
-        if (currentMic()) { pauseMic(); setNotice('Inga röster är tillgängliga. Samtalet är kvar.') }
-        return
-      }
       if (currentMic()) {
         await next.start()
         if (currentMic()) void refreshMicDevices()

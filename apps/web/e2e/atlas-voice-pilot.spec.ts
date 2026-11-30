@@ -438,12 +438,15 @@ test('persistent voice signout stops microphone and pending auto-dispatch', asyn
 test('persistent voice permission denial leaves text usable and does not claim listening', async ({ page }) => {
   await page.goto('/atlas/rosttest?shell=1&live=1&denied=1')
   await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
+  const dock = page.getByRole('complementary', { name: 'Pågående röstsamtal med Atlas' })
+  await expect(dock.getByRole('button', { name: 'Återanslut mikrofonen' })).toBeVisible()
+  await dock.getByRole('button', { name: 'Visa chatten' }).click()
   const panel = page.getByRole('region', { name: 'Atlas röstsamtal' })
   await expect(panel.getByRole('alert')).toContainText(/mikrofon|behörighet/i)
   await expect(page.getByRole('status').filter({ hasText: /^Atlas lyssnar$/ })).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Aktiva mikrofonspår: 0' })).toBeVisible()
   await panel.getByRole('textbox').fill('Vi kan fortsätta i text.')
-  await panel.getByRole('button', { name: 'Skicka till Atlas', exact: true }).click()
+  await panel.getByRole('button', { name: 'Skicka meddelande', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Chattbegäranden: 1' })).toBeVisible()
 })
 

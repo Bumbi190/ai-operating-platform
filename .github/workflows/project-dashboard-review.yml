@@ -18,6 +18,7 @@ on:
       - 'apps/web/e2e/atlas-overview-messenger-entry.tsx'
       - 'apps/web/lib/qa/project-statistics.test.ts'
       - 'apps/web/e2e/atlas-overview-dashboard.spec.ts'
+      - 'apps/web/e2e/atlas-voice-pilot.spec.ts'
       - '.github/workflows/project-dashboard-review.yml'
 permissions:
   contents: read
@@ -47,6 +48,9 @@ jobs:
         run: |
           node scripts/build-voice-vad.mjs
           npx playwright test --config playwright.atlas-overview-messenger.config.ts e2e/atlas-overview-dashboard.spec.ts
+      - name: Check spoken turns, playback and microphone denial
+        working-directory: apps/web
+        run: npx playwright test --config playwright.atlas-voice-pilot.config.ts --timeout 90000 -g 'three consecutive spoken questions|native worklet input reaches|persistent voice permission denial'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

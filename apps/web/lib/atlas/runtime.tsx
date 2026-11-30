@@ -545,6 +545,7 @@ export function AtlasRuntimeProvider({
       // leaving a user in a minimized, disconnected microphone dock.
       if (voiceSession.pairingRequired && !voiceSession.paired) {
         setVoicePanel('open')
+        void voiceSession.startMic()
         return
       }
       setVoicePanel('minimized')
@@ -566,7 +567,7 @@ export function AtlasRuntimeProvider({
   }
 
   function deactivate() {
-    if (voiceSession.pairing) voiceSession.disconnectLocalVoice(); else voiceSession.stopAll()
+    if (voiceSession.pairingRequired || voiceSession.pairing) voiceSession.disconnectLocalVoice(); else voiceSession.stopAll()
     setVoicePanel('closed'); deactivateLegacy()
   }
 

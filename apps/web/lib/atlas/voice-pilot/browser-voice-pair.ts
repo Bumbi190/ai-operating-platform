@@ -1,4 +1,8 @@
-/** Voice-only local capability; no browser storage, cloud fallback or shared Office key. */
+/** Voice-only local capability. Only a non-exportable signing identity is persisted,
+ * never a bearer token. No cloud fallback or shared Office key. */
+import { localVoiceIdentity } from './browser-voice-identity'
+const AUTO_PORT=19354
+const asUrl=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 type Fetcher=typeof fetch
 type PairState={port:number;token:string;expires:number;idleMs:number;idleUntil:number}
 const KEY=/^[A-Za-z0-9_-]{43}$/
@@ -42,6 +46,31 @@ export class BrowserVoicePair {
       this.state={port,token:data.session,expires:Date.now()+data.expiresInMs,idleMs:data.idleExpiresInMs,idleUntil:Date.now()+data.idleExpiresInMs}
       this.scheduleExpiry()
       this.onChange(true)
+    }finally{if(this.pending===abort)this.pending=null}
+  }
+  async connectAutomatic(identity:()=>Promise<CryptoKeyPair>=localVoiceIdentity){
+    if(this.pending||this.state||this.getOrigin()!==WEB_ORIGIN)throw Error('invalid_pairing')
+    const abort=new AbortController();this.pending=abort
+    const base='http://127.0.0.1:'+AUTO_PORT
+    const current=()=>{if(this.pending!==abort||abort.signal.aborted)throw Error('pairing_cancelled')}
+    try{
+      const keys=await identity();current()
+      const key=await crypto.subtle.exportKey('jwk',keys.publicKey);current()
+      if(key.kty!=='EC'||key.crv!=='P-256'||!KEY.test(key.x??'')||!KEY.test(key.y??''))throw Error('invalid_identity')
+      const first=await this.fetcher(base+'/challenge',options(AbortSignal.any([abort.signal,AbortSignal.timeout(10000)]),JSON.stringify({key:{kty:key.kty,crv:key.crv,x:key.x,y:key.y}}),'application/json'))
+      const challenge=await smallJson(first,1024);current()
+      if(challenge.protocol!==2||!KEY.test(challenge.challenge??'')||!KEY.test(challenge.identity??''))throw Error('invalid_challenge')
+      const decode=(v:string)=>Uint8Array.from(atob(v.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0))
+      const xy=new Uint8Array(64);xy.set(decode(key.x!));xy.set(decode(key.y!),32)
+      const id=asUrl(new Uint8Array(await crypto.subtle.digest('SHA-256',xy)))
+      if(challenge.identity!==id)throw Error('identity_mismatch')
+      const signed=new TextEncoder().encode('AtlasVoice/v2|https://omniraos.se|'+challenge.challenge+'|'+id)
+      const signature=asUrl(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,signed)));current()
+      const response=await this.fetcher(base+'/connect',options(AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]),JSON.stringify({challenge:challenge.challenge,signature}),'application/json'))
+      const data=await smallJson(response,1024);current()
+      if(data.protocol!==2||!KEY.test(data.session??'')||data.voice!=='cillian'||data.paid!==false||!Number.isInteger(data.expiresInMs)||data.expiresInMs<1||data.expiresInMs>3600000||!Number.isInteger(data.idleExpiresInMs)||data.idleExpiresInMs<1||data.idleExpiresInMs>600000)throw Error('invalid_pair_reply')
+      this.state={port:AUTO_PORT,token:data.session,expires:Date.now()+data.expiresInMs,idleMs:data.idleExpiresInMs,idleUntil:Date.now()+data.idleExpiresInMs}
+      this.scheduleExpiry();this.onChange(true)
     }finally{if(this.pending===abort)this.pending=null}
   }
   private clear(){

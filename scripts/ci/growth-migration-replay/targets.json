@@ -1,0 +1,137 @@
+[
+  {
+    "file": "supabase/migrations/20260522_evaluation_memory.sql",
+    "table": "evaluations",
+    "policy": "evaluations_owner"
+  },
+  {
+    "file": "supabase/migrations/20260706_stage1_memory_foundation.sql",
+    "table": "evaluations",
+    "policy": "evaluations_owner"
+  },
+  {
+    "file": "supabase/migrations/20260522_evaluation_memory.sql",
+    "table": "content_feedback",
+    "policy": "content_feedback_owner"
+  },
+  {
+    "file": "supabase/migrations/20260706_stage1_memory_foundation.sql",
+    "table": "content_feedback",
+    "policy": "content_feedback_owner"
+  },
+  {
+    "file": "supabase/migrations/20260522_evaluation_memory.sql",
+    "table": "platform_memory",
+    "policy": "platform_memory_owner"
+  },
+  {
+    "file": "supabase/migrations/20260706_stage1_memory_foundation.sql",
+    "table": "platform_memory",
+    "policy": "platform_memory_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260601_revenue_os.sql",
+    "table": "revenue_events",
+    "policy": "revenue_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260601_revenue_os.sql",
+    "table": "leads",
+    "policy": "leads_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260602_project_budgets.sql",
+    "table": "project_budgets",
+    "policy": "project_budgets_owner"
+  },
+  {
+    "file": "supabase/migrations/20260606_pr2_route_webhook_isolation.sql",
+    "table": "comment_replies",
+    "policy": "comment_replies_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260608110948_create_website_content_system_a.sql",
+    "table": "website_content",
+    "policy": "website_content_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260613_media_rls_hardening.sql",
+    "table": "media_news_items",
+    "policy": "media_news_items_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260613_media_rls_hardening.sql",
+    "table": "media_scripts",
+    "policy": "media_scripts_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260902_media_asset_foundation.sql",
+    "table": "assets",
+    "policy": "assets_owner"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260903062550_media_job_lifecycle.sql",
+    "table": "media_jobs",
+    "policy": "media_jobs_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20260903062550_media_job_lifecycle.sql",
+    "table": "media_job_reconciliations",
+    "policy": "media_job_reconciliations_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261014065527_website_build_sessions.sql",
+    "table": "website_build_sessions",
+    "policy": "website_sessions_project_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261014065527_website_build_sessions.sql",
+    "table": "website_build_feedback",
+    "policy": "website_feedback_project_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261014065527_website_build_sessions.sql",
+    "table": "website_preview_revisions",
+    "policy": "website_revisions_project_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261014153354_website_build_planning_v1.sql",
+    "table": "website_build_project_settings",
+    "policy": "website_project_settings_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_contacts",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_offer_revisions",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_jobs",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_evidence",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_model_attempts",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261017100633_atlas_sales_pilot.sql",
+    "table": "sales_draft_revisions",
+    "policy": "sales_owner_read"
+  },
+  {
+    "file": "apps/web/supabase/migrations/20261028072659_handlarborsen_scb_review_only_candidates.sql",
+    "table": "hb_lead_candidates",
+    "policy": "hb_lead_candidates_owner_read"
+  }
+]

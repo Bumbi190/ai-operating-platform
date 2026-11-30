@@ -1,0 +1,44 @@
+name: Growth Migration Replay Verification
+
+on:
+  push:
+    tags:
+      - 'ci-growth-replay-20261130-v1'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Replay the pinned Growth migration plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+
+      - name: Pull pinned PostgreSQL test images
+        run: |
+          set -euo pipefail
+          docker pull public.ecr.aws/supabase/postgres@sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2
+          docker pull docker.io/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+
+      - name: Replay all 218 migrations in disposable PostgreSQL
+        run: node scripts/ci/growth-migration-replay/run.mjs --out "$RUNNER_TEMP/growth-migration-replay"
+
+      - name: Retain replay receipt and migration ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-migration-replay-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/growth-migration-replay/receipt.json
+            ${{ runner.temp }}/growth-migration-replay/linux-results/sql-receipt.json
+            ${{ runner.temp }}/growth-migration-replay/linux-results/migration-ledger.json
+          if-no-files-found: warn
+          retention-days: 7

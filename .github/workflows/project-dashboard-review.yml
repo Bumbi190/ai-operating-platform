@@ -13,6 +13,8 @@ on:
       - 'apps/web/lib/atlas/runtime.tsx'
       - 'apps/web/components/platform/Sidebar.tsx'
       - 'apps/web/components/platform/vnext/AtlasMobileNav.tsx'
+      - 'apps/web/lib/atlas/voice-pilot/use-voice-session.ts'
+      - 'apps/web/e2e/atlas-overview-messenger-server.mjs'
       - 'apps/web/e2e/atlas-overview-messenger-entry.tsx'
       - 'apps/web/lib/qa/project-statistics.test.ts'
       - 'apps/web/e2e/atlas-overview-dashboard.spec.ts'

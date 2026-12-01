@@ -1,13 +1,17 @@
-import {beforeEach,describe,it,expect,vi} from 'vitest'
+import {beforeAll,beforeEach,describe,it,expect,vi} from 'vitest'
 import {randomUUID} from 'node:crypto'
 import {createStudioFixture} from './test-fixture'
+import {initializeWorkerDb} from '../test-db'
 import {studioApi} from './api'
 import type {BuildPrincipal} from '../types'
 const state=vi.hoisted(()=>({db:null as unknown,p:null as BuildPrincipal|null,adminReads:0}))
 vi.mock('@/lib/supabase/admin',()=>({createAdminClient:()=>{state.adminReads++;return state.db}}))
 vi.mock('@/lib/auth/project-access',()=>({resolveProjectAccess:async()=>state.p?{ok:true,...state.p}:{ok:false,response:Response.json({error:'Unauthorized'},{status:401})}}))
 vi.mock('@/lib/os/chat',()=>({loadChatConversation:async()=>null}))
-beforeEach(()=>{const f=createStudioFixture();state.db=f.db;state.p=f.owner;state.adminReads=0})
+// Schema setup is shared per test file, never owner/session state.
+let preparedDb: ReturnType<typeof initializeWorkerDb>
+beforeAll(()=>{preparedDb=initializeWorkerDb()},30_000)
+beforeEach(()=>{const f=createStudioFixture(preparedDb);state.db=f.db;state.p=f.owner;state.adminReads=0})
 const req=(body?:unknown,query='',origin='http://localhost')=>new Request('http://localhost/api/website-build/studio'+query,body===undefined?{headers:{host:'localhost'}}:{method:'POST',headers:{host:'localhost',origin,'content-type':'application/json'},body:JSON.stringify(body)})
 describe('studio HTTP boundary',()=>{
  it('authenticates before parsing or reading privileged data',async()=>{

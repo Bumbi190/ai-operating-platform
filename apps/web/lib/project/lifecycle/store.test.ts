@@ -14,7 +14,7 @@ async function fixture(){
  const f=createStudioFixture();resetWorkerDb();const ref=await ensureStudioWorkspace(f.db,f.owner,{kind:'new',name:'Lifecycle',idempotencyKey:randomUUID()}),p={...f.owner,allowedProjectIds:[...f.owner.allowedProjectIds,ref.projectId]},agent=await f.builder(ref.projectId)
  testSql(`insert into project_budgets(project_id,monthly_sek) values('${ref.projectId}',100);`)
  const session=await approvedTestBuild(f.db,p,{...ref,agentId:agent.id,brief:'En svensk hemsida',idempotencyKey:randomUUID()})
- const claim=()=>{testSql(`update runs set status='running',claim_id=gen_random_uuid(),claimed_at=now(),lease_until=now()+interval '5 minutes',attempts=attempts+1 where id='${session.currentRunId}';`);return JSON.parse(testSql(`select jsonb_build_object('projectId',project_id,'sessionId','${session.sessionId}','runId',id,'claimId',claim_id,'generation',input->'generation') from runs where id='${session.currentRunId}';`)) as WriterRef}
+ const claim=()=>{testSql(`update runs set status='running',claim_id=gen_random_uuid(),claimed_at=now(),lease_until=now()+interval '5 minutes',attempts=attempts+1 where id='${session.currentRunId}';`);return JSON.parse(testSql(`select jsonb_build_object('projectId',project_id,'sessionId','${session.sessionId}','runId',id,'claimId',claim_id,'generation',input->'generation','designVersion',1) from runs where id='${session.currentRunId}';`)) as WriterRef}
  const change=(action:'archive'|'trash'|'restore',expectedVersion:number,idempotencyKey=randomUUID())=>({projectId:ref.projectId,action,expectedVersion,idempotencyKey})
  return {...f,p,ref,session,claim,change}
 }

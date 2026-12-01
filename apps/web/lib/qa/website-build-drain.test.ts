@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeWorkerDb, resetWorkerDb, testSql, TEST_AGENT, TEST_CONVERSATION, TEST_PRINCIPAL, TEST_PROJECT } from '@/lib/website-build/test-db'
 import { createBuildSession, readBuildSession, requestBuildControl } from '@/lib/website-build/store'
+import { approvedTestInput } from '@/lib/website-build/planning/test-fixture'
 import { GovernanceDispatchUnknownError } from '@/lib/governance/execution-signal'
 const doubles = vi.hoisted(() => ({ db: null as unknown, provider: vi.fn(), legacy: vi.fn(), marketing: vi.fn() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => doubles.db }))
@@ -15,10 +16,12 @@ const payload = { format: 'static-website.v1', title: 'Test', pages: [{ key: 'in
 let db: ReturnType<typeof initializeWorkerDb>
 beforeAll(() => { db = initializeWorkerDb(); doubles.db = db; vi.stubEnv('CRON_SECRET','website-test-cron'); vi.stubEnv('H1_FENCING','1') }, 30_000)
 beforeEach(() => { resetWorkerDb(); doubles.provider.mockReset(); doubles.provider.mockResolvedValue({ content: JSON.stringify(payload), tokensIn: 1, tokensOut: 1, durationMs: 1, authorityRefreshRequired: false }); doubles.legacy.mockClear(); doubles.marketing.mockClear() })
-async function start() { return createBuildSession(db, TEST_PRINCIPAL, { projectId: TEST_PROJECT, agentId: TEST_AGENT, conversationId: TEST_CONVERSATION, brief: 'Bygg en hemsida', idempotencyKey: crypto.randomUUID() }) }
+// Exercise the real approved plan and mockup boundary before dispatch.
+const legacyInput = () => ({ projectId: TEST_PROJECT, agentId: TEST_AGENT, conversationId: TEST_CONVERSATION, brief: 'Bygg en hemsida', idempotencyKey: crypto.randomUUID() })
+async function start() { return createBuildSession(db, TEST_PRINCIPAL, await approvedTestInput(db, TEST_PRINCIPAL, legacyInput())) }
 async function drain(auth = true) { const { GET } = await import('@/app/api/runs/drain/route'); return GET(new Request('http://localhost/api/runs/drain', { headers: auth ? { authorization: 'Bearer website-test-cron' } : {} })) }
 describe('website build dispatch through actual drain route and SQL', () => {
-  it('requires_cron_auth_before_any_build', async () => { const s = await start(); expect((await drain(false)).status).toBe(401); expect(doubles.provider).not.toHaveBeenCalled(); expect((await readBuildSession(db, TEST_PRINCIPAL, s)).revisions).toHaveLength(0) }, 30_000)
+  it('requires_cron_auth_before_any_build', async () => { await expect(createBuildSession(db, TEST_PRINCIPAL, legacyInput())).rejects.toMatchObject({code:'PLAN_REVIEW_REQUIRED'}); const s = await start(); expect((await drain(false)).status).toBe(401); expect(doubles.provider).not.toHaveBeenCalled(); expect((await readBuildSession(db, TEST_PRINCIPAL, s)).revisions).toHaveLength(0) }, 30_000)
   it('dispatches_website_kind_without_touching_legacy_handlers', async () => {
     const s = await start(), res = await drain()
     expect(res.status, await res.clone().text()).toBe(200)

@@ -24,6 +24,7 @@ import { createVaultKnowledgeProvider } from '@/lib/atlas/knowledge/vault-provid
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const KNOWLEDGE_DIR = path.join(WEB_ROOT, 'lib/atlas/knowledge')
+const webRel = (file: string) => path.relative(WEB_ROOT, file).split(path.sep).join('/')
 
 const KNOWLEDGE_FILES = ['types.ts', 'policy.ts', 'document.ts', 'rank.ts', 'vault-provider.ts', 'vault-walk.ts']
 
@@ -82,7 +83,7 @@ function moduleGraph(entries: string[]): Map<string, string | undefined> {
 function chainTo(parents: Map<string, string | undefined>, file: string): string {
   const chain: string[] = []
   let cursor: string | undefined = file
-  while (cursor) { chain.push(path.relative(WEB_ROOT, cursor)); cursor = parents.get(cursor) }
+  while (cursor) { chain.push(webRel(cursor)); cursor = parents.get(cursor) }
   return chain.reverse().join('\n    -> ')
 }
 
@@ -164,7 +165,7 @@ describe('AUTHORITY — Knowledge is data, never authority', () => {
   it('no module reachable from Knowledge is an authority or execution surface', () => {
     const parents = moduleGraph(knowledgeEntries)
     const hits = [...parents.keys()]
-      .map((f) => path.relative(WEB_ROOT, f))
+      .map((f) => webRel(f))
       .filter((rel) => AUTHORITY_PREFIXES.some((p) => rel.startsWith(p)))
     expect(hits.join(', ')).toBe('')
   })
@@ -191,7 +192,7 @@ describe('AUTHORITY — Knowledge is data, never authority', () => {
 describe('SEPARATION — Knowledge and Atlas Memory M4 are different systems', () => {
   it('Knowledge cannot reach Atlas Memory M4', () => {
     const parents = moduleGraph(knowledgeEntries)
-    const hits = [...parents.keys()].map((f) => path.relative(WEB_ROOT, f)).filter((rel) =>
+    const hits = [...parents.keys()].map((f) => webRel(f)).filter((rel) =>
       rel.startsWith('lib/atlas/memory/') || rel === 'lib/atlas/intelligence/memory-context.ts')
     expect(hits.map((h) => chainTo(parents, path.join(WEB_ROOT, h))).join('\n')).toBe('')
   })
@@ -204,7 +205,7 @@ describe('SEPARATION — Knowledge and Atlas Memory M4 are different systems', (
     ].map((r) => path.join(WEB_ROOT, r))
     const parents = moduleGraph(memoryEntries)
     const hits = [...parents.keys()]
-      .map((f) => path.relative(WEB_ROOT, f))
+      .map((f) => webRel(f))
       .filter((rel) => rel.startsWith('lib/atlas/knowledge/'))
     expect(hits.join(', ')).toBe('')
   })
@@ -243,10 +244,13 @@ describe('NO PRODUCTION CONSUMER — Phase 1 wires nothing', () => {
     const importers: string[] = []
     for (const root of roots) {
       for (const file of filesUnder(root)) {
-        const rel = path.relative(WEB_ROOT, file)
+        const rel = webRel(file)
         if (rel.startsWith('lib/atlas/knowledge/')) continue // internal imports
         const source = fs.readFileSync(file, 'utf8')
-        if (specifiersOf(source).some((s) => s.includes('atlas/knowledge'))) importers.push(rel)
+        if (specifiersOf(source).some(spec => {
+          const target = resolveLocal(spec, file)
+          return target !== null && webRel(target).startsWith('lib/atlas/knowledge/')
+        })) importers.push(rel)
       }
     }
     return importers.sort()
@@ -257,17 +261,42 @@ describe('NO PRODUCTION CONSUMER — Phase 1 wires nothing', () => {
     expect(routeImporters.join(', ')).toBe('')
   })
 
-  it('the only importers are the operator harness and these QA tests', () => {
+  it('only reviewed inactive kernels, operator harnesses and named QA tests import Knowledge', () => {
     expect(knowledgeImporters()).toEqual([
+      // Reviewed inactive P1/P3 and Curator P0: #590, #595, #602.
+      'lib/atlas/openviking/corpus.ts',
+      'lib/atlas/openviking/heldout-readiness.ts',
+      'lib/atlas/source-curator/review.ts',
       'lib/qa/atlas-knowledge-boundary.test.ts',
       'lib/qa/atlas-knowledge-projection.test.ts',
       'lib/qa/atlas-knowledge-provider.test.ts',
       // Slice 3A: the snapshot core is pure and local, and its only consumer is
       // its own suite. It builds bytes; nothing uploads or reads them yet.
       'lib/qa/atlas-knowledge-snapshot.test.ts',
+      'lib/qa/atlas-openviking-heldout-readiness.test.ts',
+      'lib/qa/atlas-openviking-project-readonly.test.ts',
       'scripts/knowledge-projection-report.ts',
       'scripts/knowledge-shadow.ts',
     ])
+  })
+
+  it('relative Knowledge imports and Windows-style paths do not evade the graph', () => {
+    expect(webRel(path.join(WEB_ROOT, 'lib', 'atlas', 'source-curator', 'review.ts'))).toBe('lib/atlas/source-curator/review.ts')
+    const curator = path.join(WEB_ROOT, 'lib/atlas/source-curator/review.ts')
+    const target = resolveLocal('../knowledge/projection/eligibility', curator)
+    expect(target).not.toBeNull()
+    expect(webRel(target!)).toBe('lib/atlas/knowledge/projection/eligibility.ts')
+    expect(knowledgeImporters()).toContain('lib/atlas/source-curator/review.ts')
+  })
+
+  it('all app and component entrypoints remain disconnected from Knowledge and inactive review kernels', () => {
+    const entries = ['app', 'components'].flatMap(dir => filesUnder(path.join(WEB_ROOT, dir)))
+    expect(entries.length).toBeGreaterThan(100)
+    const reached = [...moduleGraph(entries).keys()].map(webRel)
+    const forbidden = reached.filter(rel => rel.startsWith('lib/atlas/knowledge/')
+      || rel.startsWith('lib/atlas/openviking/')
+      || rel === 'lib/atlas/source-curator/review.ts')
+    expect(forbidden).toEqual([])
   })
 
   it('chat, Executive and Delegation do not reach Knowledge', () => {
@@ -280,7 +309,7 @@ describe('NO PRODUCTION CONSUMER — Phase 1 wires nothing', () => {
       if (!fs.existsSync(abs)) continue
       const parents = moduleGraph([abs])
       const hits = [...parents.keys()]
-        .map((f) => path.relative(WEB_ROOT, f))
+        .map((f) => webRel(f))
         .filter((rel) => rel.startsWith('lib/atlas/knowledge/'))
       expect(hits.join(', '), `${entry} reaches Knowledge`).toBe('')
     }
@@ -305,9 +334,12 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
           const p = path.join(dir, entry.name)
           if (entry.isDirectory()) { if (entry.name !== 'node_modules') stack.push(p); continue }
           if (!/\.(ts|tsx)$/.test(entry.name)) continue
-          const rel = path.relative(WEB_ROOT, p)
+          const rel = webRel(p)
           if (rel.startsWith('lib/atlas/knowledge/projection/')) continue // internal
-          if (specifiersOf(fs.readFileSync(p, 'utf8')).some((s) => s.includes('knowledge/projection'))) {
+          if (specifiersOf(fs.readFileSync(p, 'utf8')).some(spec => {
+            const target = resolveLocal(spec, p)
+            return target !== null && webRel(target).startsWith('lib/atlas/knowledge/projection/')
+          })) {
             importers.push(rel)
           }
         }
@@ -320,10 +352,14 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
     expect(projectionImporters().filter((f) => f.startsWith('app/')).join(', ')).toBe('')
   })
 
-  it('the only importers are the operator script and its QA suite', () => {
+  it('only reviewed inactive validation kernels and named operator/QA paths import projection', () => {
     expect(projectionImporters()).toEqual([
+      'lib/atlas/openviking/heldout-readiness.ts',
+      'lib/atlas/source-curator/review.ts',
       'lib/qa/atlas-knowledge-projection.test.ts',
       'lib/qa/atlas-knowledge-snapshot.test.ts',
+      'lib/qa/atlas-openviking-heldout-readiness.test.ts',
+      'lib/qa/atlas-openviking-project-readonly.test.ts',
       'scripts/knowledge-projection-report.ts',
     ])
   })
@@ -331,7 +367,7 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
   it('the Atlas-facing provider does not reach the projection layer', () => {
     const parents = moduleGraph([path.join(KNOWLEDGE_DIR, 'vault-provider.ts')])
     const hits = [...parents.keys()]
-      .map((f) => path.relative(WEB_ROOT, f))
+      .map((f) => webRel(f))
       .filter((rel) => rel.startsWith('lib/atlas/knowledge/projection/'))
     expect(hits.join(', ')).toBe('')
   })
@@ -359,7 +395,7 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
 
   it('the projection source cannot reach authority or execution surfaces', () => {
     const parents = moduleGraph(projectionEntries)
-    const hits = [...parents.keys()].map((f) => path.relative(WEB_ROOT, f)).filter((rel) =>
+    const hits = [...parents.keys()].map((f) => webRel(f)).filter((rel) =>
       ['lib/atlas/authorization/', 'lib/atlas/delegation/', 'lib/atlas/executive/',
         'lib/workflows/authorization', 'lib/workflows/gate', 'lib/ai/policy-gate',
         'lib/ai/fencing'].some((p) => rel.startsWith(p)))
@@ -368,7 +404,7 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
 
   it('the projection source cannot reach Atlas Memory M4', () => {
     const parents = moduleGraph(projectionEntries)
-    const hits = [...parents.keys()].map((f) => path.relative(WEB_ROOT, f)).filter((rel) =>
+    const hits = [...parents.keys()].map((f) => webRel(f)).filter((rel) =>
       rel.startsWith('lib/atlas/memory/') || rel === 'lib/atlas/intelligence/memory-context.ts')
     expect(hits.map((h) => chainTo(parents, path.join(WEB_ROOT, h))).join('\n')).toBe('')
   })
@@ -380,7 +416,7 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
       'lib/atlas/intelligence/memory-context.ts',
     ].map((r) => path.join(WEB_ROOT, r)))
     const hits = [...parents.keys()]
-      .map((f) => path.relative(WEB_ROOT, f))
+      .map((f) => webRel(f))
       .filter((rel) => rel.startsWith('lib/atlas/knowledge/'))
     expect(hits.join(', ')).toBe('')
   })
@@ -391,7 +427,7 @@ describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
       const abs = path.join(WEB_ROOT, entry)
       if (!fs.existsSync(abs)) continue
       const hits = [...moduleGraph([abs]).keys()]
-        .map((f) => path.relative(WEB_ROOT, f))
+        .map((f) => webRel(f))
         .filter((rel) => rel.startsWith('lib/atlas/knowledge/'))
       expect(hits.join(', '), `${entry} reaches Knowledge`).toBe('')
     }

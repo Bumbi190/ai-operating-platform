@@ -38,14 +38,20 @@ describe('mobile nav · portfolio quick jump', () => {
       .map((id) => resolveDestination(id as never)!.href)
     const current = vnextNavItemsFor('mobile').map((i) => i.href)
     expect(original.every((href) => current.includes(href))).toBe(true)
-    expect(original).toEqual(current.filter((href) => href !== '/projects' && href !== '/build' && href !== '/dashboard' && href !== '/calendar' && href !== '/settings'))
+    expect(original).toEqual(current.filter((href) => href !== '/projects' && href !== '/build' && href !== '/dashboard' && href !== '/calendar' && href !== '/settings' && href !== '/atlas/office'))
   })
 
   it('includes the builder and portfolio index, never an individual project', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
+      '/dashboard', '/atlas', '/atlas/office', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
     ])
     expect(vnextNavItemsFor('mobile').map((i) => i.href).filter((href) => href.startsWith('/projects/'))).toEqual([])
+  })
+
+  it('renders exactly one accessible Office link with the existing fallback route', () => {
+    const markup = renderToStaticMarkup(createElement(AtlasMobileNav))
+    expect(markup).toMatch(/href="\/atlas\/office"[^>]*>Omnira Office<\/a>/)
+    expect(markup.match(/href="\/atlas\/office"/g)).toHaveLength(1)
   })
 
   it('uses the already-implemented, scoped project index', () => {
@@ -71,7 +77,7 @@ describe('mobile nav · portfolio quick jump', () => {
 describe('mobile nav · identity is now canonical', () => {
   it('uses the desktop labels, including the portfolio quick jump', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.label)).toEqual([
-      'Översikt', 'Atlas', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
+      'Översikt', 'Atlas', 'Omnira Office', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
     ])
   })
 
@@ -141,8 +147,14 @@ describe('mobile nav · the component consumes the model', () => {
     // so a future edit cannot reintroduce it under a different shape.
     expect(MOBILE_CODE).not.toContain('projects.map')
     expect(MOBILE_CODE).not.toContain('AtlasHomeProjectSummary')
-    expect(MOBILE_CODE).not.toMatch(/\bprojects\b/)
+    // The approved primary-link grouping may name the canonical portfolio ID.
+    // Only that exact group expression is exempted, not other project data paths.
+    const withoutGroupIds = MOBILE_CODE.replaceAll("['overview','projects','office','calendar'].includes(item.id)", 'approvedGroupIncludes(item.id)')
+    expect(withoutGroupIds).not.toMatch(/\bprojects\b/)
     expect(MOBILE_CODE).not.toContain('/projects')
+    const markup = renderToStaticMarkup(createElement(AtlasMobileNav))
+    expect(markup.match(/href="\/projects"/g)).toHaveLength(1)
+    expect(markup).not.toMatch(/href="\/projects\//)
   })
 
   it('leaves ProjectRail owning project selection on the same page', () => {

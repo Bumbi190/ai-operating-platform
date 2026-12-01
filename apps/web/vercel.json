@@ -23,6 +23,16 @@
       "regions": [
         "dub1"
       ]
+    },
+    "app/api/chat/route.ts": {
+      "regions": [
+        "dub1"
+      ]
+    },
+    "app/api/conversations/route.ts": {
+      "regions": [
+        "dub1"
+      ]
     }
   }
 }

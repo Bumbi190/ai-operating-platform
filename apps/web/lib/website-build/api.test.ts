@@ -35,7 +35,10 @@ describe('website build API authorization and durable results', () => {
     expect((await websiteBuildApi('artifact', request(), { sessionId: own.sessionId, revisionId: crypto.randomUUID() })).status).toBe(404)
     const artifact = compileWebsiteArtifact({ format: 'static-website.v1', title: 'Test', pages: [{ key: 'index', title: 'Hem', bodyHtml: '<h1>Vår idé</h1>', css: '', behaviors: [] }] })
     testSql(`update runs set status='running',claim_id=gen_random_uuid(),lease_until=now()+interval '5 minutes' where id=(select current_run_id from website_build_sessions where id='${own.sessionId}');`)
-    const writer = JSON.parse(testSql(`select jsonb_build_object('projectId',s.project_id,'sessionId',s.id,'runId',r.id,'claimId',r.claim_id,'generation',s.generation) from website_build_sessions s join runs r on r.id=s.current_run_id where s.id='${own.sessionId}';`))
+    const writer = JSON.parse(testSql(`select jsonb_build_object('projectId',s.project_id,'sessionId',s.id,'runId',r.id,'claimId',r.claim_id,'generation',s.generation,'designVersion',1) from website_build_sessions s join runs r on r.id=s.current_run_id where s.id='${own.sessionId}';`))
+    // The approved design requires a compatible worker; an old writer still fails.
+    const { designVersion: _designVersion, ...legacyWriter } = writer
+    expect(() => testSql(`select website_build_commit_revision('${JSON.stringify(legacyWriter)}','${JSON.stringify(artifact).replaceAll("'", "''")}');`)).toThrow('DESIGN_WORKER_REQUIRED')
     const revision = JSON.parse(testSql(`select website_build_commit_revision('${JSON.stringify(writer)}','${JSON.stringify(artifact).replaceAll("'", "''")}');`))
     const response = await websiteBuildApi('export', request(), { sessionId: own.sessionId, revisionId: revision.id })
     expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('private, no-store'); expect(response.headers.get('content-type')).toBe('application/zip'); expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100)

@@ -1,3 +1,5 @@
+import type { CreatorCalendarPreview } from '@/lib/content-growth/content-creator-calendar-bridge'
+import { ContentCreatorPreviewCard } from './ContentCreatorPreviewCard'
 import type { projectGrowthDashboard } from '@/lib/content-growth/growth-dashboard-advisory'
 import { presentGrowthDashboard } from '@/lib/content-growth/growth-dashboard-presentation'
 
@@ -122,9 +124,9 @@ function AdvisorySection({ section }: { section: Section }) {
 /** Inactive local candidate. Mount only after authenticated data wiring and
  * separate approval. Native disclosure is presentation-only; no queries,
  * network actions, publication controls, links or client-side data state. */
-export function GrowthEngineAdvisoryCard({ projection }: { projection: ReturnType<typeof projectGrowthDashboard> }) {
+export function GrowthEngineAdvisoryCard({ projection, creatorPreview }: { projection: ReturnType<typeof projectGrowthDashboard>; creatorPreview?: CreatorCalendarPreview }) {
   const view = presentGrowthDashboard(projection)
-  if (!view) return null
+  if (!view) return creatorPreview ? <ContentCreatorPreviewCard preview={creatorPreview} /> : null
   return (
     <section aria-label={view.title} className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tillväxtanalys · {view.brand}</p>
@@ -132,6 +134,7 @@ export function GrowthEngineAdvisoryCard({ projection }: { projection: ReturnTyp
       <p className="mt-2 break-words text-sm leading-relaxed">{view.note}</p>
       <div className="mt-5 grid min-w-0 items-start gap-3 md:grid-cols-2">
         {view.sections.map(section => <AdvisorySection key={section.id} section={section} />)}
+        {creatorPreview && <div className="md:col-span-2"><ContentCreatorPreviewCard preview={creatorPreview} /></div>}
       </div>
     </section>
   )

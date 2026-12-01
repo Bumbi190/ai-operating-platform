@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { OfficeShortcut } from '../overview/OfficeShortcut'
 import { AtlasInboxNotice } from './AtlasInboxNotice'
 import { MobileMenuLink } from './MobileMenuLink'
 import { Menu } from 'lucide-react'
@@ -38,7 +39,11 @@ export function AtlasMobileNav() {
           <span>Meny</span>
         </summary>
         <nav aria-label="Huvudnavigation">
-          {PRIMARY_LINKS.map((item) => <MobileMenuLink key={item.id} href={item.href}>{item.label}</MobileMenuLink>)}
+          {PRIMARY_LINKS.filter(item => ['overview','projects','office','calendar'].includes(item.id)).map(item =>
+            item.id==='office' ? <OfficeShortcut key={item.id}>{item.label}</OfficeShortcut> :
+            <MobileMenuLink key={item.id} href={item.href}>{item.label}</MobileMenuLink>)}
+          <details><summary>Mer</summary>{PRIMARY_LINKS.filter(item => !['overview','projects','office','calendar'].includes(item.id)).map(item =>
+            <MobileMenuLink key={item.id} href={item.href}>{item.label}</MobileMenuLink>)}</details>
         </nav>
       </details>
       </div>

@@ -134,7 +134,7 @@ export function ProjectCoverGallery({ cards, projectsAvailable }: ProjectCoverGa
         <div className={styles.energy} aria-hidden="true">
           <span className={styles.spine} />
           <span className={styles.particles} />
-          {[0, 1, 2, 3, 4].map((ring) => <span key={ring} className={styles.orbitRing} style={{ '--ring': ring } as CSSProperties} />)}
+          {[0, 1, 2, 3, 4].map((ring) => <span key={ring} className={styles.orbitRing} style={{ '--project-orbit-ring-index': ring } as CSSProperties} />)}
         </div>
         <ul className={styles.gallery}>
           {cards.map((card, index) => {

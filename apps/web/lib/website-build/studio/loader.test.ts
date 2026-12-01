@@ -1,10 +1,10 @@
-import {beforeEach,describe,it,expect,vi} from 'vitest'
+import {beforeAll,beforeEach,describe,it,expect,vi} from 'vitest'
 import {randomUUID} from 'node:crypto'
 import {createStudioFixture} from './test-fixture'
 import {ensureStudioWorkspace,requestStudioWorkspace} from './store'
 import {loadStudioView} from './loader'
 import {setOperatorProjectRoot,setProjectWebsiteBuilder} from '../planning/store'
-import {testSql} from '../test-db'
+import {initializeWorkerDb,testSql} from '../test-db'
 import type {BuildPrincipal} from '../types'
 import type {ChatConversationModel} from '@/lib/os/chat-shared'
 const state=vi.hoisted(()=>({db:null as unknown,p:null as BuildPrincipal|null,adminReads:0,historyReads:0,models:new Map<string,ChatConversationModel>()}))
@@ -12,7 +12,11 @@ vi.mock('@/lib/supabase/admin',()=>({createAdminClient:()=>{state.adminReads++;r
 vi.mock('@/lib/auth/project-access',()=>({resolveProjectAccess:async()=>state.p?{ok:true,...state.p}:{ok:false,response:Response.json({error:'Unauthorized'},{status:401})}}))
 vi.mock('@/lib/os/chat',()=>({loadChatConversation:async(id:string)=>{state.historyReads++;return state.models.get(id)??'not_found'}}))
 beforeEach(()=>{state.adminReads=0;state.historyReads=0;state.models.clear();state.p=null})
-function fixture(){const f=createStudioFixture();state.db=f.db;state.p=f.owner;return f}
+// Reuse only the schema prepared for this test file. The fixture still
+// allocates fresh owned and foreign identities for each scenario.
+let preparedDb: ReturnType<typeof initializeWorkerDb>
+beforeAll(()=>{preparedDb=initializeWorkerDb()},30_000)
+function fixture(){const f=createStudioFixture(preparedDb);state.db=f.db;state.p=f.owner;return f}
 describe('studio project and conversation identity',()=>{
  it('does not read admin data without a session',async()=>{expect(await loadStudioView({})).toBeNull();expect(state.adminReads).toBe(0)})
  it('lists only owned projects and does not create a draft just by opening',async()=>{

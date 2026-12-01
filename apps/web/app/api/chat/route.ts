@@ -41,7 +41,7 @@ import { isUnsupportedNavigationClaim, DELEGATE_CLAIM_RE, isUnsupportedActionCla
 import { isNavIntent } from '@/lib/atlas/nav-intent'
 import { isActionIntent, isDreamResolutionIntent } from '@/lib/atlas/action-intent'
 import { classifyStaticConversation, STATIC_CONVERSATION_SYSTEM } from '@/lib/atlas/static-conversation'
-import { classifyStatusIntent, renderStatusDirective } from '@/lib/atlas/status-intent'
+import { classifyStatusIntent, renderStatusDirective, resolveProjectInText } from '@/lib/atlas/status-intent'
 import { getAllowedProjectIds, assertProjectAllowed, scopeProjectFilter, scopeToProjects } from '@/lib/atlas/isolation'
 import {
   ATLAS_NOTION_TOOL_NAME, ATLAS_NOTION_TOOLS, isNotionKnowledgeIntent,
@@ -90,6 +90,7 @@ import { isContextShadowEnabled, runContextShadow } from '@/lib/atlas/context/sh
 import {CLEANUP_TOOLS,CLEANUP_TOOL_NAMES,CLEANUP_GUIDE,handleCleanupTool} from '@/lib/atlas/handlarborsen-test-data/atlas-tools'
 import {decodeReviewView} from '@/lib/atlas/handlarborsen-test-data/stream-effect'
 import { buildHandlarborsenChatFacts } from '@/lib/atlas/project-analytics/handlarborsen-chat'
+import { PROJECT_STATISTICS_TOOL, projectStatisticsTool } from '@/lib/overview/project-statistics-tool'
 import { HANDLARBORSEN_READ_TOOLS, HANDLARBORSEN_READ_TOOL_NAMES, handleHandlarborsenReadTool } from '@/lib/atlas/project-analytics/handlarborsen-operator-tools'
 import { classifyHandlarborsenReadIntent } from '@/lib/atlas/project-analytics/handlarborsen-tool-intent'
 import { isHandlarborsenEvidenceComparisonIntent } from '@/lib/atlas/project-analytics/handlarborsen-evidence-intent'
@@ -387,6 +388,7 @@ const STUDIO_TOOL_NAMES = new Set([
 
 const TOOLS: Anthropic.Tool[] = [
   PROJECT_CONTEXT_TOOL,
+  PROJECT_STATISTICS_TOOL,
   ...HANDLARBORSEN_READ_TOOLS,
   ...CALENDAR_TOOLS,
   ...CLEANUP_TOOLS,
@@ -1120,7 +1122,11 @@ export async function POST(request: Request) {
   const forceExternalReferenceReadFirstTurn = externalReferenceReadIntent && activeTools.some(tool => tool.name === 'search_external_workflow_references') && !forceNotionFirstTurn
   const forceResolutionFirstTurn = resolutionIntent && activeTools.length > 0
   // Direkt navigeringskommando → tvinga specifikt navigate-verktyget på turn 0.
-  const forceNavigateFirstTurn = navIntent && activeTools.length > 0
+  const forceProjectStats = !studioContext && !notionReadOnlyTurn && !sourceReadTurn && !actionIntent && !hbReadIntent && !resolutionIntent
+    && offeredTools.some(tool => tool.name === PROJECT_STATISTICS_TOOL.name)
+    && (resolveProjectInText(lastUserText) !== null || /projektstatistik/iu.test(lastUserText))
+    && /projektstatistik|(?:kostade|kostar|kostnad|vilka agenter|vilken modell|vilka modeller)/iu.test(lastUserText)
+  const forceNavigateFirstTurn = !forceProjectStats && navIntent && activeTools.length > 0
   const forceHbReadFirstTurn = hbReadIntent && activeTools.some(tool => tool.name === hbReadIntent) ? hbReadIntent : null
   const contextMs = Date.now() - tStart
 
@@ -1241,6 +1247,8 @@ export async function POST(request: Request) {
                 ? { tool_choice: { type: 'tool' as const, name: 'handlarborsen_compare_workflow_evidence' } }
                 : forceExternalReferenceReadFirstTurn
                 ? { tool_choice: { type: 'tool' as const, name: 'search_external_workflow_references' } }
+                : forceProjectStats
+                  ? { tool_choice: { type: 'tool' as const, name: PROJECT_STATISTICS_TOOL.name } }
                 : forceNavigateFirstTurn
                 ? { tool_choice: { type: 'tool' as const, name: 'navigate' } }
                 : forceHbReadFirstTurn
@@ -1444,7 +1452,7 @@ export async function POST(request: Request) {
               send('links', { links })
               void saveMessage('assistant', null, { kind: 'links', links })
             }
-            if (toolUse.name === 'navigate' && r && (r as any).ok === true && (r as any).href) {
+            if ((toolUse.name === 'navigate' || (toolUse.name === PROJECT_STATISTICS_TOOL.name && /(?:^|\s)(visa|öppna|show|open)\b/iu.test(lastUserText))) && r && (r as any).ok === true && (r as any).href) {
               send('navigate', { href: (r as any).href, label: (r as any).label, id: (r as any).id })
               navigateSucceeded = true
             }
@@ -1601,6 +1609,7 @@ async function executeTool(
   if (name === 'handlarborsen_reply_lifecycle' && Object.keys(input ?? {}).length !== 0) {
     return { status: 'unavailable', reason: 'unexpected_tool_arguments' }
   }
+  if (name === PROJECT_STATISTICS_TOOL.name) return projectStatisticsTool({...input, visa: /(?:^|\s)(visa|öppna|show|open)\b/iu.test(notionUserQuestion)}, allowedProjectIds)
   if (HANDLARBORSEN_READ_TOOL_NAMES.includes(name as typeof HANDLARBORSEN_READ_TOOL_NAMES[number]))
     return handleHandlarborsenReadTool(name as typeof HANDLARBORSEN_READ_TOOL_NAMES[number], { db, userId, allowedProjectIds })
   if(LOCAL_TEXT_TOOL_NAMES.includes(name))return handleLocalTextTool(name,input,{userId,allowedProjectIds},ownedConversationId,db,inputSource)

@@ -187,12 +187,12 @@ describe('NAVIGATION CONTRACT — the canonical model is the only source', () =>
     expect(resolveDestination('atlas')?.href).toBe(ATLAS_HOME_PATH)
   })
 
-  it('adds the builder and portfolio index to the original mobile IA', () => {
+  it('adds the approved Office, builder and portfolio index to the original mobile IA', () => {
     // The existing five quick jumps retain their order; /projects is one new
     // portfolio destination, not a list of user-specific projects. Other
     // desktop-only destinations like /revenue and /planning stay hidden.
     expect(mobile.map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
+      '/dashboard', '/atlas', '/atlas/office', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
     ])
     expect(mobile.map((i) => i.href)).not.toContain('/revenue')
     expect(mobile.map((i) => i.href)).not.toContain('/planning')

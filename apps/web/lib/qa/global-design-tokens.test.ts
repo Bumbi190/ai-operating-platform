@@ -45,12 +45,12 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const SOURCES = ['app', 'components', 'lib']
   .flatMap((dir) => walk(resolve(WEB_ROOT, dir)))
-  .filter((path) => !path.includes('/lib/qa/'))
+  .filter((path) => !path.replaceAll('\\', '/').includes('/lib/qa/'))
 const CSS_FILES = SOURCES.filter((path) => path.endsWith('.css'))
 const MODULE_FILES = CSS_FILES.filter((path) => path.endsWith('.module.css'))
 const TS_FILES = SOURCES.filter((path) => /\.(tsx?|mjs)$/.test(path))
 const GLOBALS = stripCss(read('app/globals.css'))
-const rel = (path: string) => relative(WEB_ROOT, path)
+const rel = (path: string) => relative(WEB_ROOT, path).replaceAll('\\', '/')
 
 const AFFECTED = ['ReviewQueue', 'SystemHealth', 'ActivityStream', 'MoneyOverview', 'ContentCenter', 'MarketingReview']
 

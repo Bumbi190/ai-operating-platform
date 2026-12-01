@@ -6,6 +6,10 @@ import assert from 'node:assert/strict'
 
 // These native Node contracts are intentionally outside the Vitest collection.
 const required = {
+  'content-creator-advisory.node.test.mjs': 31,
+  'content-creator-calendar.node.test.mjs': 34,
+  'content-creator-preview-reader.node.test.mjs': 11,
+  'content-creator-daily-reservations.node.test.mjs': 12,
   'creative-quality-advisory.node.test.mjs': 16,
   'growth-dashboard-advisory.node.test.mjs': 9,
   'growth-dashboard-presentation.node.test.mjs': 7,
@@ -20,7 +24,7 @@ const results = []
 for (const [file, floor] of Object.entries(required)) {
   const source = path.join(root, 'apps/web/lib/qa', file)
   assert(fs.existsSync(source), 'Missing native Growth contract: ' + file)
-  const run = spawnSync(process.execPath, ['--experimental-strip-types', '--test', '--test-reporter=tap', source], {
+  const run = spawnSync(process.execPath, [(file === 'content-creator-calendar.node.test.mjs' || file === 'content-creator-preview-reader.node.test.mjs') ? '--experimental-transform-types' : '--experimental-strip-types', '--test', '--test-reporter=tap', source], {
     cwd: root, env: process.env, encoding: 'utf8', windowsHide: true,
     timeout: 120000, maxBuffer: 4 * 1024 * 1024,
   })
@@ -40,7 +44,7 @@ for (const [file, floor] of Object.entries(required)) {
   if (!pass && run.stderr) console.error(run.stderr.slice(-4000))
 }
 const report = { files: results.length, passed: results.reduce((n, r) => n + (r.pass ? r.tests : 0), 0), results,
-  pass: results.length === 6 && results.every(r => r.pass) }
+  pass: results.length === 10 && results.every(r => r.pass) }
 if (output) fs.writeFileSync(path.join(output, 'growth-offline-results.json'), JSON.stringify(report, null, 2) + '\n')
 assert(report.pass, 'Native Growth contracts failed, skipped, timed out, or did not reach their per-file floor')
-console.log('Native Growth contracts: ' + report.passed + ' passed across six files')
+console.log('Native Growth contracts: ' + report.passed + ' passed across ten files')

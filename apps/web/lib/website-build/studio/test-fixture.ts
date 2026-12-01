@@ -3,8 +3,10 @@ import { initializeWorkerDb, testSql } from '../test-db'
 import type { BuildPrincipal } from '../types'
 
 export const sqlJson = (value: unknown) => "'" + JSON.stringify(value).replaceAll("'", "''") + "'::jsonb"
-export function createStudioFixture() {
-  const db = initializeWorkerDb()
+// The caller may reuse a per-file prepared schema; each scenario still seeds
+// independent owner, foreign-owner, project and conversation state. Other
+// suites keep the original per-scenario initialization by default.
+export function createStudioFixture(db = initializeWorkerDb()) {
   const ownerId = randomUUID(), foreignId = randomUUID()
   const projectId = randomUUID(), otherProjectId = randomUUID(), foreignProjectId = randomUUID()
   testSql(`insert into auth.users(id) values('${ownerId}'),('${foreignId}');

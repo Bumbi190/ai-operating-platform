@@ -29,7 +29,9 @@
     "baseline-browser-mapping@^2.0.0": "2.11.0",
     "caniuse-lite@^1.0.0": "1.0.30001806",
     "electron-to-chromium@^1.0.0": "1.5.393",
-    "node-releases@^2.0.0": "2.0.51"
+    "node-releases@^2.0.0": "2.0.51",
+    "cross-spawn": "7.1.0",
+    "esbuild": "0.28.1"
   },
   "optionalDependencies": {
     "zod": "4.6.7"

@@ -19,8 +19,9 @@ it('blocks the captured real pre-Office ledger and accepts only the hypothetical
   expect(observation.databaseMutationsPerformed).toBe(false)
   expect(observation.migrationNames).not.toContain(name)
   expect(() => evaluateAppliedMigrationLedger(observation.migrationNames, state)).toThrow(/office_visit_sessions/)
-  const hypotheticalAfterApply = [...observation.migrationNames, name, 'office_step_activity', 'office_workflow_state', 'family_daily_social_capacity_20261114']
+  const hypotheticalAfterApply = [...observation.migrationNames, name, 'office_step_activity', 'office_workflow_state', 'family_daily_social_capacity_20261114',
+    'atlas_bedrock_pooled_gross_cap_20261121', 'calendar_run_link']
   expect(evaluateAppliedMigrationLedger(hypotheticalAfterApply, state)).toMatchObject({
-    canonicalSqlCount: 179, enforcedCount: 165, appliedLedgerCount: 202,
+    canonicalSqlCount: 181, enforcedCount: 167, appliedLedgerCount: 204,
   })
 })

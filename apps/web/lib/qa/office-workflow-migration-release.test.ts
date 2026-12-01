@@ -8,7 +8,10 @@ const files = readdirSync(resolve(__dirname, '../../supabase/migrations'))
 const state = inspectCanonicalMigrationFiles(files)
 const observed = JSON.parse(readFileSync(resolve(__dirname, '../../../../docs/verification/office/2026-11-18-applied-migration-dependency.json'), 'utf8'))
 const pending = ['office_step_activity', 'office_workflow_state']
-const proposed = [...observed.migrationNames, ...pending]
+// Separate, explicitly hypothetical later dependency scenario. The Nov18
+// observation remains immutable and is never represented as today's ledger.
+const later = ['atlas_bedrock_pooled_gross_cap_20261121', 'calendar_run_link']
+const proposed = [...observed.migrationNames, ...pending, ...later]
 
 it('retains the captured read-only ledger and requires both exact pending Office migrations', () => {
   expect(observed.readOnly).toBe(true)
@@ -27,9 +30,15 @@ it('retains the captured read-only ledger and requires both exact pending Office
     expect(() => evaluateAppliedMigrationLedger(proposed.filter(n => n !== name), state)).toThrow(new RegExp(name))
   }
   expect(() => evaluateAppliedMigrationLedger(observed.migrationNames, state)).toThrow(/office_step_activity/)
+  for (const name of later) {
+    expect(observed.migrationNames).not.toContain(name)
+    expect(state.enforcedNames).toContain(name)
+    expect(state.grandfatheredNames).not.toContain(name)
+    expect(() => evaluateAppliedMigrationLedger(proposed.filter(n => n !== name), state)).toThrow(new RegExp(name))
+  }
   // This is a hypothetical after-apply ledger, never evidence of a live apply.
   expect(evaluateAppliedMigrationLedger(proposed, state)).toMatchObject({
-    canonicalSqlCount: 179, enforcedCount: 165, appliedLedgerCount: 202,
+    canonicalSqlCount: 181, enforcedCount: 167, appliedLedgerCount: 204,
     unknownLedgerNames: [], duplicateLedgerNames: [],
   })
   expect(() => evaluateAppliedMigrationLedger([...proposed, pending[1]], state)).toThrow(/duplicate/)

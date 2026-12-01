@@ -19,6 +19,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { reviewedM4History, M4_HISTORY_END } from './reviewed-migration-history'
 import { describe, expect, it } from 'vitest'
 
 import { ACTION_CLASS_POLICY, policyClassForActionClass } from '@/lib/workflows/action-target'
@@ -215,10 +216,14 @@ describe('M4-B: no authority write after a bind in the same transaction', () => 
   })
 })
 
-describe('M4-B is the last migration and leaves the exempt bind untouched', () => {
-  it('no migration after M4-B, and M4-B does not redefine the exempt bind', () => {
-    const files = readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort()
-    expect(files[files.length - 1]).toBe(M4B_FILE)
+describe('reviewed M4-B history and bind surface remain intact', () => {
+  it('M4-B ends the pinned history; later migrations may not redefine licensed or exempt bind', () => {
+    const files = reviewedM4History(MIGRATIONS)
+    expect(files.at(-1)).toBe(M4_HISTORY_END)
+    expect(M4_HISTORY_END).toBe(M4B_FILE)
+    for (const file of readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql') && f > M4B_FILE)) {
+      expect(sqlCode(read(join(MIGRATIONS, file))), file).not.toMatch(/(?:create(?: or replace)?|alter|drop)\s+function\s+(?:if exists\s+)?public\.(?:bind_workflow_action_run|bind_licensed_workflow_action_run_v1)\s*\(/i)
+    }
     expect(code).not.toMatch(/function public\.bind_workflow_action_run\(/)
     expect(code).not.toMatch(/runs_require_bind_provenance/)
   })

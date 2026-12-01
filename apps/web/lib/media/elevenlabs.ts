@@ -93,6 +93,7 @@ export async function generateVoiceover(
           `https://api.elevenlabs.io/v1/text-to-speech/${voice.id}/with-timestamps`,
           {
             method: 'POST',
+            redirect: 'error',
             signal: AbortSignal.timeout(30_000),
             headers: {
               'xi-api-key': apiKey,
@@ -126,7 +127,10 @@ export async function generateVoiceover(
       }
 
       if (!response.ok) {
-        const error = await response.text()
+        let error: string
+        try { error = await response.text() } catch (cause) {
+          throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'voice refusal evidence unavailable', cause })
+        }
         const failure = new Error(`ElevenLabs API error ${response.status}: ${error}`)
         // A rejected request synthesised nothing. A 5xx may have, and settles.
         // A 4xx is the vendor ANSWERING: it parsed the request and
@@ -141,6 +145,8 @@ export async function generateVoiceover(
         })
       }
 
+      // Successful headers establish dispatch; body, timing and accounting errors cannot release the reservation.
+      try {
       const data = await response.json() as {
         audio_base64: string
         alignment: {
@@ -161,6 +167,10 @@ export async function generateVoiceover(
       const durationMs = words.length > 0 ? words[words.length - 1].endMs : 0
 
       return { audioBuffer, words, durationMs }
+      } catch (error) {
+        if (error instanceof ProviderDispatchUnknownError) throw error
+        throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'confirmed_evidence_failed', detail: 'voice response evidence unavailable', cause: error })
+      }
     },
   )
 }
@@ -268,6 +278,7 @@ export async function generateSoundEffect(
       try {
         res = await fetch('https://api.elevenlabs.io/v1/sound-generation', {
           method: 'POST',
+          redirect: 'error',
           headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: prompt,
@@ -296,7 +307,10 @@ export async function generateSoundEffect(
       }
 
       if (!res.ok) {
-        const errText = await res.text().catch(() => res.statusText)
+        let errText: string
+        try { errText = await res.text() } catch (error) {
+          throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'sound refusal evidence unavailable', cause: error })
+        }
         const failure = new Error(`ElevenLabs sound-generation failed (${res.status}): ${errText}`)
         // A 4xx is the vendor ANSWERING: it parsed the request and
         // synthesised nothing. A 5xx is not an answer about the work.
@@ -310,7 +324,9 @@ export async function generateSoundEffect(
         })
       }
 
+      try {
       const audioBuffer = Buffer.from(await res.arrayBuffer())
+      if (!audioBuffer.length) throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'confirmed_evidence_failed', detail: 'empty sound response' })
 
       await logSoundCost(billableSeconds, {
         ...('projectId' in project ? { projectId: project.projectId } : { projectSlug: project.projectSlug }),
@@ -318,6 +334,10 @@ export async function generateSoundEffect(
       })
 
       return audioBuffer
+      } catch (error) {
+        if (error instanceof ProviderDispatchUnknownError) throw error
+        throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'confirmed_evidence_failed', detail: 'sound response evidence unavailable', cause: error })
+      }
     },
   )
 }
@@ -382,13 +402,13 @@ export async function streamAtlasSwedishVoice(
         : new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas speech outcome unconfirmed', cause: error })
     }
     let response: Response
+    if (composed.signal.aborted) {
+      release()
+      throw new ProviderNotDispatchedError('Atlas speech was stopped before the physical request')
+    }
     try {
-      if (composed.signal.aborted) {
-        release()
-        throw new ProviderNotDispatchedError('Atlas speech was stopped before the physical request')
-      }
       response = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + voiceId + '/stream?output_format=pcm_24000', {
-        method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, signal: composed.signal,
+        method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, signal: composed.signal, redirect: 'error',
         body: JSON.stringify({ text, model_id: modelId, language_code: 'sv',
           // v4's approved Sanna preview used v4 defaults; do not force Flash's
           // unsupported style/speed controls onto its quality profile.
@@ -397,11 +417,14 @@ export async function streamAtlasSwedishVoice(
             : { stability: 0.45, similarity_boost: 0.75, style: 0, use_speaker_boost: false, speed: 1 } }),
       })
     } catch (error) {
-      if (error instanceof ProviderNotDispatchedError) throw error
       const classified = classify(error); release(); throw classified
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel().catch(() => {})
+      try { await response.body?.cancel() } catch (error) {
+        release()
+        if (watch.abortReason) throw new GovernanceDispatchUnknownError('elevenlabs', watch.abortReason, error)
+        throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas speech refusal evidence unavailable', cause: error })
+      }
       release()
       if (statusProvesNotCreated(response.status)) throw new ProviderNotDispatchedError('elevenlabs rejected the request')
       throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas speech response unconfirmed' })
@@ -481,6 +504,14 @@ export async function transcribeAtlasSwedishPcm(
   const minutes = Math.ceil(audio.length / (16000 * 2 * 60))
   const ceiling = fixedUnitCeiling(minutes / 60, perHour, rates, `atlas-scribe:${minutes}minutes`)
   if (!ceiling.ok) throw new Error('unbounded_transcription_spend')
+  // Only this fixed endpoint is needed here. Avoid loading the aggregate
+  // SDK on the first spoken turn; preserve the exact server-owned form.
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/pcm' }), 'question.pcm')
+  form.set('model_id', 'scribe_v2'); form.set('file_format', 'pcm_s16le_16')
+  form.set('language_code', 'swe'); form.set('timestamps_granularity', 'none')
+  form.set('tag_audio_events', 'false'); form.set('diarize', 'false'); form.set('use_multi_channel', 'false')
+  for (const term of ['Omnira', 'Atlas', 'Handlarbörsen', 'Familje-Stunden', 'The Prompt', 'GainPilot']) form.append('keyterms', term)
   const authority = authorityForRequest(ctx.execution, async ref => {
     const result = await resolveGovernedProjectId(ref); return result.ok ? result.projectId : null
   })
@@ -489,38 +520,39 @@ export async function transcribeAtlasSwedishPcm(
     await admitPhysicalRequest(() => createAdminClient(), authority, 'elevenlabs')
     const watch = watchExecutionAuthority(() => createAdminClient(), authority)
     const composed = composeAbortSignals([watch.signal, callerSignal, AbortSignal.timeout(20_000)])
-    let dispatched = false
     try {
-      // Only this fixed endpoint is needed here. Avoid loading the aggregate
-      // SDK on the first spoken turn; preserve the exact server-owned form.
-      const form = new FormData()
-      form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/pcm' }), 'question.pcm')
-      form.set('model_id', 'scribe_v2'); form.set('file_format', 'pcm_s16le_16')
-      form.set('language_code', 'swe'); form.set('timestamps_granularity', 'none')
-      form.set('tag_audio_events', 'false'); form.set('diarize', 'false'); form.set('use_multi_channel', 'false')
-      for (const term of ['Omnira', 'Atlas', 'Handlarbörsen', 'Familje-Stunden', 'The Prompt', 'GainPilot']) form.append('keyterms', term)
       if (composed.signal.aborted) throw new ProviderNotDispatchedError('Atlas transcription stopped before dispatch')
-      dispatched = true
-      const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
-        method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: composed.signal,
-      })
+      let response: Response
+      try {
+        // Only a rejection of this physical request is transport evidence. Do not follow redirects.
+        response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+          method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: composed.signal, redirect: 'error',
+        })
+      } catch (error) {
+        if (error instanceof ProviderDispatchUnknownError || error instanceof GovernanceDispatchUnknownError) throw error
+        if (watch.abortReason) throw new GovernanceDispatchUnknownError('elevenlabs', watch.abortReason, error)
+        const verdict = classifyTransportFailure(error)
+        if (verdict.sent === false) throw new ProviderNotDispatchedError('elevenlabs did not receive transcription', error)
+        throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas transcription outcome unconfirmed', cause: error })
+      }
       if (!response.ok) {
-        await response.body?.cancel().catch(() => {})
+        try { await response.body?.cancel() } catch (error) {
+          if (watch.abortReason) throw new GovernanceDispatchUnknownError('elevenlabs', watch.abortReason, error)
+          throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas transcription refusal evidence unavailable', cause: error })
+        }
         if (statusProvesNotCreated(response.status)) throw new ProviderNotDispatchedError('elevenlabs rejected transcription')
         throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas transcription outcome unconfirmed' })
       }
-      const result = await response.json() as { text?: unknown } | null
-      if (!result || typeof result.text !== 'string' || result.text.length > 12000) throw new Error('invalid_transcription_response')
-      return result.text
-    } catch (error) {
-      if (error instanceof ProviderNotDispatchedError || error instanceof ProviderDispatchUnknownError) throw error
-      if (!dispatched) throw new ProviderNotDispatchedError('Atlas transcription was not dispatched', error)
-      if (watch.abortReason) throw new GovernanceDispatchUnknownError('elevenlabs', watch.abortReason, error)
-      const status = (error as { statusCode?: number })?.statusCode
-      if (typeof status === 'number' && statusProvesNotCreated(status)) throw new ProviderNotDispatchedError('elevenlabs rejected transcription', error)
-      const verdict = classifyTransportFailure(error)
-      if (verdict.sent === false) throw new ProviderNotDispatchedError('elevenlabs did not receive transcription', error)
-      throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'Atlas transcription outcome unconfirmed', cause: error })
+      // Successful headers establish that the request reached the provider.
+      // A body/parser failure is evidence loss, never transport non-dispatch.
+      try {
+        const result = await response.json() as { text?: unknown } | null
+        if (!result || typeof result.text !== 'string' || result.text.length > 12000) throw new Error('invalid_transcription_response')
+        return result.text
+      } catch (error) {
+        if (watch.abortReason) throw new GovernanceDispatchUnknownError('elevenlabs', watch.abortReason, error)
+        throw new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'confirmed_evidence_failed', detail: 'Atlas transcription response evidence unavailable', cause: error })
+      }
     } finally { composed.dispose(); watch.dispose() }
     // With no metered usage, settlement retains the full fixed-duration ceiling.
   })

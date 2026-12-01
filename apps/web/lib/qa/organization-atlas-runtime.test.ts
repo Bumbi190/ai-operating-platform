@@ -68,6 +68,7 @@ describe('tool-free collaborator Atlas', () => {
     expect(options.messages[0].content).not.toContain('Other tenant')
     expect(options.messages[0].content).toContain('Handlarbörsen')
     expect(mocks.getAnthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.getAnthropic).toHaveBeenCalledWith(expect.objectContaining({ execution: { context: 'OPERATOR_EXECUTION', scope: { kind: 'GLOBAL_ONLY' } } }))
   })
   it('rejects injected role/tools and excessive prompt length', async () => {
     expect((await POST(req({ question: 'hello', role: 'owner' }))).status).toBe(400)

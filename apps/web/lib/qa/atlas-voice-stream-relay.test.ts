@@ -70,6 +70,7 @@ describe('governed realtime transcription adapter', () => {
     expect(url.searchParams.getAll('keyterms')).toHaveLength(6)
     expect(url.searchParams.has('token')).toBe(false)
     expect(ws().options.headers['xi-api-key']).toBe('synthetic-private-key')
+    expect(ws().options.followRedirects).toBe(false)
     expect(s.lifetime).toBeInstanceOf(Promise); turn.abort()
   })
   it.each(['budget', 'authority', 'missing_key', 'unverified', 'missing_rate', 'low_rate', 'nan_rate', 'aborted'])('makes zero connections for %s', async mode => {

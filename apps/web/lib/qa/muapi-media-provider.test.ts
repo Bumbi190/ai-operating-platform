@@ -17,15 +17,15 @@
  * an injected `fetchImpl`; a test that reached MuAPI would be a test that spends
  * money on CI, which is the exact failure this bootstrap exists to prevent.
  *
- * `execFileSync` takes an argv and never a shell string: this repository's path
- * contains spaces ("AI Operating Platform"), and a shell-interpolated `grep`
- * word-splits into non-existent paths, making a scan silently empty and its
- * assertion unfalsifiable.
+ * Repository scans use native filesystem reads, not platform-dependent shell
+ * tools. Missing/unreadable roots and unexpected file types fail the tests.
+
  */
 
 import { describe, it, expect, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { lstatSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { resolve, join, relative } from 'node:path'
+import { tmpdir } from 'node:os'
 
 import {
   MUAPI_ENV,
@@ -679,17 +679,66 @@ describe('media generation is declared and unlicensed', () => {
 
 // ── 9. Repository-level secret and default scans ─────────────────────────────
 
-/** Files under app/ and lib/ matching a pattern, excluding this QA directory. */
-const productionMatches = (pattern: string): string[] => {
-  let out = ''
-  try {
-    out = execFileSync('grep', ['-rlE', pattern, `${WEB_ROOT}/app`, `${WEB_ROOT}/lib`], { encoding: 'utf8' })
-  } catch (e) {
-    const err = e as { status?: number }
-    if (err.status !== 1) throw e   // 1 = no match at all, which is the pass
+/** Scan both complete roots, excluding only QA paths as before.
+ * Preserve grep's line-wise matching and normalized absolute file paths.
+ * A missing, empty, unreadable or symlinked root must never pass vacuously.
+ */
+const productionMatches = (pattern: string, root = WEB_ROOT): string[] => {
+  const expression = new RegExp(pattern)
+  const hits: string[] = []
+  const slash = (path: string) => path.replace(/\\/g, '/')
+  for (const top of ['app', 'lib']) {
+    let count = 0
+    const walk = (directory: string) => {
+      const info = lstatSync(directory)
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid production scan directory: ' + directory)
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name)
+        const rel = slash(relative(root, path))
+        if (rel.split('/').slice(0, -1).includes('qa') || (entry.isDirectory() && entry.name === 'qa')) continue
+        if (entry.isSymbolicLink()) throw new Error('Unexpected symlink in production scan: ' + rel)
+        if (entry.isDirectory()) { walk(path); continue }
+        if (!entry.isFile()) throw new Error('Unexpected file type in production scan: ' + rel)
+        count++
+        // Report only file paths, never matching contents.
+        if (readFileSync(path, 'utf8').split('\n').some(line => expression.test(line))) hits.push(slash(resolve(path)))
+      }
+    }
+    walk(join(root, top))
+    if (count === 0) throw new Error('Empty production scan root: ' + top)
   }
-  return out.trim().split('\n').filter(Boolean).filter(f => !f.includes('/qa/'))
+  return hits.sort()
 }
+
+describe('portable production source scanner', () => {
+  it('finds forbidden calls and assignments in both roots, including non-TypeScript files and nested paths', () => {
+    const root = mkdtempSync(join(tmpdir(), 'muapi scan fixture '))
+    try {
+      mkdirSync(join(root, 'app', 'api', 'fixture'), { recursive: true })
+      mkdirSync(join(root, 'lib', 'nested'), { recursive: true })
+      mkdirSync(join(root, 'lib', 'qa'), { recursive: true })
+      writeFileSync(join(root, 'app', 'api', 'fixture', 'route.ts'), 'provider.generateImage(input)\r\n')
+      writeFileSync(join(root, 'lib', 'nested', 'example.txt'), 'process.env.MUAPI_MODE = "fixture"\n')
+      writeFileSync(join(root, 'lib', 'qa', 'excluded.test.ts'), 'provider.generateImage(input)\n')
+      writeFileSync(join(root, 'lib', 'ordinary.ts'), 'provider.getStatus(input)\n')
+      const paths = (pattern: string) => productionMatches(pattern, root).map(path => relative(root, path).replace(/\\/g, '/'))
+      expect(paths('\\.(generateImage|generateVideo|imageToVideo|lipSync|editImage)\\(')).toEqual(['app/api/fixture/route.ts'])
+      expect(paths('process\\.env\\.MUAPI_[A-Z_]+\\s*=[^=]')).toEqual(['lib/nested/example.txt'])
+      expect(paths('never_matching_fixture')).toEqual([])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('fails closed on missing or empty scan roots and invalid expressions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'muapi scan fail closed '))
+    try {
+      expect(() => productionMatches('fixture', root)).toThrow()
+      mkdirSync(join(root, 'app'))
+      mkdirSync(join(root, 'lib'))
+      expect(() => productionMatches('fixture', root)).toThrow(/Empty production scan root/)
+      expect(() => productionMatches('[', root)).toThrow(SyntaxError)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
 
 describe('no credential and no live default reaches the repository', () => {
   it('no tracked file assigns a non-placeholder MuAPI key', () => {
@@ -723,11 +772,7 @@ describe('no credential and no live default reaches the repository', () => {
   })
 
   it('the committed env template contains only empty placeholders', () => {
-    const template = execFileSync(
-      'cat',
-      [`${REPO_ROOT}/docs/architecture/muapi-media-provider.env.example`],
-      { encoding: 'utf8' },
-    )
+    const template = readFileSync(join(REPO_ROOT, 'docs/architecture/muapi-media-provider.env.example'), 'utf8')
     for (const line of template.split('\n')) {
       const m = line.match(/^(MUAPI_(?:TEST|PROD)_API_KEY)\s*=\s*(.*)$/)
       if (m) expect(m[2].trim()).toBe('')

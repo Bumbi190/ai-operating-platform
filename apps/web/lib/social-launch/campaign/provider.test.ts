@@ -8,6 +8,8 @@ vi.mock('@/lib/cost/track',()=>({logImageCost:mock.log}))
 vi.mock('@/lib/cost/governed-spend',async original=>({...await original<typeof import('@/lib/cost/governed-spend')>(),withGovernedSpend:mock.spend}))
 vi.mock('@/lib/governance/execution-signal',async original=>({...await original<typeof import('@/lib/governance/execution-signal')>(),admitPhysicalRequest:mock.admit,watchExecutionAuthority:mock.watch}))
 import {generateIdeogramV3} from '@/lib/media/image-client'
+import {ProviderNotDispatchedError} from '@/lib/cost/governed-spend'
+import {ProviderDispatchUnknownError} from '@/lib/media/job/dispatch'
 const ctx={project:{projectId:'p'},operation:'campaign',execution:{context:'AUTONOMOUS',scope:{kind:'PROJECT',project:{projectId:'p'}}},authority:{kind:'RUN_BOUND',runId:'r',claimId:'c'}} as const
 const limits=()=>({maxEstimatedSek:1,signal:new AbortController().signal,timeoutMs:5000})
 let dispose:ReturnType<typeof vi.fn>,controller:AbortController
@@ -41,8 +43,11 @@ it('abort during successful response body is uncertain, never a safe retry',asyn
 })
 
 it('rechecks campaign plan/profile authority at the physical provider boundary',async()=>{
- const beforeDispatch=vi.fn().mockRejectedValue(new Error('profile changed'))
- await expect(generateIdeogramV3(ctx,{}, {...limits(),beforeDispatch})).rejects.toThrow()
+ const failure=new Error('profile changed')
+ const beforeDispatch=vi.fn().mockRejectedValue(failure)
+ const error=await generateIdeogramV3(ctx,{}, {...limits(),beforeDispatch}).catch(e=>e)
+ expect(error).toBeInstanceOf(ProviderDispatchUnknownError);expect(error.cause).toBe(failure)
+ expect(mock.admit).not.toHaveBeenCalled()
  expect(beforeDispatch).toHaveBeenCalledTimes(1);expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -64,4 +69,14 @@ it('an unreadable physical-boundary price refuses before HTTP even after success
  mock.rates.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('database unavailable'))
  await expect(generateIdeogramV3(ctx,{prompt:'dealer'},limits())).rejects.toMatchObject({name:'ProviderNotDispatchedError'})
  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each(['plain','typed','already-uncertain'] as const)('opaque callback failure %s never authorizes release or starts image HTTP', async kind => {
+ const failure=kind==='typed'?new ProviderNotDispatchedError('synthetic claim'):kind==='already-uncertain'?new ProviderDispatchUnknownError({provider:'fixture',observation:'response_lost',detail:'simulated earlier work'}):new Error('synthetic failure')
+ const indirect=vi.fn()
+ const beforeDispatch=vi.fn(async()=>{indirect();throw failure})
+ const error=await generateIdeogramV3(ctx,{}, {...limits(),beforeDispatch}).catch(e=>e)
+ expect(error).toBeInstanceOf(ProviderDispatchUnknownError);expect(error.cause).toBe(failure)
+ expect(indirect).toHaveBeenCalledTimes(1);expect(beforeDispatch).toHaveBeenCalledTimes(1)
+ expect(mock.admit).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled()
 })

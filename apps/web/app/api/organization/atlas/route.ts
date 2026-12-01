@@ -61,7 +61,9 @@ export async function POST(request: Request) {
   try {
     const ai = getAnthropic({
       project: PLATFORM_COMPAT_PROJECT,
-      execution: { context: 'OPERATOR_INTERACTIVE', scope: GLOBAL_ONLY },
+      // Read access is not a license to bypass the global paid-execution stop.
+      // This remains tool-free assistance across an organization-wide snapshot.
+      execution: { context: 'OPERATOR_EXECUTION', scope: GLOBAL_ONLY },
       agent: 'Atlas Collaborator Read', operation: 'Scoped read-only Atlas question',
     })
     const answer = await ai.messages.create({

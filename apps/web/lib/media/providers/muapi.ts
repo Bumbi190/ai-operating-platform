@@ -300,6 +300,7 @@ export class MuapiProvider implements MediaProvider {
     try {
       res = await this.fetchImpl(`${config.baseUrl}${path}`, {
         method: init.method,
+        ...(init.creates ? { redirect: 'error' as const } : {}),
         headers,
         body: payload,
       })
@@ -337,7 +338,14 @@ export class MuapiProvider implements MediaProvider {
     }
 
     if (!res.ok) {
-      const text = await res.text().catch(() => '')
+      let text: string
+      try { text = await res.text() } catch {
+        if (init.creates) throw new MediaProviderError({
+          code: 'MEDIA_DISPATCH_UNKNOWN', provider: PROVIDER, dispatchObservation: 'response_lost',
+          message: '[muapi] creation refusal evidence unavailable',
+        })
+        text = ''
+      }
       throw new MediaProviderError({
         // `path` is a route template with no query string, so no credential can
         // ride along into the message the way a full URL would.

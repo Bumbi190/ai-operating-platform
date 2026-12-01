@@ -25,12 +25,12 @@ export function watchAtlasVoiceSession(userId: string, parent: AbortSignal) {
       void read.then(finish, () => finish(false))
     })
   }
-  async function check(access: boolean) {
+  async function check() {
     if (disposed) return
     const valid = await bounded((async () => {
       const [decision, identity] = await Promise.all([
         resolveExecutionStop(createAdminClient(), { context: 'OPERATOR_INTERACTIVE' }),
-        access ? resolveAtlasVoiceAccess({ expectedUserId: userId, strict: true }) : Promise.resolve({ userId }),
+        resolveAtlasVoiceAccess({ expectedUserId: userId, strict: true }),
       ])
       // A known pause still permits assistance. An unresolved read does not
       // establish authority for an ongoing, potentially billable audio stream.
@@ -40,10 +40,12 @@ export function watchAtlasVoiceSession(userId: string, parent: AbortSignal) {
     if (disposed) return
     if (!valid) { abort(); return }
     // Serial polling: no accumulation when an access service is slow.
-    timer = setTimeout(() => { void check(true) }, 2000)
+    timer = setTimeout(() => { void check() }, 2000)
   }
   parent.addEventListener('abort', abort, { once: true })
   if (parent.aborted || !userId) abort()
-  const ready = check(false)
+  // The upgrade may have been delayed since the route authorized this user.
+  // Revalidate the server-bound identity before the first billable session.
+  const ready = check()
   return { signal: controller.signal, ready, dispose }
 }

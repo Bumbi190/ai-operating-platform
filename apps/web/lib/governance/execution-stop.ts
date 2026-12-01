@@ -371,8 +371,26 @@ async function readStopState(
       console.error('[execution-stop] stop_state failed:', error.message)
       return null
     }
-    const row = Array.isArray(data) ? data[0] : data
-    return (row as StopStateRow | undefined) ?? null
+    // A successful RPC transport is not proof of a usable authority row.
+    if (Array.isArray(data) && data.length !== 1) return null
+    const value: unknown = Array.isArray(data) ? data[0] : data
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    const row = value as Record<string, unknown>
+    if (!Object.hasOwn(row, 'global_paused') || typeof row.global_paused !== 'boolean') return null
+    // A global decision is independent of irrelevant project metadata.
+    // For project work require explicit evidence of the requested scope.
+    const requested = projectId !== null && Object.hasOwn(row, 'project_requested') && row.project_requested === true
+    const found = requested && Object.hasOwn(row, 'project_found') && row.project_found === true
+    const paused = found && Object.hasOwn(row, 'project_paused') && typeof row.project_paused === 'boolean' ? row.project_paused : null
+    const text = (value: unknown) => typeof value === 'string' ? value : null
+    return {
+      global_paused: row.global_paused,
+      global_paused_at: text(row.global_paused_at),
+      global_paused_reason: text(row.global_paused_reason),
+      project_requested: requested, project_found: found, project_paused: paused,
+      project_paused_at: found ? text(row.project_paused_at) : null,
+      project_paused_reason: found ? text(row.project_paused_reason) : null,
+    }
   } catch (e) {
     console.error('[execution-stop] stop_state threw:',
       e instanceof Error ? e.message : String(e))
@@ -449,12 +467,12 @@ export async function resolveExecutionStop(
     }
   }
 
-  const globalPaused = row.global_paused === true
+  const globalPaused = row.global_paused
   // A requested-but-missing project is "unknown", not "clear". Coalescing it to
   // false would hand autonomous work a green light derived from a failed lookup.
   const projectPaused: boolean | null =
     projectId === null ? null
-      : row.project_found ? row.project_paused === true
+      : row.project_found ? row.project_paused
         : null
 
   const observed: StopObservation = {

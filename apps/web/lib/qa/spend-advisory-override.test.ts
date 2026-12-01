@@ -19,17 +19,22 @@ import { join } from 'node:path'
 
 // ── The two seams under the boundary ────────────────────────────────────────
 const reserveSpy = vi.fn()
+const reserveRpc = vi.fn()
+const settleSpy = vi.fn(async (..._args: unknown[]) => {})
+const releaseSpy = vi.fn(async (..._args: unknown[]) => {})
+const intentSpy = vi.fn(async (..._args: unknown[]) => true)
+const overrideReservationSpy = vi.fn(async (..._args: unknown[]) => 'm0-override-reservation')
 const inserted: { table: string; row: Record<string, unknown> }[] = []
 let insertBehaviour: 'ok' | 'error' | 'throw' = 'ok'
 
 vi.mock('@/lib/cost/budget-gate', async orig => ({
   ...(await orig<typeof import('@/lib/cost/budget-gate')>()),
   reserveSpend: (...a: unknown[]) => reserveSpy(...a),
-  settleSpend: async () => {},
-  releaseSpend: async () => {},
+  settleSpend: settleSpy,
+  releaseSpend: releaseSpy,
   // M0: dispatch intent always records; an advisory override gets an accounting reservation.
-  markSpendDispatchIntent: async () => true,
-  openOverrideReservation: async () => 'm0-override-reservation',
+  markSpendDispatchIntent: intentSpy,
+  openOverrideReservation: overrideReservationSpy,
 }))
 
 vi.mock('@/lib/supabase/admin', () => ({
@@ -44,7 +49,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     // `withGovernedSpend` resolves the project and the stop decision through the
     // same client; both are answered permissively so the only thing under test
     // is the override recording.
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string, args: unknown) => name === 'budget_reserve' ? reserveRpc(args) : ({ data: null, error: null }),
   }),
 }))
 
@@ -61,6 +66,7 @@ const PROJECT = '00000000-0000-4000-8000-0000000000b1'
 
 /** A verdict as `verdict()` in budget-gate.ts would build it. */
 function verdictOf(wouldAllow: boolean, enforced: boolean, reason: string, over: Record<string, unknown> = {}) {
+  if (reason.startsWith('replay_')) throw new Error('Replay verdicts must use the real reservation classifier')
   return {
     allowed: wouldAllow || !enforced,
     wouldAllow,
@@ -88,7 +94,8 @@ const input = (over: Record<string, unknown> = {}) => ({
 const overrideRows = () => inserted.filter(i => i.table === 'spend_advisory_overrides')
 
 beforeEach(() => {
-  reserveSpy.mockReset(); inserted.length = 0; insertBehaviour = 'ok'
+  reserveSpy.mockReset(); reserveRpc.mockReset(); inserted.length = 0; insertBehaviour = 'ok'
+  for (const spy of [settleSpy, releaseSpy, intentSpy, overrideReservationSpy]) spy.mockClear()
 })
 
 // ── A. When a row is written, and when it is not ────────────────────────────
@@ -156,10 +163,9 @@ describe('A. a row means exactly one thing', () => {
 // ── B. The recorded facts ───────────────────────────────────────────────────
 
 describe('B. every field the re-audit needs', () => {
-  it('B1 — reason is preserved verbatim, for every refusal in the vocabulary', async () => {
+  it('B1 - every advisory budget-refusal reason is preserved verbatim', async () => {
     const REASONS = ['budget_exceeded', 'no_budget_configured', 'no_global_budget_configured',
-                     'invalid_estimate', 'unavailable', 'replay_in_flight', 'replay_stale',
-                     'replay_identity_mismatch', 'replay_settled', 'replay_released']
+                     'invalid_estimate', 'unavailable']
     for (const reason of REASONS) {
       inserted.length = 0
       reserveSpy.mockResolvedValue(verdictOf(false, false, reason))
@@ -188,16 +194,50 @@ describe('B. every field the re-audit needs', () => {
     expect(r.headroom_sek).toBe(648.26)
   })
 
-  it('B4 — a REPLAY override is distinguishable, and names the other reservation', async () => {
-    reserveSpy.mockResolvedValue(
-      verdictOf(false, false, 'replay_in_flight', { reservationId: 'someone-elses' }))
-    await withGovernedSpend(input({ idempotencyKey: 'intent-42' }), async () => 'called')
-    const r = overrideRows()[0].row
-    expect(r.reason).toBe('replay_in_flight')
-    expect(r.idempotency_key).toBe('intent-42')
-    // The id belongs to a reservation this call did not create — worth knowing.
-    expect(r.reservation_id).toBe('someone-elses')
-  })
+
+  // The merged replay fix (80317abc) made dispatch safety independent of
+  // advisory budget policy. Exercise real reserveSpend through its RPC seam;
+  // never manufacture a permissive replay verdict in this recorder fixture.
+  for (const reason of [
+    'replay_in_flight', 'replay_stale', 'replay_identity_mismatch',
+    'replay_settled', 'replay_released',
+  ] as const) {
+    for (const enforced of [false, true]) {
+      for (const rpcAllowed of [false, true]) {
+        it('B4 - replay ' + reason + ' H1=' + enforced + ' RPC allowed=' + rpcAllowed + ' never dispatches, logs an override, or touches the other reservation', async () => {
+          vi.stubEnv('H1_SPEND_GATE', enforced ? '1' : '0')
+          try {
+            reserveRpc.mockResolvedValue({
+              data: [{
+                allowed: rpcAllowed, reason, reservation_id: 'someone-elses',
+                budget_sek: 700, committed_sek: 51.74, reserved_sek: 3,
+                headroom_sek: 645.26, binding_scope: 'project_monthly',
+              }],
+              error: null,
+            })
+            const actual = await vi.importActual<typeof import('@/lib/cost/budget-gate')>('@/lib/cost/budget-gate')
+            reserveSpy.mockImplementationOnce(actual.reserveSpend)
+            const dispatch = vi.fn(async () => 'must-not-run')
+            await expect(withGovernedSpend(input({ idempotencyKey: 'intent-42' }), dispatch))
+              .rejects.toMatchObject({
+                name: 'SpendRefusedError', reason,
+                verdict: { allowed: false, advisoryOverride: false, reservationId: 'someone-elses' },
+              })
+            expect(reserveRpc).toHaveBeenCalledTimes(1)
+            expect(reserveRpc).toHaveBeenCalledWith(expect.objectContaining({ p_idempotency_key: 'intent-42' }))
+            expect(dispatch).not.toHaveBeenCalled()
+            expect(overrideRows()).toHaveLength(0)
+            expect(releaseSpy).not.toHaveBeenCalled()
+            expect(settleSpy).not.toHaveBeenCalled()
+            expect(intentSpy).not.toHaveBeenCalled()
+            expect(overrideReservationSpy).not.toHaveBeenCalled()
+          } finally {
+            vi.unstubAllEnvs()
+          }
+        })
+      }
+    }
+  }
 
   it('B5 — an UNAVAILABLE override is distinguishable, and carries no invented numbers', async () => {
     // The gate could not be consulted: no scope decided, no headroom known. This
@@ -304,10 +344,11 @@ describe('E. no behaviour changed', () => {
     expect(flag).toMatch(/process\.env\.H1_SPEND_GATE === '1'/)
   })
 
-  it('E2 — the verdict formula is unchanged', () => {
+  it('E2 - budget advice never overrides the hard replay refusal', () => {
     const gate = readFileSync(join(process.cwd(), 'lib/cost/budget-gate.ts'), 'utf8')
-    expect(gate).toMatch(/allowed: p\.wouldAllow \|\| !enforced/)
-    expect(gate).toMatch(/advisoryOverride: !p\.wouldAllow && !enforced/)
+    expect(gate).toMatch(/const hardRefusal = isReplayRefusal\(p\.reason\)/)
+    expect(gate).toMatch(/allowed: !hardRefusal && \(p\.wouldAllow \|\| !enforced\)/)
+    expect(gate).toMatch(/advisoryOverride: !p\.wouldAllow && !enforced && !hardRefusal/)
   })
 
   it('E3 — the migration is additive: no drop, no alter of existing objects', () => {

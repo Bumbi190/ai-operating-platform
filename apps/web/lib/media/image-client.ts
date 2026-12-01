@@ -151,7 +151,13 @@ export async function generateIdeogramV3(
         const price=await estimateImageSek(1,'ideogram',current)
         if(Math.ceil(price*10000)/10000>Math.min(limits.maxEstimatedSek,Math.ceil(estimatedSek*10000)/10000))throw new ProviderNotDispatchedError('Image price changed above reserved allocation before dispatch')
       }
-      if(limits?.beforeDispatch){try{await limits.beforeDispatch()}catch(e){throw new ProviderNotDispatchedError('campaign authority changed before dispatch',e)}}
+      // An opaque callback cannot establish that no paid work took place.
+      // Fail closed on any error, including misleading typed refusal errors.
+      if (limits?.beforeDispatch) {
+        try { await limits.beforeDispatch() } catch (error) {
+          throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'response_lost', detail: 'campaign preflight outcome unconfirmed; image request not started by this adapter', cause: error })
+        }
+      }
       if(limits?.signal.aborted)throw new ProviderNotDispatchedError('image deadline before dispatch')
       if(limits)await admitPhysicalRequest(()=>createAdminClient(),ctx.authority!,'ideogram')
       const watch=limits?watchExecutionAuthority(()=>createAdminClient(),ctx.authority!):null
@@ -163,7 +169,8 @@ export async function generateIdeogramV3(
       try {
         res = await fetch(IDEOGRAM_V3_GENERATE, {
           method: 'POST',
-          ...(signal?{signal:signal.signal,redirect:'error' as const}:{}),
+          redirect: 'error',
+          ...(signal?{signal:signal.signal}:{}),
           headers: { 'Api-Key': apiKey, ...(limits?{}:{'Content-Type':'application/json'}) },
           body: limits?(()=>{const form=new FormData();for(const [key,value] of Object.entries(body))form.append(key,String(value));return form})():JSON.stringify(body),
         })
@@ -192,7 +199,10 @@ export async function generateIdeogramV3(
       }
 
       if (!res.ok) {
-        const err = await res.text()
+        let err: string
+        try { err = await res.text() } catch (error) {
+          throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'response_lost', detail: 'image refusal evidence unavailable', cause: error })
+        }
         const failure = new Error(`Ideogram API error ${res.status} (${ctx.operation}): ${err}`)
         // 4xx is the vendor ANSWERING: it parsed the request and declined to
         // render. 5xx is not an answer about the work — a gateway in front of
@@ -211,6 +221,8 @@ export async function generateIdeogramV3(
         })
       }
 
+      // Successful headers establish dispatch; downstream error classes cannot undo that fact.
+      try {
       const data = (await res.json()) as { data?: Array<{ url?: string }> }
       const url = data.data?.[0]?.url
       // The vendor answered 2xx, so the image was rendered and billed. What was
@@ -235,10 +247,14 @@ export async function generateIdeogramV3(
       })
 
       return url
+      } catch (error) {
+        if (error instanceof ProviderDispatchUnknownError) throw error
+        throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'confirmed_evidence_failed', detail: 'image response evidence unavailable', cause: error })
+      }
       } catch(e) {
         if(watch?.abortReason)throw new GovernanceDispatchUnknownError('ideogram',watch.abortReason,e)
         // A body/evidence error after dispatch is never proof of non-creation.
-        if(limits && !(e instanceof ProviderNotDispatchedError) && !(e instanceof ProviderDispatchUnknownError) && !(e instanceof GovernanceDispatchUnknownError))
+        if(!(e instanceof ProviderNotDispatchedError) && !(e instanceof ProviderDispatchUnknownError) && !(e instanceof GovernanceDispatchUnknownError))
           throw new ProviderDispatchUnknownError({provider:'ideogram',observation:'response_lost',detail:'image response evidence unavailable',cause:e})
         throw e
       } finally {signal?.dispose();watch?.dispose()}
@@ -322,6 +338,7 @@ export async function generateIdeogramLegacy(
       try {
         res = await fetch(IDEOGRAM_LEGACY_GENERATE, {
           method: 'POST',
+          redirect: 'error',
           signal: composed.signal,
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ image_request: imageRequest }),
@@ -351,7 +368,10 @@ export async function generateIdeogramLegacy(
 
       try {
       if (!res.ok) {
-        const body = await res.text().catch(() => '')
+        let body: string
+        try { body = await res.text() } catch (error) {
+          throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'response_lost', detail: 'legacy refusal evidence unavailable', cause: error })
+        }
         const failure = new IdeogramHttpError(res.status, body)
         // A 4xx — 429 included — is a refusal, not a render: nothing was billed,
         // so the headroom goes back immediately rather than ageing out and
@@ -370,9 +390,13 @@ export async function generateIdeogramLegacy(
         })
       }
 
+      try {
       const json = (await res.json()) as { data?: IdeogramLegacyResult[] }
       const first = json.data?.[0] ?? null
-      if (first) {
+      if (!first || typeof first.url !== 'string' || !first.url.trim()) {
+        throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'confirmed_evidence_failed', detail: 'legacy image response has no usable URL' })
+      }
+      {
         await logImageCost(1, 'ideogram', {
           ...('projectId' in ctx.project
             ? { projectId: ctx.project.projectId }
@@ -383,6 +407,10 @@ export async function generateIdeogramLegacy(
         })
       }
       return first
+      } catch (error) {
+        if (error instanceof ProviderDispatchUnknownError) throw error
+        throw new ProviderDispatchUnknownError({ provider: 'ideogram', observation: 'confirmed_evidence_failed', detail: 'legacy image response evidence unavailable', cause: error })
+      }
       } catch (e) {
         // ── F3 · A GOVERNANCE ABORT DURING THE BODY IS STILL GOVERNANCE ──────
         // Headers arriving does not end the physical request: `res.json()` and

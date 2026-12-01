@@ -74,7 +74,7 @@ function makeCandidate(url = 'https://techcrunch.com/old-story') {
     story: {
       title: 'Old story resurfaced',
       url,
-      summary: 'A previously covered story is trending again.',
+      summary: 'Synthetic source feed: this previously covered story includes a detailed public announcement, concrete implementation changes, and a description of its limitations.',
       source: 'rss_techcrunch',
       sourceLabel: 'TechCrunch AI',
       publishedAt: new Date('2026-07-06T06:00:00Z'),
@@ -214,7 +214,7 @@ describe('News Hunter persistence contract', () => {
     }))
   })
 
-  it('step1 passes its ten-second article budget to the HTTP client before any script spend', async () => {
+  it('step1 passes its six-second article budget to the HTTP client before any script spend', async () => {
     vi.useFakeTimers()
     const stop = new Error('synthetic stop before paid script generation')
     const db = makeDb({ mediaNewsInsertResults: [{ data: { id: 'news-new' }, error: null }] })
@@ -229,7 +229,7 @@ describe('News Hunter persistence contract', () => {
     mocks.callHermesRead.mockRejectedValue(stop)
     try {
       await expect(step1GET(cronRequest('/api/media/cron/step1'))).rejects.toThrow(stop)
-      expect(mocks.callHermesRead).toHaveBeenCalledWith('https://techcrunch.com/old-story', 10_000)
+      expect(mocks.callHermesRead).toHaveBeenCalledWith('https://techcrunch.com/old-story', 6_000)
       expect(mocks.runNewsHunter).toHaveBeenCalledTimes(1)
       expect(mocks.anthropicCreate).not.toHaveBeenCalled()
     } finally {
@@ -250,11 +250,26 @@ describe('News Hunter persistence contract', () => {
       status: 'duplicate_existing_story',
       duplicateCount: 1,
     })
+    expect(db.inserts.media_news_items ?? []).toHaveLength(1)
     expect(db.inserts.media_scripts ?? []).toHaveLength(0)
     expect(mocks.runNewsHunter).toHaveBeenCalledTimes(1)
     // Trends previously ran in parallel but were never passed to News Hunter.
     // Avoid optional 7-second Hermes work which cannot affect the selection.
     expect(mocks.callHermesTrends).not.toHaveBeenCalled()
+    expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+  })
+  it('step1 refuses headline-only evidence before any news insert or script spend', async () => {
+    const db = makeDb({ mediaNewsInsertResults: [{ data: null, error: duplicateUrlError() }] })
+    mocks.currentDb = db
+    const result = makeHunterResult()
+    result.candidates[0].story.summary = 'Insufficient source evidence.'
+    mocks.runNewsHunter.mockResolvedValue(result)
+    const res = await step1GET(cronRequest('/api/media/cron/step1'))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ status: 'no_news', duplicateCount: 0 })
+    expect(db.inserts.media_news_items ?? []).toHaveLength(0)
+    expect(db.inserts.media_scripts ?? []).toHaveLength(0)
+    expect(mocks.runNewsHunter).toHaveBeenCalledTimes(1)
     expect(mocks.anthropicCreate).not.toHaveBeenCalled()
   })
 })

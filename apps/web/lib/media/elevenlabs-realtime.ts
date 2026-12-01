@@ -161,7 +161,7 @@ export async function openAtlasSwedishRealtime(ctx: AtlasRealtimeContext, caller
     try {
       if (composed.signal.aborted) throw new ProviderNotDispatchedError('Atlas realtime stopped before connection')
       handshakeTimer = setTimeout(() => stop(unknownOutcome()), 5000)
-      socket = new WebSocket(url.toString(), { headers: { 'xi-api-key': key }, maxPayload: 65536, handshakeTimeout: 5000, perMessageDeflate: false })
+      socket = new WebSocket(url.toString(), { headers: { 'xi-api-key': key }, maxPayload: 65536, handshakeTimeout: 5000, perMessageDeflate: false, followRedirects: false })
       socket.on('message', message); socket.on('close', closed); socket.on('error', errored); socket.on('unexpected-response', rejected)
       composed.signal.addEventListener('abort', onAbort, { once: true })
       if (composed.signal.aborted) onAbort()

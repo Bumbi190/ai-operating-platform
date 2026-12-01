@@ -51,6 +51,7 @@ describe('bounded Swedish transcription on the existing trial boundary', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(state.calls).toEqual([expect.objectContaining({ provider: 'elevenlabs', ceilingBasis: 'fixed_units', estimatedSek: 0.27 / 60 * 10.5,
       execution: { context: 'OPERATOR_INTERACTIVE', scope: { kind: 'GLOBAL_ONLY' } } }), 'admit', 'dispatch'])
+    expect(fetcher.mock.calls[0][1].redirect).toBe('error')
     const body = fetcher.mock.calls[0][1].body as FormData
     expect(body.get('model_id')).toBe('scribe_v2'); expect(body.get('language_code')).toBe('swe'); expect(body.get('file_format')).toBe('pcm_s16le_16')
     expect(body.getAll('keyterms')).toContain('Handlarbörsen')
@@ -105,4 +106,52 @@ it.each(['pause', 'manual', 'limit', 'arbitrary-private-content'])('logs only an
     expect(info).toHaveBeenCalledWith('[atlas-voice-trial]', expect.objectContaining({ endReason: hint === 'arbitrary-private-content' ? 'unknown' : hint }))
     expect(JSON.stringify(info.mock.calls)).not.toContain('arbitrary-private-content')
   } finally { info.mockRestore() }
+})
+
+import { TEST_OPERATOR_INTERACTIVE } from '@/lib/qa/execution-fixtures'
+import { ProviderDispatchUnknownError } from '@/lib/media/job/dispatch'
+import { ProviderNotDispatchedError } from '@/lib/cost/governed-spend'
+describe('transcription response evidence remains conservative', () => {
+  const ctx = { execution: TEST_OPERATOR_INTERACTIVE, project: { projectId: '11111111-1111-4111-8111-111111111111' }, operation: 'test transcription' }
+  it.each([{ statusCode: 400 }, { cause: { code: 'ENOTFOUND' } }])('successful headers then body error %j cannot become not-dispatched', async fields => {
+    const failure = Object.assign(new Error('synthetic body read error'), fields)
+    fetcher.mockResolvedValue(new Response(new ReadableStream({ start(controller) { controller.error(failure) } }), { status: 200 }))
+    const err = await transcribeAtlasSwedishPcm(ctx, new Uint8Array(64000), new AbortController().signal).catch(e => e)
+    expect(err).toBeInstanceOf(ProviderDispatchUnknownError)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
+  it('arbitrary statusCode thrown from raw fetch is not a vendor HTTP refusal', async () => {
+    fetcher.mockRejectedValue(Object.assign(new Error('synthetic transport error'), { statusCode: 400 }))
+    const err = await transcribeAtlasSwedishPcm(ctx, new Uint8Array(64000), new AbortController().signal).catch(e => e)
+    expect(err).toBeInstanceOf(ProviderDispatchUnknownError)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('transcription phase boundary', () => {
+  const ctx = { execution: TEST_OPERATOR_INTERACTIVE, project: { projectId: '11111111-1111-4111-8111-111111111111' }, operation: 'test transcription' }
+  const call = () => transcribeAtlasSwedishPcm(ctx, new Uint8Array(64000), new AbortController().signal)
+  it('preserves actual readable HTTP refusal and disposes once', async () => {
+    fetcher.mockResolvedValue(new Response('refused', { status: 401 }))
+    await expect(call()).rejects.toBeInstanceOf(ProviderNotDispatchedError)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
+  it('does not trust an arbitrary typed pre-dispatch claim thrown by raw fetch', async () => {
+    fetcher.mockRejectedValue(new ProviderNotDispatchedError('synthetic untrusted claim'))
+    await expect(call()).rejects.toBeInstanceOf(ProviderDispatchUnknownError)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
+  it('does not turn a response-body cancellation failure into transport proof', async () => {
+    const failure = Object.assign(new Error('synthetic body failure'), { cause: { code: 'ENOTFOUND' } })
+    fetcher.mockResolvedValue(new Response(new ReadableStream({ start(c) { c.error(failure) } }), { status: 502 }))
+    const err = await call().catch(e => e)
+    expect(err).toBeInstanceOf(ProviderDispatchUnknownError); expect(err.cause).toBe(failure)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
+  it('an explicitly ambiguous fetch failure remains the same error', async () => {
+    const failure = new ProviderDispatchUnknownError({ provider: 'elevenlabs', observation: 'response_lost', detail: 'fixture' })
+    fetcher.mockRejectedValue(failure)
+    await expect(call()).rejects.toBe(failure)
+    expect(fetcher).toHaveBeenCalledTimes(1); expect(state.disposed).toHaveBeenCalledTimes(1)
+  })
 })

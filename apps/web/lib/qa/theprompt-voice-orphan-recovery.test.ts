@@ -46,6 +46,7 @@ function query(table: string) {
     select(...args: unknown[]) { operations.push({ table, method: 'select', args });return q },
     update(...args: unknown[]) { operations.push({ table, method: 'update', args });return q },
     eq(...args: unknown[]) { operations.push({ table, method: 'eq', args }); filters.push({ table, method: 'eq', args });return q },
+    in(...args: unknown[]) { operations.push({ table, method: 'in', args }); filters.push({ table, method: 'in', args });return q },
     is(...args: unknown[]) { operations.push({ table, method: 'is', args });filters.push({table,method:'is',args});return q },
     or(...args: unknown[]) { operations.push({ table, method: 'or', args });filters.push({table,method:'or',args});return q },
     lt(...args: unknown[]) { operations.push({table,method:'lt',args});filters.push({table,method:'lt',args});return q },
@@ -65,6 +66,15 @@ function query(table: string) {
         .map(f=>Date.parse(String(f.args[1])))
       const time = Date.parse(orphanCreatedAt)
       const isWithinRange = lower.every(v=>time>=v) && upper.every(v=>time<v)
+      const isQualityDue = table==='media_scripts' && filters.some(f=>f.method==='eq'&&f.args[0]==='status'&&f.args[1]==='pending_review')
+      if (isQualityDue) {
+        // This fixture contains no pending editorial drafts. Do not silently ignore the version filter.
+        const versions=filters.find(f=>f.method==='in'&&f.args[0]==='version')?.args[1]
+        if (!Array.isArray(versions)||versions.length!==2||versions[0]!==1||versions[1]!==2) {
+          return Promise.reject(new Error('Unexpected quality recheck version filter')).then(resolve,reject)
+        }
+        return Promise.resolve({data:[],error:null}).then(resolve,reject)
+      }
       return Promise.resolve({data:isVoiceOrphan?(isWithinRange?orphanCandidates:[]):null,error:null}).then(resolve,reject)
     },
   }
@@ -173,6 +183,9 @@ describe('The Prompt pipeline retry finds late approved voice orphans only',()=>
     const body=await response.json()
     expect(body.voiceOrphanRescued).toEqual([{scriptId,ok:true,status:200}])
     expect(calls).toEqual(['https://app.omniraos.se/api/media/cron/step2?scriptId='+scriptId])
+    expect(body.qualityRechecked).toEqual([])
+    expect(body.qualityRecoveryVoice).toEqual([])
+    expect(operations.some(o=>o.table==='media_scripts'&&o.method==='in'&&o.args[0]==='version'&&JSON.stringify(o.args[1])==='[1,2]')).toBe(true)
     expect(operations.some(o=>o.method==='eq'&&o.args[0]==='project_id'&&o.args[1]===projectId)).toBe(true)
     expect(operations.some(o=>o.method==='is'&&o.args[0]==='audio_url'&&o.args[1]===null)).toBe(true)
     expect(operations.some(o=>o.method==='is'&&o.args[0]==='published_at'&&o.args[1]===null)).toBe(true)

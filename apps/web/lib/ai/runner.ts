@@ -356,9 +356,10 @@ async function generateWithIdeogram(
         // E3: same rule for the Ideogram attempt loop — a governance stop must
         // not be slept on and retried as if it were a rate limit.
         if (isExecutionGovernanceControlFlow(httpErr)) throw httpErr
-        // Same 429 backoff as before; the boundary released the reservation, so
-        // waiting here does not hold headroom that the retry will need.
-        const status = httpErr?.status ?? httpErr?.cause?.status
+        if (generationMayAlreadyHaveDispatched(httpErr)) throw httpErr
+        // Governed spend unwraps a proven vendor refusal to IdeogramHttpError.
+        // A nested downstream 429 is not proof of a vendor rate-limit refusal.
+        const status = httpErr instanceof IdeogramHttpError ? httpErr.status : null
         if (status === 429 && attempt < maxRetries) {
           const waitMs = 20_000 * attempt
           console.warn(`[Ideogram] Rate limit (429) på ${label} — väntar ${waitMs / 1000}s`)

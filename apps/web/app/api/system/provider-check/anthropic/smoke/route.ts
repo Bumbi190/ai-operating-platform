@@ -78,7 +78,9 @@ export async function POST(request: Request) {
 
     const client = getAnthropic({
       project: PLATFORM_COMPAT_PROJECT,
-      execution: { context: 'OPERATOR_INTERACTIVE', scope: GLOBAL_ONLY },
+      // A paid diagnostic is explicit execution, not conversational assistance.
+      execution: { context: 'OPERATOR_EXECUTION', scope: GLOBAL_ONLY },
+      approvedMaximumSek: hardCeilingSek,
       agent: 'Provider Diagnostics',
       operation: 'Anthropic Production Smoke',
       idempotencyKey: oneShotKey,

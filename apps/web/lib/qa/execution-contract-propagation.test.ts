@@ -9,7 +9,8 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, lstatSync } from 'node:fs'
+import ts from 'typescript'
 import { join, relative } from 'node:path'
 
 const ROOT = process.cwd()
@@ -18,18 +19,77 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const code = (p: string) =>
   read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
-function runtimeFiles(dir = ROOT, acc: string[] = []): string[] {
+function runtimeFiles(dir = ROOT, acc: string[] = [], extensions = /\.tsx?$/): string[] {
   for (const entry of readdirSync(dir)) {
-    if (['node_modules', '.next', '.git', 'supabase', 'scripts', 'tests'].includes(entry)) continue
+    if (['node_modules', '.next', '.git'].includes(entry)) continue
+    if (dir === ROOT && ['supabase', 'scripts', 'tests'].includes(entry)) continue
     const full = join(dir, entry)
-    if (statSync(full).isDirectory()) { runtimeFiles(full, acc); continue }
-    if (!/\.tsx?$/.test(entry)) continue
-    const rel = relative(ROOT, full)
+    const info = lstatSync(full)
+    if (info.isSymbolicLink()) throw new Error('Unexpected symlink in authority inventory: ' + full)
+    if (info.isDirectory()) { runtimeFiles(full, acc, extensions); continue }
+    if (!info.isFile() || !extensions.test(entry)) continue
+    const rel = relative(ROOT, full).replace(/\\/g, '/')
     if (rel.startsWith('lib/qa/')) continue
     acc.push(rel)
   }
   return acc
 }
+
+
+/** Inspect actual call nodes, not fixture declarations or prose. */
+function spendCalls(body: string, file = 'source.ts') {
+  if (!body.includes('withGovernedSpend')) return []
+  const sf = ts.createSourceFile(file, body, ts.ScriptTarget.Latest, true,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const names = new Set(['withGovernedSpend'])
+  function imports(node: ts.Node) {
+    if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === 'withGovernedSpend')
+      names.add(node.name.text)
+    ts.forEachChild(node, imports)
+  }
+  imports(sf)
+  const calls: ts.CallExpression[] = []
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const e = node.expression
+      if ((ts.isIdentifier(e) && names.has(e.text)) ||
+          (ts.isPropertyAccessExpression(e) && e.name.text === 'withGovernedSpend') ||
+          (ts.isElementAccessExpression(e) && ts.isStringLiteral(e.argumentExpression) && e.argumentExpression.text === 'withGovernedSpend'))
+        calls.push(node)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return calls
+}
+function declaresExecution(call: ts.CallExpression): boolean {
+  const arg = call.arguments[0]
+  if (!arg || !ts.isObjectLiteralExpression(arg) || arg.properties.some(p => ts.isSpreadAssignment(p) || (p.name && ts.isComputedPropertyName(p.name)))) return false
+  const fields = arg.properties.filter(p => p.name &&
+    (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === 'execution')
+  return fields.length === 1 && (ts.isPropertyAssignment(fields[0]) || ts.isShorthandPropertyAssignment(fields[0]))
+}
+const fixtureReference = (body: string) => body.includes('atlas-build-chat-spend')
+
+describe('inventory distinguishes actual dispatch from test-only declarations', () => {
+  it('does not classify a declaration as a paid call but detects calls and aliases', () => {
+    expect(spendCalls('export async function withGovernedSpend(input: unknown, run: () => Promise<unknown>) { return run() }')).toHaveLength(0)
+    expect(spendCalls('withGovernedSpend ({ execution }, run)')).toHaveLength(1)
+    expect(spendCalls("import { withGovernedSpend as invoke } from './boundary'; invoke({ execution }, run)")).toHaveLength(1)
+    expect(spendCalls("spend['withGovernedSpend']({ execution }, run)")).toHaveLength(1)
+    expect(declaresExecution(spendCalls('withGovernedSpend({ execution }, run)')[0])).toBe(true)
+    expect(declaresExecution(spendCalls('withGovernedSpend({ project }, run)')[0])).toBe(false)
+    expect(declaresExecution(spendCalls('withGovernedSpend({ execution, ...override }, run)')[0])).toBe(false)
+  })
+  it('only the localhost E2E harness may reference the deterministic spend fixture', () => {
+    const references = runtimeFiles(ROOT, [], /\.(?:tsx?|jsx?|mjs|cjs)$/).filter(rel =>
+      rel !== 'e2e/atlas-build-chat-spend.ts' && fixtureReference(read(rel)))
+    expect(references.sort()).toEqual(['e2e/website-build-server.mjs'])
+    expect(read('e2e/website-build-server.mjs')).toContain("server.listen(port, '127.0.0.1')")
+    expect(spendCalls(read('e2e/atlas-build-chat-spend.ts'))).toHaveLength(0)
+    expect(fixtureReference("import('../e2e/atlas-build-chat-spend')")).toBe(true)
+  })
+})
 
 // ── A. Every billable dispatch declares itself ──────────────────────────────
 
@@ -53,6 +113,9 @@ describe('every governed spend supplies an explicit execution contract', () => {
   const SANCTIONED = [
     'lib/ai/anthropic.ts', 'lib/ai/openai-client.ts',
     'lib/media/image-client.ts', 'lib/media/elevenlabs.ts',
+    // Realtime STT: fixed server-owned socket, explicit forwarded contract,
+    // reserve/intent/admission before connect; durable full-ceiling settlement.
+    'lib/media/elevenlabs-realtime.ts',
     'lib/media/dispatch/governed-dispatch.ts',
     // Phase 2B-2.5. The workflow engine's governed-effect branch: the first
     // non-media place a spend boundary is crossed, and the reason it is here is
@@ -76,11 +139,9 @@ describe('every governed spend supplies an explicit execution contract', () => {
     // and not past this.
     const offenders: string[] = []
     for (const rel of runtimeFiles()) {
-      const body = code(rel)
-      if (!body.includes('withGovernedSpend(')) continue
       if (rel === 'lib/cost/governed-spend.ts') continue
-      for (const m of body.matchAll(/withGovernedSpend\(\s*\{([\s\S]{0,400}?)\}/g)) {
-        if (!/execution\s*[:,]/.test(m[1])) offenders.push(`${rel}: ${m[1].slice(0, 60)}`)
+      for (const call of spendCalls(read(rel), rel)) {
+        if (!declaresExecution(call)) offenders.push(rel)
       }
     }
     expect(offenders, 'every governed dispatch must declare its execution').toEqual([])
@@ -88,7 +149,7 @@ describe('every governed spend supplies an explicit execution contract', () => {
 
   it('only the sanctioned provider modules call the boundary at all', () => {
     const callers = runtimeFiles().filter(rel =>
-      rel !== 'lib/cost/governed-spend.ts' && code(rel).includes('withGovernedSpend('))
+      rel !== 'lib/cost/governed-spend.ts' && spendCalls(read(rel), rel).length > 0)
     expect(callers.sort()).toEqual([...SANCTIONED].sort())
   })
 
@@ -143,6 +204,8 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
     'app/api/atlas/voice-pilot/speech/route.ts', // preview/operator-only personal Atlas read-aloud trial
     'app/api/chat/route.ts',        // Atlas chat
     'app/api/chat/tts/route.ts',    // Atlas TTS
+    'lib/atlas/voice-pilot/stream-authority.ts', // read-only stop observation; no dispatch
+    'lib/atlas/voice-pilot/stream-bridge.ts', // identity-bound operator STT assistance
     // The stop-authority READ MODEL. It asks the resolver in the interactive
     // context because that is literally what it is: a human reading a console.
     // It dispatches nothing and spends nothing — it is not a billable path.
@@ -165,7 +228,7 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
     // giving it a project it does not own would be worse.
     for (const rel of ALLOWLIST) {
       const body = code(rel)
-      if (rel === 'app/api/system/stop-authority/route.ts') {
+      if (rel === 'app/api/system/stop-authority/route.ts' || rel === 'lib/atlas/voice-pilot/stream-authority.ts') {
         // Read-only: it names no scope at all, which is stricter than GLOBAL_ONLY.
         expect(body).not.toMatch(/withGovernedSpend/)
         continue
@@ -174,6 +237,26 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
         expect(m[0], `${rel}: interactive assistance must be GLOBAL_ONLY`).toContain('GLOBAL_ONLY')
       }
     }
+  })
+
+  it('the voice watcher only reads the canonical authority and server-bound identity', () => {
+    const rel = 'lib/atlas/voice-pilot/stream-authority.ts'
+    const sf = ts.createSourceFile(rel, read(rel), ts.ScriptTarget.Latest, true)
+    const imports = sf.statements.filter(ts.isImportDeclaration).map(n =>
+      ts.isStringLiteral(n.moduleSpecifier) ? n.moduleSpecifier.text : '')
+    expect(imports.sort()).toEqual(['./access', '@/lib/governance/execution-stop', '@/lib/supabase/admin'].sort())
+    const body = code(rel)
+    expect(body.match(/context:\s*'OPERATOR_INTERACTIVE'/g)).toHaveLength(1)
+    expect(body).toMatch(/resolveExecutionStop\(createAdminClient\(\),\s*\{\s*context:\s*'OPERATOR_INTERACTIVE'\s*\}\)/)
+    expect(body).toContain('resolveAtlasVoiceAccess({ expectedUserId: userId, strict: true })')
+    expect(body).toContain("decision.resolution === 'RESOLVED' && decision.allowed")
+    expect(body).not.toMatch(/withGovernedSpend|openAtlasSwedishRealtime|\bfetch\s*\(|\bnew\s+WebSocket/)
+  })
+
+  it('collaborator paid answers bind the global stop rather than the operator exemption', () => {
+    const body = code('app/api/organization/atlas/route.ts')
+    expect(body).toMatch(/execution:\s*\{\s*context:\s*'OPERATOR_EXECUTION',\s*scope:\s*GLOBAL_ONLY\s*\}/)
+    expect(body).not.toContain("'OPERATOR_INTERACTIVE'")
   })
 
   it('no cron/unattended path constructs it', () => {
@@ -339,6 +422,12 @@ describe('every runtime GLOBAL_ONLY is reviewed and justified', () => {
       + 'is not that project’s execution, and the context is INTERACTIVE anyway.',
     'app/api/chat/tts/route.ts':
       'Atlas TTS: reads assistance aloud. No project owns it.',
+    'lib/atlas/voice-pilot/stream-bridge.ts':
+      'Authenticated platform operator personal speech transcription; no project execution or tools; initial and continuous identity checks.',
+    'app/api/system/provider-check/anthropic/smoke/route.ts':
+      'Explicit platform-wide capped one-shot provider diagnostic, classified as execution and bound to the global stop.',
+    'app/api/organization/atlas/route.ts':
+      'Tool-free question over a verified organization-wide read snapshot, not any one project execution; paid answer obeys the global stop.',
     // Platform-wide CFO briefing: aggregates revenue and cost across ALL
     // projects, so no single project’s pause should silence it.
     'app/api/media/cron/morning-briefing/route.ts':
@@ -533,5 +622,15 @@ describe('ExecutionStoppedError does not leak operator-authored text', () => {
       && rel !== 'app/api/system/stop-authority/route.ts'   // operator-only, already tiered
       && /(decision|platform|eligibility)\.observed\b|observed\?\.(global|project)Paused/.test(code(rel)))
     expect(readers, 'a stop decision’s operator prose is operator-only').toEqual([])
+  })
+})
+
+
+describe('inventory covers nested production routes rather than only directory names', () => {
+  it('includes real script API and Supabase client paths', () => {
+    const files = runtimeFiles()
+    expect(files).toContain('app/api/media/scripts/[id]/regenerate/route.ts')
+    expect(files).toContain('lib/supabase/admin.ts')
+    expect(files.some(p => p.startsWith('scripts/'))).toBe(false)
   })
 })

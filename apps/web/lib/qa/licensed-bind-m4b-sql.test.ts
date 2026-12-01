@@ -86,7 +86,7 @@ const AVAILABLE = reachable()
 const DB = `omnira_m4b_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
 let dsn = ''
 
-interface Outcome { ok: boolean; out: string; stderr: string; state: string; endedAt: number }
+interface Outcome { ok: boolean; out: string; stderr: string; state: string }
 function session(app: string, statements: string[]): Promise<Outcome> {
   const args = ['-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-X', '-q', '-t', '-A', '-F', '|',
     '-d', dsnFor(DB, app), '-c', `set lock_timeout = '30s'`, '-c', `set deadlock_timeout = '200ms'`,
@@ -97,7 +97,7 @@ function session(app: string, statements: string[]): Promise<Outcome> {
     child.stdout.on('data', c => { out += String(c) })
     child.stderr.on('data', c => { stderr += String(c) })
     child.on('close', code => resolve({ ok: code === 0, out: out.trim(), stderr,
-      state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '', endedAt: Date.now() }))
+      state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '' }))
   })
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -265,6 +265,26 @@ const asService = (sql: string) => `set role service_role; ${sql}`
 const runsFor = (inst: string) => Number(one(dsn, `select count(*) from public.runs where workflow_instance_id = '${inst}'`))
 const provenanceFor = (inst: string) => Number(one(dsn, `select count(*) from public.run_autonomy_decisions d join public.runs r on r.id = d.run_id where r.workflow_instance_id = '${inst}'`))
 
+/** A fresh READ COMMITTED statement after the writer's blocking operation.
+ * Immediate authority writers check it before their own COMMIT. A deferred
+ * Survival writer checks it after COMMIT (its constraint trigger waits there).
+ * The real lock-wait assertion remains mandatory in both cases.
+ * Client process 'close' callbacks are not database commit ordering. */
+const committedBindWitness = (inst: string) => `select 'committed-bind|' || r.id || ',' || d.event_id
+  from public.runs r join public.run_autonomy_decisions d on d.run_id = r.id
+  where r.workflow_instance_id = '${inst}' and d.boundary = 'bind'`
+function serializedWriter(app: string, sql: string, inst: string): Promise<Outcome> {
+  return session(app, ['begin isolation level read committed', sql, committedBindWitness(inst), 'commit'])
+}
+function expectCommittedBind(inst: string, bind: Outcome, writer: Outcome): void {
+  expect([bind.ok, writer.ok]).toEqual([true, true])
+  const identity = bind.out.split('\n').filter(line => /^[0-9a-f-]{36},[0-9a-f-]{36}$/.test(line))
+  expect(identity).toHaveLength(1)
+  expect(writer.out.split('\n').filter(line => line.startsWith('committed-bind|')))
+    .toEqual([`committed-bind|${identity[0]}`])
+  expect([runsFor(inst), provenanceFor(inst)]).toEqual([1, 1])
+}
+
 describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bind (real PostgreSQL)', { timeout: 600_000 }, () => {
   beforeAll(() => {
     if (!AVAILABLE) return
@@ -381,12 +401,13 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     const { inst, d } = licensed()
     const bind = session('m4b_f1_bind', ['begin', asService(bindSql(inst)), 'select pg_sleep(2)', 'commit'])
     expect(await sleeping('m4b_f1_bind')).toBe(true)
-    const writer = session('m4b_f1_dec', [reverseSql(d)])
+    expect(one(dsn, committedBindWitness(inst))).toBe('')
+    const writer = serializedWriter('m4b_f1_dec', reverseSql(d), inst)
     expect(await waitingBehind('m4b_f1_dec')).toContain('m4b_f1_bind')
     const [b, w] = await Promise.all([bind, writer])
-    expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
-    expect(runsFor(inst)).toBe(1)
+    expectCommittedBind(inst, b, w)
+    expect(one(dsn, `select count(*) from public.atlas_decision_ledger
+      where decision_id = '${d.decision}' and record_type = 'reversed'`)).toBe('1')
   })
 
   it('F2. a bind racing an OPEN Decision reversal waits for it, then sees the CURRENT head and refuses', async () => {
@@ -405,11 +426,13 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     const { inst, d, licence } = licensed()
     const bind = session('m4b_g1_bind', ['begin', asService(bindSql(inst)), 'select pg_sleep(2)', 'commit'])
     expect(await sleeping('m4b_g1_bind')).toBe(true)
-    const writer = session('m4b_g1_lic', [revokeSql(inst, d, licence)])
+    expect(one(dsn, committedBindWitness(inst))).toBe('')
+    const writer = serializedWriter('m4b_g1_lic', revokeSql(inst, d, licence), inst)
     expect(await waitingBehind('m4b_g1_lic')).toContain('m4b_g1_bind')
     const [b, w] = await Promise.all([bind, writer])
-    expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
+    expectCommittedBind(inst, b, w)
+    expect(one(dsn, `select count(*) from public.atlas_autonomy_license_events
+      where license_id = '${licence}' and license_generation = 1`)).toBe('1')
   })
 
   it('G2. a bind racing an OPEN licence revocation waits for it, then refuses on the CURRENT licence', async () => {
@@ -456,11 +479,20 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     const { inst } = licensed()
     const bind = session('m4b_i_bind', ['begin', asService(bindSql(inst)), 'select pg_sleep(2)', 'commit'])
     expect(await sleeping('m4b_i_bind')).toBe(true)
-    const writer = session('m4b_i_srv', [`insert into public.cost_events (project_id, provider, cost_sek, cost_usd, created_at) values ('${P1}', 'anthropic', 1, 0, now())`])
+    expect(one(dsn, committedBindWitness(inst))).toBe('')
+    const cost = id('c2000000')
+    // Survival's default deferred trigger waits at COMMIT, not at INSERT.
+    // Keep that boundary: only inspect the committed bind AFTER the writer
+    // has passed its blocking COMMIT, rather than forcing an early trigger.
+    const writer = session('m4b_i_srv', ['begin isolation level read committed',
+      `insert into public.cost_events (id, project_id, provider, cost_sek, cost_usd, created_at) values ('${cost}', '${P1}', 'anthropic', 1, 0, now())`,
+      'commit', committedBindWitness(inst)])
     expect(await waitingBehind('m4b_i_srv')).toContain('m4b_i_bind')
+    // Neither transaction is externally visible while the deferred trigger waits.
+    expect(one(dsn, `select count(*) from public.cost_events where id = '${cost}'`)).toBe('0')
     const [b, w] = await Promise.all([bind, writer])
-    expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
+    expectCommittedBind(inst, b, w)
+    expect(one(dsn, `select count(*) from public.cost_events where id = '${cost}'`)).toBe('1')
   })
 
   it('K. Survival authority mutated earlier in the same transaction → SV006', () => {
@@ -657,12 +689,19 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
       const s = subject(); const auth = authorize({ inst: s.inst, target: s.target, group: s.group })
       const bind = session('m4b_l1_bind', ['begin', bindWith(s, auth), 'select pg_sleep(2)', 'commit'])
       expect(await sleeping('m4b_l1_bind')).toBe(true)
-      const revoke = session('m4b_l1_rev', [revokeOf(auth)])
+      expect(one(dsn, committedBindWitness(s.inst))).toBe('')
+      const revoke = serializedWriter('m4b_l1_rev', revokeOf(auth), s.inst)
       expect(await waitingBehind('m4b_l1_rev')).toContain('m4b_l1_bind')
       const [b, r] = await Promise.all([bind, revoke])
-      expect([b.ok, r.ok]).toEqual([true, true])
-      expect(r.endedAt).toBeGreaterThanOrEqual(b.endedAt)
-      expect(runsFor(s.inst)).toBe(1)
+      expectCommittedBind(s.inst, b, r)
+      expect(one(dsn, `select event_count || '|' || (last_event_id = (select event_id
+        from public.atlas_authorizations where authorization_id = '${auth}' and event_type = 'revoked'))
+        from public.atlas_authorization_heads where authorization_id = '${auth}'`)).toBe('3|true')
+      expect(one(dsn, `select count(*) from public.run_autonomy_decisions d
+        join public.runs r on r.id = d.run_id
+        join public.atlas_authorizations g on g.event_id = d.authorization_grant_event_id
+        where r.workflow_instance_id = '${s.inst}' and d.authorization_id = '${auth}'
+          and g.authorization_id = '${auth}' and g.event_type = 'granted'`)).toBe('1')
     })
 
     it('L2. a bind racing an OPEN revoke waits for it, then sees the revoke and refuses', async () => {

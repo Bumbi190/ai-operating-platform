@@ -253,7 +253,11 @@ describe('revalidation', () => {
   })
 
   it('claim-time re-derives the target instead of trusting the stored hash', () => {
-    expect(runSrc).toMatch(/target\.versionHash !== run\.target_version_hash/)
+    const revalidation = runSrc.slice(runSrc.indexOf('// Re-derive the target from today'), runSrc.indexOf('const terminal = blockers.some'))
+    expect(revalidation).toContain('computeWorkflowActionTarget({')
+    expect(revalidation).toMatch(/let expectedHash\s*=\s*target\.versionHash/)
+    expect(revalidation).toMatch(/if\s*\(run\.human_story_request_id\)\s*\{[\s\S]*?humanStoryReadiness\(db,run,instance,target\.versionHash\)[\s\S]*?expectedHash=human\.targetHash/)
+    expect(revalidation).toMatch(/expectedHash !== run\.target_version_hash\) blockers\.push\('target_drifted'\)/)
     expect(runSrc).toMatch(/blockers\.push\('target_drifted'\)/)
   })
 

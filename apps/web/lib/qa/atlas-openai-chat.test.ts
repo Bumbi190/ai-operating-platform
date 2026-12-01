@@ -30,6 +30,16 @@ it.each(['length','content_filter'])('never exposes partial tool calls on %s ter
  await expect(stream.finalMessage()).rejects.toThrow()
  expect(call).toHaveBeenCalledTimes(1)
 })
+it('forwards exactly the supplied abort signal and does not retry an aborted transport',async()=>{
+ const controller=new AbortController()
+ call.mockImplementationOnce(async (_ctx, _params, options)=>{
+   expect(options.signal).toBe(controller.signal)
+   throw new DOMException('Aborted','AbortError')
+ })
+ controller.abort()
+ await expect(openAIAtlasStream(ctx,input,controller.signal)).rejects.toMatchObject({name:'AbortError'})
+ expect(call).toHaveBeenCalledTimes(1)
+})
 it('rejects invalid tool JSON without a provider retry',async()=>{
  call.mockResolvedValue(chunks([{delta:{tool_calls:[{index:0,id:'call-1',function:{name:'get_current_time',arguments:'nope'}}]},finish_reason:'tool_calls'}]))
  await expect((await openAIAtlasStream(ctx,input)).finalMessage()).rejects.toThrow()

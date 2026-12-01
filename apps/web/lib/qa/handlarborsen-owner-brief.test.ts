@@ -47,6 +47,9 @@ function model(agents: number | null = 0, workflows: number | null = 0, failed =
 const report = (freshness: 'fresh' | 'stale' = 'fresh'): MarketplaceReport => ({
   state: 'ok',
   latest: {
+    definitionId: 'handlarborsen-production-v2',
+    dataScope: 'production_excluding_quarantined_test',
+    excludedTestOrganisations: 1,
     snapshotDate: '2026-10-10',
     observedAt: '2026-10-10T10:22:48.446Z',
     capturedAt: '2026-10-10T10:22:49.000Z',
@@ -111,6 +114,17 @@ describe('Handlarbörsen owner brief', () => {
       expect(result).toContain('Agenter</dt><dd>Okänt</dd>')
       expect(result).toContain('Workflows</dt><dd>Okänt</dd>')
     }
+  })
+
+  it('marks a historical test-inclusive report as unverified, never fresh dealer counts', () => {
+    const legacy = report()
+    const latest = legacy.latest!
+    const old: MarketplaceReport = { ...legacy, latest: { ...latest,
+      definitionId: 'handlarborsen-legacy-v1', dataScope: 'legacy_all_organisations',
+      excludedTestOrganisations: null } }
+    const result = html(model(), old)
+    expect(result).toContain('Historisk statistik inkluderar testdata')
+    expect(result).not.toContain('Senaste rapporten är sparad')
   })
 
   it('uses the stored report freshness, without generating trends', () => {

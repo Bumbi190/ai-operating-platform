@@ -31,6 +31,15 @@ const loadTraffic = vi.fn()
 vi.mock('@/lib/atlas/project-analytics/handlarborsen-posthog-traffic', () => ({
   loadHandlarborsenTraffic: (...a: unknown[]) => loadTraffic(...a),
 }))
+const loadRealDealerMetrics = vi.fn()
+vi.mock('@/lib/atlas/project-analytics/handlarborsen-real-dealer-v3', () => ({
+  readRealDealerMetricsV3: (...a: unknown[]) => loadRealDealerMetrics(...a),
+}))
+vi.mock('@/lib/atlas/project-analytics/analysis-draft-feature', () => ({ analysisDraftsEnabled: () => false }))
+vi.mock('@/lib/atlas/project-analytics/handlarborsen-candidate-review-service', () => ({
+  candidateReviewEnabled: () => false,
+  loadCandidateReviews: () => { throw new Error('disabled candidate review must not be read') },
+}))
 const candidateEnabled = vi.fn(() => false)
 const loadCandidateMemory = vi.fn()
 vi.mock('@/lib/atlas/project-analytics/handlarborsen-competitor-memory-service', () => ({
@@ -225,11 +234,22 @@ describe('project page', () => {
   const HB = { id: HB_ID, slug: 'handlarborsen', name: 'Handlarbörsen', color: '#2563EB', settings: {}, executionPaused: false, pausedAt: null, pausedReason: null }
   const OTHER = { ...HB, id: '22222222-2222-2222-2222-222222222222', slug: 'the-prompt', name: 'The Prompt' }
 
+  function workspaceChild(page: ReactElement<{ children: React.ReactNode }>, project: typeof HB) {
+    expect(page.type).toBe(Suspense)
+    const children = React.Children.toArray(page.props.children).filter(isValidElement)
+    const links = children.filter(child => (child.props as { href?: unknown }).href === '/projects/' + encodeURIComponent(project.slug) + '/statistics')
+    expect(links).toHaveLength(1)
+    const loaders = children.filter(child => typeof child.type === 'function' && (child.props as { project?: unknown }).project === project)
+    expect(loaders).toHaveLength(1)
+    expect(children).toHaveLength(2)
+    return loaders[0]
+  }
+
   async function loaded(project: typeof HB): Promise<ReactElement<{ overview?: unknown; briefing?: ReactElement; model: unknown }>> {
     getProjectBySlug.mockResolvedValue(project)
     const { default: Page } = await import('@/app/(platform)/projects/[slug]/page')
     const suspense = await Page({ params: Promise.resolve({ slug: project.slug }) }) as ReactElement<{ children: ReactElement }>
-    const child = suspense.props.children as ReactElement<{ project: unknown }>
+    const child = workspaceChild(suspense, project)
     const typeFn = child.type as (p: unknown) => Promise<ReactElement<{ overview?: unknown; briefing?: ReactElement; model: unknown }>>
     const workspace = await typeFn(child.props)
     if (workspace.type !== Suspense) return workspace
@@ -242,6 +262,7 @@ describe('project page', () => {
     loadCommandCenter.mockResolvedValue({ links: { marketplace: '/projects/handlarborsen/marketplace' } })
     loadReport.mockResolvedValue({ status: 'ok', report: report([row()]) })
     loadTraffic.mockResolvedValue(null)
+    loadRealDealerMetrics.mockResolvedValue({ status: 'unavailable', reason: 'credential_unavailable' })
     candidateEnabled.mockReturnValue(false)
   })
 
@@ -253,6 +274,7 @@ describe('project page', () => {
     expect(el.props.briefing?.props.report).toBe((el.props.overview as ReactElement).props.report)
     expect(loadReport).toHaveBeenCalledTimes(1)
     expect(loadReport).toHaveBeenCalledWith(HB, { allowedProjectIds: [HB.id] })
+    expect(loadRealDealerMetrics).toHaveBeenCalledExactlyOnceWith([HB.id], expect.any(Date))
     expect(loadCommandCenter).toHaveBeenCalledTimes(1) // workflows etc. are still loaded
     const fetch = vi.fn(() => { throw new Error('Evidence rendering must not fetch') })
     vi.stubGlobal('fetch', fetch)
@@ -290,7 +312,7 @@ describe('project page', () => {
     getProjectBySlug.mockResolvedValue(HB)
     const { default: Page } = await import('@/app/(platform)/projects/[slug]/page')
     const page = await Page({ params: Promise.resolve({ slug: HB.slug }) }) as ReactElement<{ children: ReactElement }>
-    const workspaceLoader = page.props.children
+    const workspaceLoader = workspaceChild(page, HB)
     const boundary = await (workspaceLoader.type as (p: unknown) => Promise<ReactElement>)(workspaceLoader.props)
     expect(boundary.type).toBe(Suspense)
     const { fallback, children } = boundary.props as { fallback: ReactElement; children: ReactElement }
@@ -313,6 +335,7 @@ describe('project page', () => {
     expect(el.props.briefing).toBeUndefined()
     expect(loadReport).not.toHaveBeenCalled()
     expect(loadTraffic).not.toHaveBeenCalled()
+    expect(loadRealDealerMetrics).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -325,6 +348,7 @@ describe('project page', () => {
     expect(el.props.briefing).toBeUndefined()
     expect(loadReport).not.toHaveBeenCalled()
     expect(loadTraffic).not.toHaveBeenCalled()
+    expect(loadRealDealerMetrics).not.toHaveBeenCalled()
   })
 
   it('a refused read (not_permitted) shows no overview but the workspace still loads', async () => {
@@ -334,6 +358,7 @@ describe('project page', () => {
     expect(el.props.briefing).toBeUndefined()
     expect(el.props.model).toBeDefined()
     expect(loadTraffic).not.toHaveBeenCalled()
+    expect(loadRealDealerMetrics).not.toHaveBeenCalled()
     expect(loadReport).toHaveBeenCalledTimes(1)
   })
 
@@ -343,6 +368,7 @@ describe('project page', () => {
     await expect(Page({ params: Promise.resolve({ slug: HB.slug }) })).rejects.toThrow('NEXT_NOT_FOUND')
     expect(loadReport).not.toHaveBeenCalled()
     expect(loadTraffic).not.toHaveBeenCalled()
+    expect(loadRealDealerMetrics).not.toHaveBeenCalled()
     expect(loadCommandCenter).not.toHaveBeenCalled()
   })
 

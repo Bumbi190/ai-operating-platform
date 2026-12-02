@@ -19,6 +19,8 @@ import { generateNewsImages } from '@/lib/media/ideogram'
 import { logRun } from '@/lib/media/run-log'
 import { withRetry, nextRetryDelayMs } from '@/lib/media/retry'
 import { sendPipelineAlert } from '@/lib/media/alert'
+import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
+import { admitsVoiceCanary, isFreshVoiceCanaryScript, readVoiceCanaryReceipt, VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
 import { MEDIA_PIPELINE_PROJECT } from '@/lib/cost/governed-spend'
 import { GLOBAL_ONLY, projectScope } from '@/lib/governance/execution-stop'
 
@@ -32,23 +34,40 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const db = createAdminClient()
-
-  // Also support ?scriptId=xxx for manual testing (bypasses time window)
   const { searchParams } = new URL(request.url)
   const scriptIdParam = searchParams.get('scriptId')
+  const ticket = readVoiceCanaryReceipt(process.env.MEDIA_PROMPT_VOICE_CANARY_RECEIPT)
+  const canary = searchParams.has('voiceCanary')
+  const now = Date.now()
+  if (canary && !admitsVoiceCanary(ticket, searchParams, isSpendGateEnforced(), now)) {
+    return NextResponse.json({ status: 'voice_canary_refused' }, { status: 409 })
+  }
+  if (!canary && ticket && scriptIdParam === ticket.scriptId) {
+    return NextResponse.json({ status: 'nothing_to_do', reason: 'Reserved voice canary' })
+  }
+
+  const db = createAdminClient()
+  const canaryProject = canary
+    ? await db.from('projects').select('id').eq('slug', 'ai-media-automation').maybeSingle()
+    : null
+  if (canary && (canaryProject?.error || !canaryProject?.data?.id)) {
+    return NextResponse.json({ status: 'voice_canary_refused' }, { status: 409 })
+  }
 
   let query = db
     .from('media_scripts')
-    .select('id, project_id, hook, script, voice_status, voice_attempts, media_news_items(title)')
+    .select('id, project_id, hook, script, voice_status, voice_attempts, video_status, generated_at, version, quality_score, media_news_items(title)')
     .eq('status', 'approved')
     .order('generated_at', { ascending: false })
     .limit(1)
 
-  if (scriptIdParam) {
-    // Manual override — find by ID regardless of age
+  if (canary && ticket && canaryProject?.data) {
+    query = query.eq('id', ticket.scriptId).eq('project_id', canaryProject.data.id).eq('version', ticket.version)
+  } else if (scriptIdParam) {
+    // Ordinary manual override finds by ID regardless of age.
     query = query.eq('id', scriptIdParam)
   } else {
+    if (ticket) query = query.neq('id', ticket.scriptId)
     // Automatic cron — only look at last 60 min, voice not yet generated
     const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString()
     query = query
@@ -60,6 +79,19 @@ export async function GET(request: Request) {
 
   if (!script) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'No script waiting for voice in last 15 min' })
+  }
+
+  if (!canary && ticket && script.id === ticket.scriptId) {
+    return NextResponse.json({ status: 'nothing_to_do', reason: 'Reserved voice canary' })
+  }
+  if (canary && (!ticket || script.id !== ticket.scriptId
+      || script.project_id !== canaryProject?.data?.id || script.version !== ticket.version
+      || !isFreshVoiceCanaryScript(script.generated_at, now) || script.voice_attempts !== 0
+      || (script.voice_status !== 'none' && script.voice_status !== null)
+      || (script.video_status !== 'none' && script.video_status !== null)
+      || !script.quality_score || typeof script.quality_score !== 'object'
+      || Array.isArray(script.quality_score) || script.quality_score.passed !== true)) {
+    return NextResponse.json({ status: 'voice_canary_refused' }, { status: 409 })
   }
 
   // Claim this exact observed voice status and attempt generation atomically.
@@ -74,13 +106,20 @@ export async function GET(request: Request) {
   }
 
   let claim = db.from('media_scripts')
-    .update({ voice_status: 'generating' })
+    .update(canary
+      ? { voice_status: 'generating', status: 'draft', video_status: VOICE_CANARY_RENDER_HOLD }
+      : { voice_status: 'generating' })
     .eq('id', script.id)
     .eq('project_id', script.project_id)
     .eq('status', 'approved')
     .is('published_at', null)
     .is('audio_url', null)
     .is('timing_url', null)
+  if (canary && ticket) {
+    claim = claim.eq('version', ticket.version)
+      .or('video_status.eq.none,video_status.is.null')
+      .is('video_url', null).is('render_id', null)
+  }
   claim = status === null ? claim.is('voice_status', null) : claim.eq('voice_status', status)
   claim = attempts === null ? claim.is('voice_attempts', null) : claim.eq('voice_attempts', attempts)
   const { data: claimed, error: claimError } = await claim.select('id').maybeSingle()
@@ -121,11 +160,11 @@ export async function GET(request: Request) {
       withRetry(() => generateVoiceover(scriptText, { context: 'AUTONOMOUS' as const, scope: projectScope({ projectId }) }, 'victoria', MEDIA_PIPELINE_PROJECT),
         // A retry here re-enters `generateVoiceover`, which synthesises again.
         // Only a failure that PROVES nothing was synthesised may repeat it.
-        { attempts: 2, label: 'ElevenLabs voice',
+        { attempts: canary ? 1 : 2, label: 'ElevenLabs voice',
           isPermanent: dispatchedGenerationIsNotRetryable() }),
       withRetry(() => generateNewsImages(newsTitle, scriptText, 3, { context: 'AUTONOMOUS' as const, scope: projectScope({ projectId }) }, MEDIA_PIPELINE_PROJECT),
         // Three renders per call, so a blind retry buys three more.
-        { attempts: 2, label: 'Ideogram images',
+        { attempts: canary ? 1 : 2, label: 'Ideogram images',
           isPermanent: dispatchedGenerationIsNotRetryable() }),
     ])
 
@@ -136,7 +175,7 @@ export async function GET(request: Request) {
       ...rawImageUrls.map((url, i) => uploadSceneImage(projectId, script.id, i, url)),
     ])
 
-    await db.from('media_scripts').update({
+    const saveVoice = db.from('media_scripts').update({
       audio_url:    audioUrl,
       timing_url:   timingUrl,
       duration_ms:  voiceResult.durationMs,
@@ -144,6 +183,16 @@ export async function GET(request: Request) {
       composition:  'SimpleNewsReel',
       voice_status: 'ready',
     }).eq('id', script.id)
+
+    if (canary) {
+      // The hold was set atomically before provider work and is not released here.
+      const saved = await saveVoice.eq('project_id', projectId).eq('status', 'draft')
+        .eq('video_status', VOICE_CANARY_RENDER_HOLD).eq('voice_status', 'generating')
+        .select('id').maybeSingle()
+      if (saved.error || !saved.data) throw new Error('Canary output save requires reconciliation')
+      return NextResponse.json({ status: 'voice_canary_held', scriptId: script.id, rendering: false })
+    }
+    await saveVoice
 
     console.log(`[cron/step2] Done — ${(voiceResult.durationMs / 1000).toFixed(1)}s voice + ${storedImageUrls.length} images for script ${script.id}`)
 
@@ -158,6 +207,10 @@ export async function GET(request: Request) {
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'unknown'
+    if (canary) {
+      console.error('[cron/step2] Canary held for reconciliation')
+      return NextResponse.json({ status: 'voice_canary_reconcile', rendering: false }, { status: 500 })
+    }
     const attempts  = (script.voice_attempts ?? 0) + 1
     const escalated = attempts >= 3
     // Durabel retry: markera 'failed' + schemalägg nästa försök (drainern tar det).

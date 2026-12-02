@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
   voice: vi.fn(),
+  render: vi.fn(),
   images: vi.fn(),
   uploadAudio: vi.fn(),
   uploadTiming: vi.fn(),
@@ -11,6 +12,14 @@ const fake = vi.hoisted(() => ({
   alert: vi.fn(),
 }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: fake.createAdminClient }))
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: {
+  getUser: async () => ({ data: { user: { id: 'synthetic-owner' } } }),
+} }) }))
+vi.mock('@/lib/atlas/isolation', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/atlas/isolation')>()),
+  getAllowedProjectIds: async () => [projectId],
+}))
+vi.mock('@/lib/media/lambda-render', () => ({ startLambdaRender: fake.render }))
 vi.mock('@/lib/media/elevenlabs', () => ({ generateVoiceover: fake.voice }))
 vi.mock('@/lib/media/ideogram', () => ({ generateNewsImages: fake.images }))
 vi.mock('@/lib/media/storage', () => ({
@@ -21,6 +30,8 @@ vi.mock('@/lib/media/storage', () => ({
 vi.mock('@/lib/media/run-log', () => ({ logRun: fake.logRun }))
 vi.mock('@/lib/media/alert', () => ({ sendPipelineAlert: fake.alert }))
 vi.mock('@/lib/media/retry', () => ({ withRetry: (fn: () => unknown) => fn(), nextRetryDelayMs: () => 1000, isPermanentByStatusText: () => false }))
+import { POST as runManualRender } from '@/app/api/media/render/start/route'
+import { GET as runStep3 } from '@/app/api/media/cron/step3/route'
 import { GET as runStep2 } from '@/app/api/media/cron/step2/route'
 import { GET as runRetry } from '@/app/api/media/cron/pipeline-retry/route'
 import { validatedVoiceOrphanRecoveryStartAt } from '@/lib/media/voice-orphan-recovery-policy'
@@ -30,12 +41,13 @@ const scriptId = 'd95b077a-a977-4a48-b596-b89459f0518e'
 const latestScript = {
   id: scriptId, project_id: projectId, hook: 'A source-grounded news hook',
   script: 'Short sourced news summary.', voice_status: 'none',
-  voice_attempts: 0, media_news_items: { title: 'News title' },
+  voice_attempts: 0, version: 7, generated_at: '2026-10-23T10:00:00.000Z',
+  quality_score: { passed: true }, video_status: 'none', media_news_items: { title: 'News title' },
 }
 type Recorded = { table: string; method: string; args: unknown[] }
 const operations: Recorded[] = []
 let step2Script: typeof latestScript | null = { ...latestScript }
-let claimResult: { data: { id: string } | null; error: { message: string } | null } = { data: { id: scriptId }, error: null }
+let claimResult: { data: { id: string; video_status?: string; project_id?: string; audio_url?: string; timing_url?: string } | null; error: { message: string } | null } = { data: { id: scriptId }, error: null }
 let claimQueue: Array<typeof claimResult> | null = null
 let orphanCandidates: Array<{ id: string }> = [{ id: scriptId }]
 let orphanCreatedAt = '2026-10-23T10:00:00.000Z'
@@ -47,6 +59,7 @@ function query(table: string) {
     update(...args: unknown[]) { operations.push({ table, method: 'update', args });return q },
     in(...args: unknown[]) { operations.push({ table, method: 'in', args }); filters.push({ table, method: 'in', args }); return q },
     eq(...args: unknown[]) { operations.push({ table, method: 'eq', args }); filters.push({ table, method: 'eq', args });return q },
+    neq(...args: unknown[]) { operations.push({ table, method: 'neq', args });filters.push({table,method:'neq',args});return q },
     is(...args: unknown[]) { operations.push({ table, method: 'is', args });filters.push({table,method:'is',args});return q },
     or(...args: unknown[]) { operations.push({ table, method: 'or', args });filters.push({table,method:'or',args});return q },
     lt(...args: unknown[]) { operations.push({table,method:'lt',args});filters.push({table,method:'lt',args});return q },
@@ -78,6 +91,7 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET','synthetic-cron-secret')
   vi.stubEnv('NEXT_PUBLIC_SITE_URL','https://app.omniraos.se')
   vi.stubEnv('H1_SPEND_GATE','1')
+  vi.stubEnv('MEDIA_PROMPT_VOICE_CANARY_RECEIPT','')
   vi.stubEnv('MEDIA_PROMPT_VOICE_ORPHAN_RECOVERY_ENABLED','true')
   vi.stubEnv('MEDIA_PROMPT_VOICE_ORPHAN_RECOVERY_FROM_UTC','2026-10-23T10:00:00.000Z')
   step2Script={...latestScript}
@@ -279,5 +293,113 @@ describe('The Prompt pipeline retry finds late approved voice orphans only',()=>
     const res=await runRetry(request('/api/media/cron/pipeline-retry'))
     expect((await res.json()).voiceOrphanRescued).toEqual([])
     expect(calls).not.toHaveBeenCalled()
+  })
+})
+
+describe('one-script voice canary', () => {
+  const expiry = '2026-10-23T10:40:00.000Z'
+  const ticket = (params = {}) => vi.stubEnv('MEDIA_PROMPT_VOICE_CANARY_RECEIPT',
+    JSON.stringify({ scriptId, version: 7, expiresAt: expiry, ...params }))
+  const voice = (params = '?voiceCanary=1&scriptId=' + scriptId) =>
+    runStep2(request('/api/media/cron/step2' + params))
+  const writes = () => operations.filter(op => op.method === 'update').map(op => op.args[0])
+  const hold = { status: 'draft', video_status: 'voice_canary_hold', voice_status: 'generating' }
+
+  it('refuses an authenticated request when no owner-configured ticket exists', async () => {
+    expect((await voice()).status).toBe(409)
+    expect(fake.createAdminClient).not.toHaveBeenCalled()
+  })
+
+  it('refuses wrong or repeated IDs, expired tickets and a disabled spend gate before DB access', async () => {
+    ticket()
+    expect((await voice('?voiceCanary=1&scriptId=another')).status).toBe(409)
+    expect((await voice('?voiceCanary=1&scriptId=' + scriptId + '&scriptId=' + scriptId)).status).toBe(409)
+    ticket({ expiresAt: '2026-10-23T10:19:00.000Z' })
+    expect((await voice()).status).toBe(409)
+    ticket()
+    vi.stubEnv('H1_SPEND_GATE', '0')
+    expect((await voice()).status).toBe(409)
+    expect(fake.createAdminClient).not.toHaveBeenCalled()
+    expect(fake.voice).not.toHaveBeenCalled()
+  })
+
+  it('selects and claims the exact version, sets a render hold and writes no publishable approval', async () => {
+    ticket()
+    fake.voice.mockImplementationOnce(async () => {
+      expect(writes()).toEqual([hold])
+      return {audioBuffer: Buffer.from('SYNTHETIC'), durationMs: 9000, words: []}
+    })
+    const response = await voice()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ status: 'voice_canary_held', rendering: false, scriptId })
+    expect(operations.some(op => op.method === 'eq' && op.args[0] === 'version' && op.args[1] === 7)).toBe(true)
+    expect(writes()[1]).toMatchObject({ voice_status: 'ready' })
+    expect(writes()[1]).not.toHaveProperty('status')
+    expect(writes()[1]).not.toHaveProperty('video_status')
+    expect(fake.voice).toHaveBeenCalledTimes(1)
+    expect(fake.images).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not claim a stale, unreviewed, different-version or foreign row', async () => {
+    ticket()
+    for (const patch of [
+      { generated_at: '2026-10-22T10:00:00.000Z' },
+      { version: 8 },
+      { quality_score: { passed: false } },
+      { project_id: 'foreign-project' },
+    ]) {
+      step2Script = { ...latestScript, ...patch }
+      expect((await voice()).status).toBe(409)
+    }
+    expect(writes()).toEqual([])
+    expect(fake.voice).not.toHaveBeenCalled()
+  })
+
+  it('reserves the selected script from ordinary cron and named step2 calls', async () => {
+    ticket()
+    expect(await (await voice('?scriptId=' + scriptId)).json()).toMatchObject({ status: 'nothing_to_do' })
+    expect(await (await voice('')).json()).toMatchObject({ status: 'nothing_to_do' })
+    expect(operations.some(op => op.method === 'neq' && op.args[0] === 'id' && op.args[1] === scriptId)).toBe(true)
+    expect(fake.voice).not.toHaveBeenCalled()
+  })
+
+  it('holds a provider failure without changing the row to a retryable state', async () => {
+    ticket()
+    fake.voice.mockRejectedValueOnce(new Error('synthetic provider failure'))
+    const response = await voice()
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({ status: 'voice_canary_reconcile', rendering: false })
+    expect(writes()).toEqual([hold])
+    expect(fake.alert).not.toHaveBeenCalled()
+  })
+
+  it('never retries or calls a provider after a lost atomic canary claim', async () => {
+    ticket()
+    claimResult = { data: null, error: null }
+    expect(await (await voice()).json()).toMatchObject({ status: 'nothing_to_do' })
+    expect(writes()).toEqual([hold])
+    expect(fake.voice).not.toHaveBeenCalled()
+    expect(fake.images).not.toHaveBeenCalled()
+  })
+
+  it('refuses an authenticated manual render for a held script with ready assets', async () => {
+    claimResult = { data: { id: scriptId, project_id: projectId, video_status: 'voice_canary_hold',
+      audio_url: 'https://fixture.test/audio', timing_url: 'https://fixture.test/timing' }, error: null }
+    const response = await runManualRender(new Request('https://app.omniraos.se/api/media/render/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scriptId }),
+    }))
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'Voice canary render hold' })
+    expect(fake.render).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
+  })
+
+  it('refuses named step3 even if a held script has been selected', async () => {
+    step2Script = { ...latestScript, video_status: 'voice_canary_hold', voice_status: 'ready' }
+    const response = await runStep3(request('/api/media/cron/step3?scriptId=' + scriptId))
+    expect(await response.json()).toEqual({ status: 'nothing_to_do', reason: 'Voice canary render hold' })
+    expect(writes()).toEqual([])
+    expect(fake.images).not.toHaveBeenCalled()
   })
 })

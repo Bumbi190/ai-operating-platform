@@ -253,6 +253,8 @@ export type ExecutionScope =
 export interface ExecutionContract {
   context: ExecutionContext
   scope: ExecutionScope
+  /** For a global paid read: authorized projects whose facts are included in the request. */
+  readSnapshotProjectIds?: readonly string[]
 }
 
 /** Platform-level work: only the global authority binds it. */
@@ -313,7 +315,15 @@ export async function resolveExecutionStopForContract(
   resolveProjectId: (ref: ProjectRef) => Promise<string | null>,
 ): Promise<StopDecision> {
   if (contract.scope.kind === 'GLOBAL_ONLY') {
-    return resolveExecutionStop(db, { context: contract.context })
+    const { context, readSnapshotProjectIds } = contract
+    const global = await resolveExecutionStop(db, { context })
+    if (!global.allowed || !readSnapshotProjectIds?.length) return global
+
+    // A project could have paused since the caller built the paid read snapshot.
+    const projects = await Promise.all(readSnapshotProjectIds.map(projectId =>
+      resolveExecutionStop(db, { context, projectId }),
+    ))
+    return projects.find(stop => !stop.allowed) ?? global
   }
 
   let projectId: string | null = null

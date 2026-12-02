@@ -255,7 +255,7 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
 
   it('collaborator paid answers bind the global stop rather than the operator exemption', () => {
     const body = code('app/api/organization/atlas/route.ts')
-    expect(body).toMatch(/execution:\s*\{\s*context:\s*'OPERATOR_EXECUTION',\s*scope:\s*GLOBAL_ONLY\s*\}/)
+    expect(body).toMatch(/execution:\s*\{\s*context:\s*'OPERATOR_EXECUTION',\s*scope:\s*GLOBAL_ONLY,\s*readSnapshotProjectIds:\s*\[\.\.\.allowed\],?\s*\}/)
     expect(body).not.toContain("'OPERATOR_INTERACTIVE'")
   })
 
@@ -427,7 +427,7 @@ describe('every runtime GLOBAL_ONLY is reviewed and justified', () => {
     'app/api/system/provider-check/anthropic/smoke/route.ts':
       'Explicit platform-wide capped one-shot provider diagnostic, classified as execution and bound to the global stop.',
     'app/api/organization/atlas/route.ts':
-      'Tool-free question over a verified organization-wide read snapshot, not any one project execution; paid answer obeys the global stop.',
+      'Tool-free paid question over an organization-wide read snapshot. Global stop governs the answer and project stops govern the facts sent.',
     // Platform-wide CFO briefing: aggregates revenue and cost across ALL
     // projects, so no single project’s pause should silence it.
     'app/api/media/cron/morning-briefing/route.ts':

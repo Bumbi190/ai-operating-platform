@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolveOrganizationReadScope } from '@/lib/auth/organization-project-read'
 import { getAnthropic } from '@/lib/ai/anthropic'
-import { GLOBAL_ONLY } from '@/lib/governance/execution-stop'
+import { GLOBAL_ONLY, resolveExecutionStop } from '@/lib/governance/execution-stop'
 import { PLATFORM_COMPAT_PROJECT } from '@/lib/cost/governed-spend'
 
 export const dynamic = 'force-dynamic'
@@ -48,22 +48,36 @@ export async function POST(request: Request) {
     || runs.status !== 'fulfilled' || runs.value.error
     || tasks.status !== 'fulfilled' || tasks.value.error) return refused(503)
 
-  const allowed = new Set(ids)
+  const projectRows = projects.value.data ?? []
+  const runRows = runs.value.data ?? []
+  const taskRows = (tasks.value.data ?? []) as Array<{ project_id: string; title: string; status: string }>
+  const visible = new Set(ids)
+  const snapshotIds = new Set([
+    ...projectRows.map(project => project.id),
+    ...runRows.map(run => run.project_id),
+    ...taskRows.map(task => task.project_id),
+  ])
+  const checked = await Promise.all([...snapshotIds].filter(id => visible.has(id)).map(async projectId => {
+    const stop = await resolveExecutionStop(db, { context: 'OPERATOR_EXECUTION', projectId })
+    return stop.allowed ? projectId : null
+  }))
+  const allowed = new Set(checked.filter(id => id !== null))
+  if (!allowed.size) return refused(503)
   const facts = {
-    projects: (projects.value.data ?? []).filter(p => allowed.has(p.id)).map(p => ({ name: String(p.name).slice(0, 100), slug: p.slug })),
-    runs: (runs.value.data ?? []).filter(r => allowed.has(r.project_id)).map(r => ({
+    projects: projectRows.filter(p => allowed.has(p.id)).map(p => ({ name: String(p.name).slice(0, 100), slug: p.slug })),
+    runs: runRows.filter(r => allowed.has(r.project_id)).map(r => ({
       project_id: r.project_id, status: r.status, created_at: r.created_at,
     })),
-    tasks: ((tasks.value.data ?? []) as Array<{ project_id: string; title: string; status: string }>)
-      .filter(t => allowed.has(t.project_id))
+    tasks: taskRows.filter(t => allowed.has(t.project_id))
       .map(t => ({ project_id: t.project_id, title: String(t.title).slice(0, 120), status: t.status })),
   }
   try {
     const ai = getAnthropic({
       project: PLATFORM_COMPAT_PROJECT,
-      // Read access is not a license to bypass the global paid-execution stop.
-      // This remains tool-free assistance across an organization-wide snapshot.
-      execution: { context: 'OPERATOR_EXECUTION', scope: GLOBAL_ONLY },
+      // The paid answer has global scope. Recheck the projects whose facts it carries before dispatch.
+      execution: {
+        context: 'OPERATOR_EXECUTION', scope: GLOBAL_ONLY, readSnapshotProjectIds: [...allowed],
+      },
       agent: 'Atlas Collaborator Read', operation: 'Scoped read-only Atlas question',
     })
     const answer = await ai.messages.create({

@@ -612,7 +612,8 @@ vi.mock('@/lib/bugs/digest', async (importOriginal) => {
 })
 vi.mock('@/lib/media/quality', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/media/quality')>()),
-  scoreScript: async () => ({ overall: 9, hook_strength: 9, verdict: 'ok', weak_spots: [] }),
+  scoreScript: async () => ({ overall: 9, hook_strength: 9, retention_score: 9, visual_relevance: 9, shareability: 9,
+    discussion_potential: 9, hallucination_risk: 9, passed: true, verdict: 'ok', weak_spots: [] }),
 }))
 
 /**

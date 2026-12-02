@@ -71,6 +71,7 @@ function fakeDb(tables: Record<string, any[]>) {
 
 let CURRENT: ReturnType<typeof fakeDb>
 let CURRENT_USER: { id: string } | null = { id: ME }
+let REVIEW: 'pass' | 'reject' | 'low-safety' | 'unavailable' = 'pass'
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: CURRENT_USER } }) } }),
@@ -93,7 +94,15 @@ vi.mock('@/lib/ai/anthropic', () => ({
   }),
 }))
 vi.mock('@/lib/media/quality', () => ({
-  scoreScript: async () => { CALLS.push('scoreScript'); return { overall: 9, hook_strength: 9, verdict: 'ok', weak_spots: [] } },
+  scoreScript: async () => {
+    CALLS.push('scoreScript')
+    if (REVIEW === 'unavailable') throw new Error('test evaluator unavailable')
+    return {
+      overall: 9, hook_strength: 9, retention_score: 9, visual_relevance: 9,
+      shareability: 9, discussion_potential: 9, hallucination_risk: REVIEW === 'low-safety' ? 2 : 9,
+      passed: REVIEW !== 'reject', verdict: 'fixture', weak_spots: [],
+    }
+  },
 }))
 vi.mock('@/lib/media/news-hunter', () => ({
   runNewsHunter: async () => { CALLS.push('news-hunter'); return { candidates: [] } },
@@ -131,6 +140,7 @@ beforeEach(() => {
   CURRENT_USER = { id: ME }
   CURRENT = fakeDb(seed())
   CALLS = []
+  REVIEW = 'pass'
   process.env.CRON_SECRET = SECRET
   ;(globalThis as any).fetch = async () => { CALLS.push('fetch'); return { ok: true, status: 200, json: async () => ({}) } }
   // The route polls the render with `await sleep(12_000)` at the top of every
@@ -342,5 +352,19 @@ describe('9W · breaking — the security register tells the truth', () => {
     expect(entry.auth).toContain('Cron-secret')
     expect(entry.serviceRole).toBe(true)
     expect(String(entry.scope)).toMatch(/project_id/)
+  })
+})
+
+describe('breaking editorial admission uses the final script review', () => {
+  it.each(['reject', 'low-safety', 'unavailable'] as const)('stops %s before script approval and downstream calls', async mode => {
+    REVIEW = mode
+    CURRENT_USER = null
+    const response = await post({ text: 'synthetic input' }, 'Bearer ' + SECRET)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({ ok: false, error: 'MEDIA_SCRIPT_QUALITY_REVIEW_REQUIRED' })
+    expect(CALLS).toContain('scoreScript')
+    expect(CALLS).not.toContain('write:media_scripts')
+    expect(chained()).toEqual([])
   })
 })

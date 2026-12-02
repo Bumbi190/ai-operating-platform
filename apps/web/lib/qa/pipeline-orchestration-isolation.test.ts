@@ -99,6 +99,8 @@ const SCRIPT_JSON = JSON.stringify({
   cta: 'cta', tone: 'insider', estimated_duration: '~22s', difficulty: 'intermediate',
 })
 let CLAUDE_TURN = 0
+let QUALITY_VERDICTS: boolean[] = []
+let REVIEWED_DRAFTS: Array<[string, string]> = []
 let AUTH_RESULTS: ({ id: string } | null)[] | undefined
 let FAIL_PROVIDER = false
 vi.mock('@/lib/ai/anthropic', () => ({
@@ -107,7 +109,9 @@ vi.mock('@/lib/ai/anthropic', () => ({
       create: async () => {
         note('anthropic')
         if (FAIL_PROVIDER) throw new Error('Synthetic provider failure')
-        const body = CLAUDE_TURN++ === 0 ? NEWS_JSON : SCRIPT_JSON
+        const turn = CLAUDE_TURN++
+        const body = turn === 0 ? NEWS_JSON : turn === 1 ? SCRIPT_JSON
+          : JSON.stringify({ ...JSON.parse(SCRIPT_JSON), hook: 'Revised hook', script: 'Revised body' })
         return { content: [{ type: 'text', text: body }] }
       },
     },
@@ -126,8 +130,16 @@ vi.mock('@/lib/media/storage', () => ({
   uploadSceneImage: async () => { note('storage'); return 'https://x/i.png' },
 }))
 vi.mock('@/lib/media/quality', () => ({
-  scoreScript: async () => { note('quality'); return { overall: 9, hook_strength: 9, verdict: 'ok', weak_spots: [] } },
-  shouldRegenerate: () => false,
+  scoreScript: async (_execution: unknown, hook: string, script: string) => {
+    note('quality')
+    REVIEWED_DRAFTS.push([hook, script])
+    const passed = QUALITY_VERDICTS.shift() ?? true
+    return {
+      overall: 9, hook_strength: 9, retention_score: 9, visual_relevance: 9, shareability: 9,
+      discussion_potential: 9, hallucination_risk: 9, passed,
+      verdict: passed ? 'passed fixture' : 'rejected fixture', weak_spots: [],
+    }
+  },
 }))
 vi.mock('@/lib/media/music', () => ({ getBackgroundMusicUrl: async () => 'https://x/m.mp3' }))
 vi.mock('@/lib/media/news-hunter', () => ({
@@ -158,7 +170,7 @@ async function drain(res: Response): Promise<string> {
 const writesFor = (seen: Seen[]) => seen.flatMap(s => s.writes)
 const opsOn = (seen: Seen[], table: string) => seen.filter(s => s.table === table).flatMap(s => s.ops)
 
-beforeEach(() => { CURRENT_USER = { id: ME }; CURRENT = fakeDb(seed()); CALLS = []; CLAUDE_TURN = 0; AUTH_RESULTS = undefined; FAIL_PROVIDER = false; vi.resetModules(); vi.stubGlobal('fetch', async () => { note('unexpected-http-handoff'); return new Response('data: {}\n\n') }) })
+beforeEach(() => { CURRENT_USER = { id: ME }; CURRENT = fakeDb(seed()); CALLS = []; CLAUDE_TURN = 0; QUALITY_VERDICTS = []; REVIEWED_DRAFTS = []; AUTH_RESULTS = undefined; FAIL_PROVIDER = false; vi.resetModules(); vi.stubGlobal('fetch', async () => { note('unexpected-http-handoff'); return new Response('data: {}\n\n') }) })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Critical #29 — daily internal handoff security', () => {
@@ -283,6 +295,33 @@ describe('9V-3c · pipeline/full — a body project_id is not a permission', () 
     expect(res.status).toBe(200)
     expect(CALLS).toContain('anthropic')
     expect(CALLS).toContain('elevenlabs')
+  })
+
+  it('does not approve or produce media when the rewritten script fails its own evaluation', async () => {
+    QUALITY_VERDICTS = [false, false]
+    const response = await post({ text: 'synthetic article', project_id: MINE })
+    const body = await drain(response)
+
+    expect(REVIEWED_DRAFTS).toEqual([['H', 'Body'], ['Revised hook', 'Revised body']])
+    expect(body).toContain('"step":"error"')
+    expect(body).toContain('MEDIA_SCRIPT_QUALITY_REVIEW_REQUIRED')
+    expect(body).not.toContain('"step":"done"')
+    expect(CALLS).not.toContain('elevenlabs')
+    expect(CALLS).not.toContain('ideogram')
+    expect(CURRENT.seen.filter(entry => entry.table === 'media_scripts').flatMap(entry => entry.writes)).toEqual([])
+  })
+
+  it('persists and uses the rewritten text only after its own passing evaluation', async () => {
+    QUALITY_VERDICTS = [false, true]
+    const response = await post({ text: 'synthetic article', project_id: MINE })
+    const body = await drain(response)
+    expect(REVIEWED_DRAFTS).toEqual([['H', 'Body'], ['Revised hook', 'Revised body']])
+    expect(body).toContain('"step":"done"')
+    expect(CALLS).toContain('elevenlabs')
+    const rows = CURRENT.seen.filter(entry => entry.table === 'media_scripts').flatMap(entry => entry.writes)
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({
+      hook: 'Revised hook', script: 'Revised body', quality_score: expect.objectContaining({ passed: true, verdict: 'passed fixture' }),
+    })]))
   })
 
   it('a FOREIGN project spends nothing and writes nothing', async () => {

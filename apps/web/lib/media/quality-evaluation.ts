@@ -59,3 +59,23 @@ export function parseQualityScore(raw: string): QualityScore {
 export function shouldRegenerate(score: QualityScore): boolean {
   return !score.passed || score.overall < 8.0 || score.hook_strength < 8 || score.hallucination_risk < 7
 }
+
+/** Admit only the draft evaluated on the last pass. There is at most one rewrite. */
+export async function reviewFinalMediaScript<T>(
+  draft: T,
+  evaluate: (candidate: T) => Promise<QualityScore | null>,
+  rewrite?: (candidate: T, score: QualityScore) => Promise<T>,
+): Promise<{ script: T; qualityScore: QualityScore }> {
+  const initialScore = await evaluate(draft)
+  if (initialScore && !shouldRegenerate(initialScore)) {
+    return { script: draft, qualityScore: initialScore }
+  }
+  if (initialScore && rewrite) {
+    const script = await rewrite(draft, initialScore)
+    const qualityScore = await evaluate(script)
+    if (qualityScore && !shouldRegenerate(qualityScore)) {
+      return { script, qualityScore }
+    }
+  }
+  throw new Error('MEDIA_SCRIPT_QUALITY_REVIEW_REQUIRED')
+}

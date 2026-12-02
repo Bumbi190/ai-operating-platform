@@ -45,7 +45,7 @@ it.skipIf(process.env.LOCAL_TEXT_E2E!=='1')('atlas_text_to_gpu_review_receipt: a
 
   await state.initializeCounter(config.counterFile,keyId);const configFile=path.join(temporary,'config.json');await writeFile(configFile,canonicalJson(config))
   const task={kind:'classify' as const,text:'Jag behöver hjälp att återställa mitt lösenord.',labels:['support','annat']},inputHash=hashTask(task)
-  const qualified=LOCAL_TEXT_QUALIFICATIONS.find(q=>q.qualification.candidateId==='qwen3.5:9b'&&q.qualification.taskKind==='classify')!
+  const qualified=LOCAL_TEXT_QUALIFICATIONS.find(({qualification:q})=>q.candidateId==='qwen3.5:9b'&&q.taskKind==='classify'&&q.adapterHash===adapterHash&&q.configurationHash===config.configurationHash)!
   expect(qualified).toBeDefined();const {qualification:q,evidenceHash}=qualified
   expect(qualificationValid(q,evidenceHash)).toBe(true);expect(q.adapterHash).toBe(adapterHash);expect(q.configurationHash).toBe(config.configurationHash)
   const spec={qualification:q,reviewMode:'human',placement:'cloud_control_review_allowed',policyVersion:'local_assist_v1',jobCostCapUsd:0.25,dailyCostCapUsd:5},deadline=new Date(Date.now()+86400000).toISOString(),context={userId:ownerId,projectId,conversationId,dataClass:'synthetic',placement:'cloud_control_review_allowed',policyVersion:'local_assist_v1',admissionId,deadlineAt:deadline,jobCostCapUsd:0.25,dailyCostCapUsd:5}

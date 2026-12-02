@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "fix/monthly-pdf-output-encoding-20261202": false
+    }
+  },
   "crons": [
     {
       "path": "/api/media/cron/heartbeat",

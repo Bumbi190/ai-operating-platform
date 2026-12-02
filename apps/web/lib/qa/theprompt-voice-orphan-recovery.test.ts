@@ -45,6 +45,7 @@ function query(table: string) {
   const q = {
     select(...args: unknown[]) { operations.push({ table, method: 'select', args });return q },
     update(...args: unknown[]) { operations.push({ table, method: 'update', args });return q },
+    in(...args: unknown[]) { operations.push({ table, method: 'in', args }); filters.push({ table, method: 'in', args }); return q },
     eq(...args: unknown[]) { operations.push({ table, method: 'eq', args }); filters.push({ table, method: 'eq', args });return q },
     is(...args: unknown[]) { operations.push({ table, method: 'is', args });filters.push({table,method:'is',args});return q },
     or(...args: unknown[]) { operations.push({ table, method: 'or', args });filters.push({table,method:'or',args});return q },
@@ -178,6 +179,33 @@ describe('The Prompt pipeline retry finds late approved voice orphans only',()=>
     expect(operations.some(o=>o.method==='is'&&o.args[0]==='published_at'&&o.args[1]===null)).toBe(true)
     expect(operations.some(o=>o.method==='lt'&&o.args[0]==='generated_at'&&o.args[1]===new Date('2026-10-23T10:10:00Z').toISOString())).toBe(true)
     expect(operations.some(o=>o.method==='gte'&&o.args[0]==='generated_at'&&o.args[1]===new Date('2026-10-23T04:20:00Z').toISOString())).toBe(true)
+  })
+  it('simulates one fresh approved script through competing retry ticks and the real step2 handler', async () => {
+    // Each tick can observe the same pre-claim fixture. Only one conditional
+    // update succeeds. All provider, storage and database calls are test doubles.
+    claimQueue = [{ data: { id: scriptId }, error: null }, { data: null, error: null }]
+    const responses: string[] = []
+    const internalFetch = vi.fn(async (input: string, init?: RequestInit) => {
+      const expected = 'https://app.omniraos.se/api/media/cron/step2?scriptId=' + scriptId
+      expect(String(input)).toBe(expected)
+      const req = new Request(input, init)
+      expect(req.headers.get('authorization')).toBe('Bearer synthetic-cron-secret')
+      const res = await runStep2(req)
+      responses.push((await res.clone().json()).status)
+      return res
+    })
+    vi.stubGlobal('fetch', internalFetch)
+
+    const ticks = await Promise.all([
+      runRetry(request('/api/media/cron/pipeline-retry')),
+      runRetry(request('/api/media/cron/pipeline-retry')),
+    ])
+    expect(ticks.map(tick => tick.status)).toEqual([200, 200])
+    expect(responses.sort()).toEqual(['nothing_to_do', 'step2_done'])
+    expect(internalFetch).toHaveBeenCalledTimes(2)
+    expect(fake.voice).toHaveBeenCalledTimes(1)
+    expect(fake.images).toHaveBeenCalledTimes(1)
+    expect(fake.uploadAudio).toHaveBeenCalledTimes(1)
   })
   it('requires an explicit UTC activation lower bound even if the paid flag and spend gate are enabled',async()=>{
     vi.stubEnv('MEDIA_PROMPT_VOICE_ORPHAN_RECOVERY_FROM_UTC','')

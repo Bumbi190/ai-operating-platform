@@ -46,6 +46,12 @@ describe('Omnira login design — behavior and accessibility contract', () => {
     expect(html).toContain('href="/forgot-password"')
   })
 
+  it('keeps sign-in credentials out of the URL before client hydration', () => {
+    const html = renderToStaticMarkup(React.createElement(LoginPage))
+    expect(html).toMatch(/<form\b[^>]*\bmethod="post"/i)
+    expect(html).toMatch(/<button\b[^>]*\btype="submit"[^>]*\bdisabled=""/i)
+  })
+
   it('keeps the original authentication, callback and no-signup contracts', () => {
     expect(page).toContain('signInWithPassword({ email, password })')
     expect(page).toContain('signInWithOtp({')

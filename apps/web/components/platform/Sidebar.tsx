@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { OfficeShortcut } from './overview/OfficeShortcut'
 import { collaboratorNavHref } from '@/lib/auth/collaborator-navigation'
 import { usePathname, useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
@@ -82,6 +83,9 @@ export function Sidebar({
   }> = isVNextShell
     ? vnextNavGroupsFor('desktop')
     : [{ id: 'operations', label: 'Operationer', items: globalNav }]
+  const compact = isVNextShell && !readOnly
+  const quickPaths = ['/dashboard','/projects','/atlas/office','/calendar']
+  const quickItems = quickPaths.flatMap(path => navSections.flatMap(group => group.items).filter(item => item.href === path))
   const showSettingsFooter = shouldRenderSettingsFooter(uiGeneration)
   const showGlobalProjectList = shouldRenderGlobalProjectList(uiGeneration)
   const sidebarProjects = sidebarProjectsFor(uiGeneration, projects, activeSlug)
@@ -174,7 +178,19 @@ export function Sidebar({
 
         {/* Operations */}
         <div className="space-y-5">
-          {navSections.map((section) => (
+          {compact && quickItems.map(item => {
+            const Icon = item.icon
+            const content = <><Icon size={17} aria-hidden="true" />{item.label}</>
+            const classes = cn('nav-pill ease-os',vnextStyles.navItem)
+            return item.href === '/atlas/office' ? <OfficeShortcut key={item.href} className={classes}>{content}</OfficeShortcut>
+              : <Link key={item.href} className={classes} aria-current={pathname === item.href ? 'page' : undefined} data-active={pathname === item.href}
+                  href={item.primary ? item.href+'?ui=vnext' : item.href}>{content}</Link>
+          })}
+          {compact && <details className="px-3"><summary className="cursor-pointer py-2">Mer</summary><div className="grid gap-1">
+            {navSections.flatMap(group=>group.items).filter(item=>!quickPaths.includes(item.href)).map(item=>
+              <Link key={item.href} className={cn('nav-pill',vnextStyles.navItem)} href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.label}</Link>)}
+          </div></details>}
+          {!compact && navSections.map((section) => (
           <div key={section.id}>
           <p className="px-3 mb-3 eyebrow !text-[9px] !text-faint">
             {section.label}

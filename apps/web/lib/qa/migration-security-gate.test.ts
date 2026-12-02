@@ -157,9 +157,9 @@ describe('Phase 9AA — the real corpus passes, and only by exact review', () =>
     expect(byRule('AUTH_POLICY_CROSS_TENANT')).toEqual(['public.comment_replies', 'public.platform_config'])
   })
 
-  it('only one exception is CURRENT_INTENTIONAL — platform_config, which is global configuration by design', () => {
+  it('pins the two intentional exceptions: global config and owner-scoped private calendar lookup', () => {
     const current = ALLOWLIST.exceptions.filter(e => e.status === 'CURRENT_INTENTIONAL')
-    expect(current.map(e => `${e.table}:${e.policy}`)).toEqual(['public.platform_config:authenticated_read_platform_config'])
+    expect(current.map(e => `${e.table}:${e.policy}`)).toEqual(['public.platform_config:authenticated_read_platform_config', 'calendar_private:null'])
   })
 
   it('the Phase 9AA view migration is pure hardening', () => {
@@ -246,6 +246,17 @@ describe('Phase 9AA — the allowlist cannot be widened quietly', () => {
     const al = clone()
     al.internal_schemas.push({ schema: 'public', exposed_via_data_api: false, verified: 'x', justification: 'no — this must be refused by the gate itself' })
     expect(problems(al).join('\n')).toMatch(/public can never be an internal schema/)
+  })
+
+  it('accepts schema-only exceptions only for the exact reviewed internal schema grant', () => {
+    const al = clone()
+    const entry = al.exceptions.find(e => e.table === 'calendar_private')!
+    expect(problems(al)).toEqual([])
+    entry.table = 'unreviewed_private'
+    expect(problems(al).join('\n')).toMatch(/must be schema-qualified/)
+    entry.table = 'calendar_private'
+    entry.rule = 'CLIENT_GRANT_ON_SERVER_ONLY'
+    expect(problems(al).join('\n')).toMatch(/must be schema-qualified/)
   })
 
   it('every exception excuses a blocking rule, names a real fingerprint and is justified', () => {
@@ -755,5 +766,32 @@ describe('Phase 3B1B2 M3 — DB_INTERNAL is judged on the FINAL replayed grant s
     expect(r).toBeTruthy()
     expect(['public', 'anon', 'authenticated', 'service_role'].flatMap(role => [...(r.grants.get(role) ?? [])])).toEqual([])
     expect(FULL.findings.filter(f => f.rule === 'DB_INTERNAL_DIRECT_GRANT_REMAINS')).toEqual([])
+  })
+})
+
+describe('Office visit private schema — exact reviewed boundary', () => {
+  it('models exactly two RLS-protected tables with no direct API-role privilege or policy', () => {
+    const tables = [...FULL.model.rels.values()].filter(rel => rel.schema === 'office_private')
+    expect(tables.map(rel => rel.key).sort()).toEqual(['office_private.create_attempts', 'office_private.visits'])
+    for (const table of tables) {
+      expect(table.rls, table.key).toBe(true)
+      for (const role of ['public', 'anon', 'authenticated', 'service_role']) {
+        expect(table.grants.get(role)?.size ?? 0, table.key + ':' + role).toBe(0)
+      }
+    }
+    expect([...FULL.model.pols.values()].filter(policy => policy.table.startsWith('office_private.'))).toHaveLength(0)
+  })
+
+  it('still blocks every client schema or table grant after the schema is classified', () => {
+    for (const role of ['public', 'anon', 'authenticated']) {
+      const schema = probe('grant usage on schema office_private to ' + role + ';')
+      const table = probe('grant select on office_private.visits to ' + role + ';')
+      expect(schema.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+      expect(table.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+    }
+  })
+
+  it('does not admit similarly named unreviewed schemas', () => {
+    expect(probe('create table office_private_shadow.visits(id uuid);').blocking).toContain('UNKNOWN_SCHEMA')
   })
 })

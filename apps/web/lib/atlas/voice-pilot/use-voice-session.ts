@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AtlasConversationController } from '@/lib/atlas/conversation/controller'
 import { browserDependencies, createPcmVoiceCapture } from '@/lib/atlas/voice-pilot/pcm-capture'
+import { forgetLocalVoiceIdentity } from '@/lib/atlas/voice-pilot/browser-voice-identity'
+import { BrowserVoicePair, loopbackVoicePermission, serverSpeech } from '@/lib/atlas/voice-pilot/browser-voice-pair'
 import { createPcmSpeechPlayer } from '@/lib/atlas/voice-pilot/player'
 import { takeSpeechChunk } from '@/lib/atlas/voice-pilot/reply'
-import { isAtlasSwedishVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
+import { isAtlasSwedishVoice, preferredAtlasVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
+import { createMicSignalStore, type MicSignalStore } from '@/lib/atlas/voice-pilot/mic-diagnostics'
 import type { StreamEvent } from '@/lib/os/chat-shared'
 import { createClient } from '@/lib/supabase/client'
 
@@ -22,19 +25,35 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const conversation = shared ?? local
   const latest = useRef({ beforeStart, onEvent, onDraftCaptureEnd, projectId })
   latest.current = { beforeStart, onEvent, onDraftCaptureEnd, projectId }
-  const openingRef = useRef(false), micRef = useRef(false), draftReceiver = useRef<((text: string) => void) | null>(null), voicesReady = useRef<Promise<boolean>>(Promise.resolve(false))
+  const openingRef = useRef(false), micRef = useRef(false), captureEpoch = useRef(0)
+  const draftReceiver = useRef<((text: string) => void) | null>(null), voiceAccessReady = useRef<Promise<boolean>>(Promise.resolve(false))
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.snapshot, conversation.snapshot)
   const [voices, setVoices] = useState<{ key: AtlasSwedishVoice; label: string }[]>([])
   const [voice, setVoice] = useState<AtlasSwedishVoice>('anders')
+  const [localOnly, setLocalOnly] = useState(false)
+  const localOnlyRef = useRef(false)
+  const [pairingRequired,setPairingRequired] = useState(false)
+  const pairingRequiredRef = useRef(false)
+  const [paired,setPaired] = useState(false)
+  const [pairing,setPairing] = useState(false)
+  const pairRef = useRef<BrowserVoicePair|null>(null)
+  const pairingAttempt = useRef(0)
+  const pairingBusy = useRef(false)
   const [inputMode, setInputMode] = useState<'batch' | 'streaming'>(live && streamingAvailable ? 'streaming' : 'batch')
   const [measurements, setMeasurements] = useState<{ mode: 'batch' | 'streaming'; endToPlaybackMs: number }[]>([])
-  const [pauseMs, setPauseMs] = useState(1200)
+  const [pauseMs, setPauseMs] = useState(1400)
   const [playbackMode, setPlaybackMode] = useState<'speakers' | 'headphones'>('speakers')
   const [outputBusy, setOutputBusy] = useState(false)
   const [listening, setListening] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [timing, setTiming] = useState<Timing | null>(null)
   const [mic, setMic] = useState(false), [opening, setOpening] = useState(false), [speaking, setSpeaking] = useState(false)
+  const [micProblem, setMicProblem] = useState<string | null>(null)
+  const micSignalStoreRef = useRef<MicSignalStore | null>(null)
+  micSignalStoreRef.current ??= createMicSignalStore()
+  const [micDevices, setMicDevices] = useState<{ id: string; label: string }[]>([])
+  const [micDeviceId, setMicDeviceId] = useState('')
+  const micDeviceRef = useRef('')
   const [draft, setDraft] = useState(''), [reply, setReply] = useState(''), [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
   const turnGeneration = useRef(0)
@@ -63,43 +82,124 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         if (current.quietMs !== null) setMeasurements(previous => [...previous, { mode: current.mode, endToPlaybackMs: current.quietMs! + current.audioMs! }].slice(-40))
       }
     },
-  })
+  }, { request: (text, selected, signal) => {
+    if (pairingRequiredRef.current && selected === 'cillian') {
+      if (!pairRef.current?.ready()) return Promise.reject(Error('local_pair_required'))
+      return pairRef.current.speech(text, signal)
+    }
+    return serverSpeech(text, selected, signal)
+  } })
   function stopSpeech() { speechEpoch.current++; timedReply.current = null; player.current?.stop() }
   function interruptForCorrection() {
     queuedVoice.current = null
     stopSpeech(); capture.current?.discard()
     setNotice(mic ? 'Rösten är avbruten. Säg rättelsen när Atlas lyssnar. Ett redan påbörjat jobb fortsätter; din rättelse skickas därefter.' : 'Rösten är stoppad. Ett redan påbörjat jobb fortsätter och svaret finns kvar i text.')
   }
+  /** Mute affects only microphone capture, never TTS, the active reply or the call. */
+  function pauseMic() {
+    setMicProblem(null) // Only a deliberate mute is labelled "muted".
+    micSignalStoreRef.current?.reset()
+    captureEpoch.current++ // invalidate any pending mic-start or late capture callback
+    openingRef.current = false; micRef.current = false
+    const owned = capture.current; capture.current = null
+    owned?.stop()
+    if (mounted.current) { setMic(false); setOpening(false); setListening(false); setTranscribing(false) }
+  }
   function stopAll() {
     queuedVoice.current = null; heldDraft.current = ''
     if (draftReceiver.current) latest.current.onDraftCaptureEnd?.('Mikrofoninspelningen avslutades. Du kan starta den igen.')
-    lifetime.current++; openingRef.current = false; micRef.current = false; draftReceiver.current = null; stopSpeech(); capture.current?.stop(); capture.current = null
-    if (mounted.current) { setMic(false); setOpening(false); setListening(false); setTranscribing(false) }
+    lifetime.current++; draftReceiver.current = null; stopSpeech(); pauseMic()
+  }
+
+  function disconnectLocalVoice() {
+    pairingAttempt.current++; pairingBusy.current=false; stopAll()
+    const old = pairRef.current; pairRef.current=null
+    if (mounted.current && pairingRequiredRef.current) { setPaired(false); setPairing(false); setVoice('cillian') }
+    if (old) void old.disconnect()
+  }
+  async function connectLocalVoice():Promise<boolean> {
+    if(pairRef.current?.ready())return true
+    if (!mounted.current || !pairingRequiredRef.current || pairingBusy.current) return false
+    pairingBusy.current=true; setPairing(true); setNotice('')
+    const attempt=++pairingAttempt.current
+    try {
+      if (await loopbackVoicePermission() === 'denied') {
+        if (mounted.current && attempt===pairingAttempt.current) setNotice('Tillåt lokala anslutningar för Omnira i webbläsarens webbplatsinställningar och försök igen.')
+        return false
+      }
+      if (!mounted.current || attempt!==pairingAttempt.current) return false
+      let wasPaired=false
+      const client=new BrowserVoicePair((input,init)=>fetch(input,init), ready => {
+        if (!mounted.current || attempt!==pairingAttempt.current) return
+        setPaired(ready)
+        if (!ready && wasPaired) { stopAll(); setVoice('cillian'); setNotice('Den lokala rösten är frånkopplad. Ingen betald reservröst används.') }
+        wasPaired=ready
+      })
+      pairRef.current=client
+      setNotice('Ansluter till Hultgren. Godkänn den lokala dialogen om den visas.')
+      await client.connectAutomatic()
+      if (!mounted.current || attempt!==pairingAttempt.current) { void client.disconnect(); return false }
+      setVoice('cillian');setNotice('')
+      return true
+    } catch {
+      if (mounted.current && attempt===pairingAttempt.current) {
+        const old=pairRef.current;pairRef.current=null;void old?.disconnect()
+        setNotice('Kunde inte ansluta till Hultgren. Starta Atlas Voice på datorn och godkänn lokal åtkomst. Ingen molnreserv används.')
+      }
+      return false
+    } finally { if (attempt===pairingAttempt.current) { pairingBusy.current=false;if(mounted.current)setPairing(false) } }
+  }
+  async function refreshMicDevices() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return
+    try {
+      const found = (await navigator.mediaDevices.enumerateDevices())
+        .filter(device => device.kind === 'audioinput' && Boolean(device.deviceId))
+        .map((device, index) => ({
+          id: device.deviceId,
+          label: device.label || `Mikrofon ${index + 1}`,
+        }))
+      if (mounted.current) setMicDevices(found)
+    } catch { /* Browser permission and device enumeration are optional. */ }
   }
 
   useEffect(() => {
-    if (!enabled) { stopAll(); return }
+    if (!enabled) { disconnectLocalVoice(); return }
     mounted.current = true
+    void refreshMicDevices()
+    const devicesChanged = () => { void refreshMicDevices() }
+    navigator.mediaDevices?.addEventListener?.('devicechange', devicesChanged)
     const abort = new AbortController()
-    voicesReady.current = fetch('/api/atlas/voice-pilot/speech', { signal: abort.signal }).then(async response => {
+    voiceAccessReady.current = fetch('/api/atlas/voice-pilot/speech', { signal: abort.signal }).then(async response => {
       if (!response.ok) throw new Error('lookup_failed')
       const data = await response.json()
       if (!mounted.current || abort.signal.aborted) return false
-      const found = Array.isArray(data.voices) ? data.voices.filter((v: any) => isAtlasSwedishVoice(v.key) && typeof v.label === 'string') : []
+      if (!Array.isArray(data.voices)) throw new Error('invalid_voice_catalog')
+      const found = data.voices.filter((v: any) => isAtlasSwedishVoice(v.key) && typeof v.label === 'string')
+      localOnlyRef.current = data.localOnly === true
+      pairingRequiredRef.current = data.pairingRequired === true && localOnlyRef.current
+      setPairingRequired(pairingRequiredRef.current)
+      setLocalOnly(localOnlyRef.current)
+      if (localOnlyRef.current) {
+        setInputMode('batch')
+        if (data.localReady !== true) setNotice(pairingRequiredRef.current ? 'Tryck på Prata med Atlas för att ansluta till Hultgren.' : 'Den lokala rösten är inte startad. Ingen betald reservröst används.')
+      }
       setVoices(found)
-      if (found.length) setVoice(found[0].key)
-      else setNotice('Anders och Peter är inte tillgängliga i det anslutna ElevenLabs-kontot. Du kan fortfarande testa textchatten.')
-      return found.length > 0
+      if (found.length) setVoice(preferredAtlasVoice(found))
+      else if (!localOnlyRef.current) setNotice('Uppläsning är inte tillgänglig. Du kan prata med Atlas och läsa svaret i chatten.')
+      // The authorized catalogue may be empty while transcription still works.
+      return true
     }).catch(() => { if (mounted.current && !abort.signal.aborted) setNotice('Rösterna kunde inte hämtas. Ladda om sidan och försök igen.'); return false })
-    const hide = () => { if (document.hidden) stopAll() }
-    const leave = () => stopAll()
-    document.addEventListener('visibilitychange', hide); window.addEventListener('pagehide', leave)
+    // A live, owner-started call must survive app navigation and a temporarily hidden tab.
+    // A full document unload cannot retain a browser-owned microphone; stop it on pagehide.
+    const leave = () => { if (pairingRequiredRef.current) disconnectLocalVoice(); else stopAll() }
+    window.addEventListener('pagehide', leave)
     const { data: auth } = createClient().auth.onAuthStateChange(event => {
-      if (event === 'SIGNED_OUT') { stopAll(); heldDraft.current = ''; writeDraft('', 'text'); setReply(''); setNotice(''); conversation.clearOnSignout() }
+      if (event === 'SIGNED_OUT') { disconnectLocalVoice(); if(pairingRequiredRef.current)void forgetLocalVoiceIdentity().catch(()=>{}); heldDraft.current = ''; writeDraft('', 'text'); setReply(''); setNotice(''); conversation.clearOnSignout() }
     })
     return () => {
-      mounted.current = false; abort.abort(); stopAll(); player.current?.dispose(); player.current = null
-      auth.subscription.unsubscribe(); document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', leave)
+      mounted.current = false; abort.abort(); disconnectLocalVoice(); player.current?.dispose(); player.current = null
+      auth.subscription.unsubscribe(); window.removeEventListener('pagehide', leave)
+      navigator.mediaDevices?.removeEventListener?.('devicechange', devicesChanged)
     }
     // One owned device lifetime per mounted trial page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,12 +231,18 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
 
   useEffect(() => {
     if (!mic) return
-    const timer = setTimeout(() => { stopAll(); setNotice('Mikrofonen stängdes efter tio minuter. Starta den igen om du vill fortsätta.') }, 10 * 60 * 1000)
+    const timer = setTimeout(() => {
+      pauseMic()
+      setMicProblem('Mikrofonen pausades efter tio minuter av säkerhetsskäl. Slå på den igen för att fortsätta.')
+      setNotice('Mikrofonen pausades efter tio minuter. Samtalet är kvar – slå på mikrofonen för att fortsätta.')
+    }, 10 * 60 * 1000)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mic])
 
   async function sample(text: string) {
+    if (voice === 'silent') return
+    if (pairingRequiredRef.current && voice === 'cillian' && !pairRef.current?.ready()) { setNotice('Parkoppla Hultgren först.'); return }
     latest.current.beforeStart?.(); stopSpeech(); setNotice('')
     const token = lifetime.current, audioToken = speechEpoch.current
     try {
@@ -144,29 +250,59 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       if (mounted.current && token === lifetime.current && audioToken === speechEpoch.current) speak().enqueue(text, voice)
     } catch { if (mounted.current && token === lifetime.current && audioToken === speechEpoch.current) setNotice('Klicka på provlyssna igen för att aktivera ljudet i webbläsaren.') }
   }
-  async function startMic() {
+  async function startMic(mode: 'speakers' | 'headphones' = playbackMode) {
     if (micRef.current || openingRef.current) return
-    if (!enabled || !mounted.current) return
+    if (!enabled || !mounted.current || voice === 'silent') return
     openingRef.current = true
+    setMicProblem(null)
     latest.current.beforeStart?.(); setNotice(''); setOpening(true)
-    const token = lifetime.current
+    const token = lifetime.current, micToken = ++captureEpoch.current
+    const selectedDeviceId = micDeviceRef.current
+    const currentMic = () => mounted.current && token === lifetime.current && micToken === captureEpoch.current
     try {
-    // Resume in the tap before awaiting the lazy transport module.
-    const prepared = speak().prepare()
-    void prepared.catch(() => {})
-    const streamTurn = streamingAvailable && inputMode === 'streaming'
+      // Resume in the tap before awaiting the lazy transport module.
+      const prepared = speak().prepare()
+      void prepared.catch(() => {})
+      if (!await voiceAccessReady.current) {
+        if (currentMic()) {
+          pauseMic()
+          const detail = 'Röståtkomsten kunde inte bekräftas. Ladda om sidan och försök igen.'
+          setMicProblem(detail); setNotice(detail)
+        }
+        return
+      }
+      if (!currentMic()) return
+      if (pairingRequiredRef.current && !pairRef.current?.ready()) {
+        const connected=await connectLocalVoice()
+        if (!currentMic()) return
+        if (!connected || !pairRef.current?.ready()) { pauseMic(); return }
+      }
+      const streamTurn = !localOnlyRef.current && streamingAvailable && inputMode === 'streaming'
       ? (await import('@/lib/atlas/voice-pilot/stream-client')).beginVoiceStream : undefined
-    if (!mounted.current || token !== lifetime.current) return
-    const next = createPcmVoiceCapture({ pauseMs, playbackMode,
+      if (!currentMic()) return
+      const next = createPcmVoiceCapture({ pauseMs, playbackMode: mode, ...(localOnlyRef.current ? {maxPcmBytes:960000} : {}),
       endpoint: quietMs => { lastQuietMs.current = quietMs },
-      listening: value => { if (mounted.current && token === lifetime.current) setListening(value) },
-      processing: value => { if (mounted.current && token === lifetime.current) setTranscribing(value) },
-      active: value => { if (mounted.current && token === lifetime.current) { setMic(value); micRef.current = value; openingRef.current = false; setOpening(false); if (!value && draftReceiver.current) latest.current.onDraftCaptureEnd?.('Mikrofoninspelningen avslutades. Du kan starta den igen.') } },
-      notice: message => { if (mounted.current && token === lifetime.current) { if (draftReceiver.current) { draftReceiver.current = null; latest.current.onDraftCaptureEnd?.(message); stopAll() } openingRef.current = false; setOpening(false); setNotice(message) } },
-      draft: text => { if (mounted.current && token === lifetime.current) writeDraft([heldDraft.current, text].filter(Boolean).join(' '), 'voice') },
-      interrupt: () => { if (mounted.current && token === lifetime.current) stopSpeech() },
+      onSignal: value => { if (currentMic()) micSignalStoreRef.current?.update(value) },
+      listening: value => { if (currentMic()) setListening(value) },
+      processing: value => { if (currentMic()) setTranscribing(value) },
+      active: value => { if (currentMic()) {
+        if (!value && (micRef.current || openingRef.current))
+          setMicProblem('Mikrofonen tappade anslutningen. Tryck på mikrofonknappen för att återansluta.')
+        else if (value) setMicProblem(null)
+        setMic(value); micRef.current = value; openingRef.current = false; setOpening(false)
+        if (!value && draftReceiver.current) latest.current.onDraftCaptureEnd?.('Mikrofoninspelningen avslutades. Du kan starta den igen.')
+      } },
+      notice: message => { if (currentMic()) {
+        if (draftReceiver.current) { draftReceiver.current = null; latest.current.onDraftCaptureEnd?.(message); stopAll() }
+        openingRef.current = false; setOpening(false); setNotice(message)
+        // After an unexpected source stop, preserve its actual reason even
+        // though an unrelated conversation turn might clear the notice later.
+        if (!micRef.current) setMicProblem(message)
+      } },
+      draft: text => { if (currentMic()) writeDraft([heldDraft.current, text].filter(Boolean).join(' '), 'voice') },
+      interrupt: () => { if (currentMic()) stopSpeech() },
       receive: text => {
-        if (!mounted.current || token !== lifetime.current) return
+        if (!currentMic()) return
         const receiver = draftReceiver.current
         if (receiver) { draftReceiver.current = null; stopAll(); receiver(text); return }
         const combined = [heldDraft.current, text].filter(Boolean).join(' ')
@@ -177,13 +313,24 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
           setNotice('Jag hörde dig. Din fortsättning skickas när det pågående svaret är klart. Redigera texten om du vill ändra den först.')
         } else void submitRef.current(combined, 'voice', lastQuietMs.current)
       },
-    }, streamTurn ? { ...browserDependencies(), streamTurn } : undefined)
-    capture.current = next
-    next.setOutputActive(outputActive.current)
+    }, pairingRequiredRef.current
+      ? { ...browserDependencies(selectedDeviceId), transcribe: (pcm, signal) => {
+        if (!pairRef.current?.ready()) return Promise.reject(Error('local_pair_required'))
+        return pairRef.current.transcribe(pcm,signal)
+      } }
+      : streamTurn ? { ...browserDependencies(selectedDeviceId), streamTurn } : browserDependencies(selectedDeviceId))
+      capture.current = next
+      next.setOutputActive(outputActive.current)
       await prepared
-      if (!await voicesReady.current) { if (mounted.current && token === lifetime.current) stopAll(); return }
-      if (mounted.current && token === lifetime.current) await next.start()
-    } catch { if (mounted.current && token === lifetime.current) { stopAll(); setNotice('Ljudet kunde inte starta. Prova att klicka på provlyssna först.') } }
+      if (currentMic()) {
+        await next.start()
+        if (currentMic()) void refreshMicDevices()
+      } else next.stop()
+    } catch { if (currentMic()) {
+      pauseMic()
+      setMicProblem('Mikrofonen kunde inte starta. Kontrollera anslutningen och tryck för att återansluta.')
+      setNotice('Mikrofonen kunde inte starta. Kontrollera anslutningen och försök igen.')
+    } }
   }
 
   function resumeQueuedVoice(token: number, completed: boolean) {
@@ -211,7 +358,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     let responseText = '', spoken = 0, completed = false, submittedConversationId: string | null = null
     const current = () => mounted.current && token === lifetime.current
     const flush = (final: boolean) => {
-      if (!current() || audioToken !== speechEpoch.current || !voices.some(v => v.key === selectedVoice)) return
+      if (!current() || audioToken !== speechEpoch.current || !voices.some(v => v.key === selectedVoice) || (pairingRequiredRef.current && selectedVoice === 'cillian' && !pairRef.current?.ready())) return
       for (;;) {
         const rest = responseText.slice(spoken)
         const length = takeSpeechChunk(rest, spoken === 0, final)
@@ -252,9 +399,25 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   submitRef.current = submit
 
   const phase = speaking ? 'speaking' as const : sending || transcribing ? 'thinking' as const : listening ? 'listening' as const : 'idle' as const
-  return { snapshot, voices, voice, setVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
-    outputBusy, listening, transcribing, timing, mic, opening, speaking, draft, reply, notice, sending, phase,
+  return { snapshot, voices, voice, setVoice, localOnly, pairingRequired, paired, pairing, connectLocalVoice, disconnectLocalVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
+    outputBusy, listening, transcribing, timing, mic, micProblem, micSignalStore: micSignalStoreRef.current,
+    micDevices, micDeviceId, opening, speaking, draft, reply, notice, sending, phase,
     active: mic || opening || outputBusy, sample,
+    toggleMute: () => { if (micRef.current || openingRef.current) pauseMic(); else void startMic() },
+    setCallAudioMode: (mode: 'speakers' | 'headphones') => {
+      if (mode !== 'speakers' && mode !== 'headphones') return
+      if (mode === playbackMode) return
+      const wasActive = micRef.current || openingRef.current
+      pauseMic(); setPlaybackMode(mode)
+      // Use the explicit new mode: React state is not synchronous in this click.
+      if (wasActive) void startMic(mode)
+    },
+    selectMicDevice: (id: string) => {
+      if (id && !micDevices.some(device => device.id === id)) return
+      const wasActive = micRef.current || openingRef.current
+      pauseMic(); micDeviceRef.current = id; setMicDeviceId(id)
+      if (wasActive) void startMic()
+    },
     toggleMic: () => { if (micRef.current || openingRef.current) stopAll(); else void startMic() }, startMic: () => { if (draftReceiver.current) stopAll(); void startMic() },
     captureDraft: (receive: (text: string) => void) => { stopAll(); latest.current.onDraftCaptureEnd?.(null); const token = lifetime.current; draftReceiver.current = receive; void startMic(); return () => { if (token === lifetime.current) stopAll() } },
     stopAll, interruptForCorrection, finish: () => capture.current?.finish(),

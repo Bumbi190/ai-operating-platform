@@ -197,7 +197,7 @@ const deadlocks = () => Number(one(dsn, `select deadlocks from pg_stat_database 
 
 // ── Concurrent sessions ─────────────────────────────────────────────────────
 
-interface Outcome { ok: boolean; out: string; stderr: string; state: string; endedAt: number; shard: number | null }
+interface Outcome { ok: boolean; out: string; stderr: string; state: string; shard: number | null }
 /** Statements in ONE session, each its own -c (so a DO block may COMMIT). */
 function session(app: string, statements: string[]): Promise<Outcome> {
   const args = ['-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-X', '-q', '-t', '-A', '-F', '|',
@@ -213,7 +213,7 @@ function session(app: string, statements: string[]): Promise<Outcome> {
       const m = /m2shard=(\d)/.exec(out + stderr)
       resolve({
         ok: code === 0, out: out.trim(), stderr,
-        state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '', endedAt: Date.now(),
+        state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '',
         shard: m ? Number(m[1]) : null,
       })
     })
@@ -927,13 +927,17 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M2 sharded Survival input epoch (r
     it('writers on the SAME shard serialize on that shard row', async () => {
       const p = project()
       const v0 = vec()
-      const a = writer('m2_same_a', 3, costRow(p), { immediate: true, holdS: 8 })
+      const writeAndObserve = costRow(p) +
+        " raise notice 'm2epoch=%', (select epoch from public.survival_input_epoch_shards where shard_id = 3);"
+      const a = writer('m2_same_a', 3, writeAndObserve, { immediate: true, holdS: 8 })
       expect(await holding('m2_same_a')).toBe(true)
-      const b = writer('m2_same_b', 3, costRow(p), { immediate: true })
+      const b = writer('m2_same_b', 3, writeAndObserve, { immediate: true })
       expect(await waitingBehind('m2_same_b')).toEqual(['m2_same_a'])
       const [ra, rb] = await Promise.all([a, b])
       expect([ra.ok, rb.ok]).toEqual([true, true])
-      expect(rb.endedAt).toBeGreaterThanOrEqual(ra.endedAt)
+      // Each writer reads its own advance while it still holds the shard lock.
+      const observedEpoch = ({ stderr }: Outcome) => /m2epoch=(\d+)\b/.exec(stderr)?.[1]
+      expect([observedEpoch(ra), observedEpoch(rb)]).toEqual([String(v0[3] + 1), String(v0[3] + 2)])
       expect(delta(v0, vec())).toEqual(unit(3, 2))
     })
 
@@ -1077,10 +1081,11 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M2 sharded Survival input epoch (r
       expect(await holding('m2_fence_b')).toBe(true)
       expect(Object.keys(shardLocks('m2_fence_b')).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
       const w = writer('m2_fence_b_w', 6, costRow(p))
+      // PostgreSQL observes the writer waiting on a lock held until the fence transaction ends.
       expect(await waitingBehind('m2_fence_b_w')).toEqual(['m2_fence_b'])
       const [rf, rw] = await Promise.all([f, w])
       expect([rf.ok, verdict(rf), rw.ok]).toEqual([true, 'proceed', true])
-      expect(rw.endedAt).toBeGreaterThanOrEqual(rf.endedAt)
+      expect(rw.shard).toBe(6)
       expect(delta(V, vec())).toEqual(unit(6))
     })
 

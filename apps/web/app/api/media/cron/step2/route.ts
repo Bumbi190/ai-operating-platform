@@ -20,7 +20,7 @@ import { logRun } from '@/lib/media/run-log'
 import { withRetry, nextRetryDelayMs } from '@/lib/media/retry'
 import { sendPipelineAlert } from '@/lib/media/alert'
 import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
-import { admitsVoiceCanary, isFreshVoiceCanaryScript, readVoiceCanaryReceipt, VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
+import { admitsVoiceCanary, isActiveVoiceCanaryReceipt, isFreshVoiceCanaryScript, readVoiceCanaryReceipt, voiceCanaryContentSha256, VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
 import { MEDIA_PIPELINE_PROJECT } from '@/lib/cost/governed-spend'
 import { GLOBAL_ONLY, projectScope } from '@/lib/governance/execution-stop'
 
@@ -39,10 +39,11 @@ export async function GET(request: Request) {
   const ticket = readVoiceCanaryReceipt(process.env.MEDIA_PROMPT_VOICE_CANARY_RECEIPT)
   const canary = searchParams.has('voiceCanary')
   const now = Date.now()
+  const reservedId = isActiveVoiceCanaryReceipt(ticket, now) ? ticket.scriptId : null
   if (canary && !admitsVoiceCanary(ticket, searchParams, isSpendGateEnforced(), now)) {
     return NextResponse.json({ status: 'voice_canary_refused' }, { status: 409 })
   }
-  if (!canary && ticket && scriptIdParam === ticket.scriptId) {
+  if (!canary && reservedId && scriptIdParam === reservedId) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'Reserved voice canary' })
   }
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
 
   let query = db
     .from('media_scripts')
-    .select('id, project_id, hook, script, voice_status, voice_attempts, video_status, generated_at, version, quality_score, media_news_items(title)')
+    .select('id, project_id, hook, script, voice_status, voice_attempts, video_status, generated_at, version, quality_score, updated_at, media_news_items(title)')
     .eq('status', 'approved')
     .order('generated_at', { ascending: false })
     .limit(1)
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
     // Ordinary manual override finds by ID regardless of age.
     query = query.eq('id', scriptIdParam)
   } else {
-    if (ticket) query = query.neq('id', ticket.scriptId)
+    if (reservedId) query = query.neq('id', reservedId)
     // Automatic cron — only look at last 60 min, voice not yet generated
     const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString()
     query = query
@@ -81,12 +82,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'No script waiting for voice in last 15 min' })
   }
 
-  if (!canary && ticket && script.id === ticket.scriptId) {
+  if (!canary && (script.id === reservedId || script.video_status === VOICE_CANARY_RENDER_HOLD)) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'Reserved voice canary' })
   }
-  if (canary && (!ticket || script.id !== ticket.scriptId
+  const claimTime = Date.now()
+  if (canary && (!isActiveVoiceCanaryReceipt(ticket, claimTime) || script.id !== ticket.scriptId
       || script.project_id !== canaryProject?.data?.id || script.version !== ticket.version
-      || !isFreshVoiceCanaryScript(script.generated_at, now) || script.voice_attempts !== 0
+      || !script.updated_at || !script.hook || !script.script
+      || voiceCanaryContentSha256(script.hook, script.script) !== ticket.contentSha256
+      || !isFreshVoiceCanaryScript(script.generated_at, claimTime) || script.voice_attempts !== 0
       || (script.voice_status !== 'none' && script.voice_status !== null)
       || (script.video_status !== 'none' && script.video_status !== null)
       || !script.quality_score || typeof script.quality_score !== 'object'
@@ -116,7 +120,10 @@ export async function GET(request: Request) {
     .is('audio_url', null)
     .is('timing_url', null)
   if (canary && ticket) {
-    claim = claim.eq('version', ticket.version)
+    // The row's UPDATE trigger refreshes updated_at for edits even when
+    // version is not bumped. Fence the exact row snapshot without putting
+    // the manuscript body in a PostgREST URL.
+    claim = claim.eq('version', ticket.version).eq('updated_at', script.updated_at ?? '')
       .or('video_status.eq.none,video_status.is.null')
       .is('video_url', null).is('render_id', null)
   }
@@ -129,6 +136,10 @@ export async function GET(request: Request) {
   }
   if (!claimed) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'Voice already claimed' })
+  }
+  if (canary && !isActiveVoiceCanaryReceipt(ticket, Date.now())) {
+    // The durable hold is already applied; do not dispatch after expiry.
+    return NextResponse.json({ status: 'voice_canary_reconcile', rendering: false }, { status: 409 })
   }
   console.log(`[cron/step2] Generating voice for claimed script ${script.id}`)
 

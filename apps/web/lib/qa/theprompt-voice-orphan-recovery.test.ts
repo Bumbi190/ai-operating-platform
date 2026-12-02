@@ -30,6 +30,8 @@ vi.mock('@/lib/media/storage', () => ({
 vi.mock('@/lib/media/run-log', () => ({ logRun: fake.logRun }))
 vi.mock('@/lib/media/alert', () => ({ sendPipelineAlert: fake.alert }))
 vi.mock('@/lib/media/retry', () => ({ withRetry: (fn: () => unknown) => fn(), nextRetryDelayMs: () => 1000, isPermanentByStatusText: () => false }))
+import { voiceCanaryContentSha256 } from '@/lib/media/voice-canary-policy'
+import { POST as runManualVoice } from '@/app/api/media/voice/route'
 import { POST as runManualRender } from '@/app/api/media/render/start/route'
 import { GET as runStep3 } from '@/app/api/media/cron/step3/route'
 import { GET as runStep2 } from '@/app/api/media/cron/step2/route'
@@ -41,7 +43,7 @@ const scriptId = 'd95b077a-a977-4a48-b596-b89459f0518e'
 const latestScript = {
   id: scriptId, project_id: projectId, hook: 'A source-grounded news hook',
   script: 'Short sourced news summary.', voice_status: 'none',
-  voice_attempts: 0, version: 7, generated_at: '2026-10-23T10:00:00.000Z',
+  voice_attempts: 0, version: 7, generated_at: '2026-10-23T10:00:00.000Z', updated_at: '2026-10-23T10:07:00.000Z',
   quality_score: { passed: true }, video_status: 'none', media_news_items: { title: 'News title' },
 }
 type Recorded = { table: string; method: string; args: unknown[] }
@@ -49,6 +51,7 @@ const operations: Recorded[] = []
 let step2Script: typeof latestScript | null = { ...latestScript }
 let claimResult: { data: { id: string; video_status?: string; project_id?: string; audio_url?: string; timing_url?: string } | null; error: { message: string } | null } = { data: { id: scriptId }, error: null }
 let claimQueue: Array<typeof claimResult> | null = null
+let clockAtClaim: string | null = null
 let orphanCandidates: Array<{ id: string }> = [{ id: scriptId }]
 let orphanCreatedAt = '2026-10-23T10:00:00.000Z'
 let missingPromptProject = false
@@ -69,6 +72,7 @@ function query(table: string) {
     async single() { return {data:step2Script,error:null} },
     async maybeSingle() {
       if (table==='projects') return {data:missingPromptProject?null:{id:projectId},error:null}
+      if (clockAtClaim) { vi.setSystemTime(new Date(clockAtClaim)); clockAtClaim = null }
       return claimQueue?.shift() ?? claimResult
     },
     then(resolve: (x: unknown)=>unknown, reject?:(e:unknown)=>unknown) {
@@ -97,6 +101,7 @@ beforeEach(() => {
   step2Script={...latestScript}
   claimResult={data:{id:scriptId},error:null}
   claimQueue=null
+  clockAtClaim=null
   orphanCandidates=[{id:scriptId}]
   orphanCreatedAt='2026-10-23T10:00:00.000Z'
   missingPromptProject=false
@@ -299,7 +304,8 @@ describe('The Prompt pipeline retry finds late approved voice orphans only',()=>
 describe('one-script voice canary', () => {
   const expiry = '2026-10-23T10:40:00.000Z'
   const ticket = (params = {}) => vi.stubEnv('MEDIA_PROMPT_VOICE_CANARY_RECEIPT',
-    JSON.stringify({ scriptId, version: 7, expiresAt: expiry, ...params }))
+    JSON.stringify({ scriptId, version: 7, expiresAt: expiry,
+      contentSha256: voiceCanaryContentSha256(latestScript.hook, latestScript.script), ...params }))
   const voice = (params = '?voiceCanary=1&scriptId=' + scriptId) =>
     runStep2(request('/api/media/cron/step2' + params))
   const writes = () => operations.filter(op => op.method === 'update').map(op => op.args[0])
@@ -333,6 +339,7 @@ describe('one-script voice canary', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ status: 'voice_canary_held', rendering: false, scriptId })
     expect(operations.some(op => op.method === 'eq' && op.args[0] === 'version' && op.args[1] === 7)).toBe(true)
+    expect(operations.some(op => op.method === 'eq' && op.args[0] === 'updated_at' && op.args[1] === latestScript.updated_at)).toBe(true)
     expect(writes()[1]).toMatchObject({ voice_status: 'ready' })
     expect(writes()[1]).not.toHaveProperty('status')
     expect(writes()[1]).not.toHaveProperty('video_status')
@@ -345,6 +352,8 @@ describe('one-script voice canary', () => {
     for (const patch of [
       { generated_at: '2026-10-22T10:00:00.000Z' },
       { version: 8 },
+      { script: 'Different text at the same version' },
+      { hook: 'Different hook at the same version' },
       { quality_score: { passed: false } },
       { project_id: 'foreign-project' },
     ]) {
@@ -361,6 +370,42 @@ describe('one-script voice canary', () => {
     expect(await (await voice('')).json()).toMatchObject({ status: 'nothing_to_do' })
     expect(operations.some(op => op.method === 'neq' && op.args[0] === 'id' && op.args[1] === scriptId)).toBe(true)
     expect(fake.voice).not.toHaveBeenCalled()
+  })
+
+  it('releases the ordinary reservation after expiry for a script not yet held', async () => {
+    ticket({ expiresAt: '2026-10-23T10:19:00.000Z' })
+    expect(await (await voice('?scriptId=' + scriptId)).json()).toMatchObject({ status: 'step2_done' })
+    expect(fake.voice).toHaveBeenCalledTimes(1)
+    expect(writes()[0]).toEqual({ voice_status: 'generating' })
+  })
+
+  it('preserves the applied hold across ticket expiry and refuses new paid attempts', async () => {
+    ticket()
+    clockAtClaim = '2026-10-23T10:40:00.000Z'
+    const result = await voice()
+    expect(await result.json()).toMatchObject({ status: 'voice_canary_reconcile', rendering: false })
+    expect(writes()).toEqual([hold])
+    expect(fake.voice).not.toHaveBeenCalled()
+    expect(fake.images).not.toHaveBeenCalled()
+    step2Script = { ...latestScript, video_status: 'voice_canary_hold' }
+    expect(await (await voice('?scriptId=' + scriptId)).json()).toMatchObject({ status: 'nothing_to_do' })
+    expect(writes()).toEqual([hold])
+  })
+
+  it('refuses manual voice for a reserved or held script, even after expiry if already held', async () => {
+    const manualVoice = () => runManualVoice(new Request('https://app.omniraos.se/api/media/voice', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ script_id: scriptId, text: 'synthetic' }),
+    }))
+    ticket()
+    claimResult = { data: { id: scriptId, project_id: projectId, video_status: 'none' }, error: null }
+    expect((await manualVoice()).status).toBe(409)
+    ticket({ expiresAt: '2026-10-23T10:19:00.000Z' })
+    claimResult = { data: { id: scriptId, project_id: projectId, video_status: 'voice_canary_hold' }, error: null }
+    expect((await manualVoice()).status).toBe(409)
+    expect(writes()).toEqual([])
+    expect(fake.voice).not.toHaveBeenCalled()
+    expect(fake.uploadAudio).not.toHaveBeenCalled()
   })
 
   it('holds a provider failure without changing the row to a retryable state', async () => {

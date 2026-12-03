@@ -1,8 +1,8 @@
 import { guardAtlasVoiceAccess } from '@/lib/atlas/voice-pilot/access'
-import { availableSwedishVoices, streamSwedishSpeech } from '@/lib/atlas/voice-pilot/elevenlabs'
-import { atlasVoiceLabel, isAtlasSwedishVoice, isLocalAtlasVoice, isPremiumAtlasVoice, ATLAS_PREMIUM_VOICES, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
+import { availableSwedishVoices, streamPinnedAtlasSanna, streamSwedishSpeech } from '@/lib/atlas/voice-pilot/elevenlabs'
+import { atlasVoiceLabel, isAtlasSwedishVoice, isLocalAtlasVoice, isPremiumAtlasVoice, ATLAS_PREMIUM_VOICES, ATLAS_PINNED_SANNA_PLAYBACK, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 import { PLATFORM_COMPAT_PROJECT } from '@/lib/cost/governed-spend'
-import { atlasPremiumVoiceBudget, ATLAS_PREMIUM_OPERATION } from '@/lib/cost/atlas-premium-voice'
+import { atlasPremiumVoiceBudget, ATLAS_PREMIUM_OPERATION, isAtlasSannaPlaybackPinned } from '@/lib/cost/atlas-premium-voice'
 import { GLOBAL_ONLY } from '@/lib/governance/execution-stop'
 import { transcribeAtlasSwedishPcm } from '@/lib/media/elevenlabs'
 import { PCM_MAX_BYTES } from '@/lib/atlas/voice-pilot/pcm'
@@ -17,6 +17,14 @@ export async function GET(request: Request) {
     if (!pairingRequired && !localVoiceConfig(request)) return localVoiceUnavailable()
     const ready = pairingRequired ? false : await localVoiceReady(request)
     const cap = await atlasPremiumVoiceBudget()
+    if (isAtlasSannaPlaybackPinned()) {
+      const keys = cap === null ? [] : [ATLAS_PINNED_SANNA_PLAYBACK]
+      return Response.json({
+        localOnly: true, localReady: ready, pairingRequired, premiumCapSek: cap,
+        pinnedVoice: ATLAS_PINNED_SANNA_PLAYBACK,
+        voices: keys.map(key => ({ key, label: atlasVoiceLabel(key) })),
+      }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     const keys: AtlasSwedishVoice[] = ['cillian', 'silent']
     if (cap !== null) keys.push('premium-anders', 'premium-peter')
     return Response.json({ localOnly: true, localReady: ready, pairingRequired, premiumCapSek: cap, voices: keys.map(key => ({ key, label: atlasVoiceLabel(key) })) }, { headers: { 'Cache-Control': 'no-store' } })
@@ -81,16 +89,23 @@ export async function POST(request: Request) {
   }
   if (localOnly) {
     if (body.voice === 'silent') return new Response(null, { status: 204 })
+    const pinned = isAtlasSannaPlaybackPinned()
+    if ((pinned && body.voice !== ATLAS_PINNED_SANNA_PLAYBACK) || (!pinned && body.voice === ATLAS_PINNED_SANNA_PLAYBACK)) {
+      return Response.json({ error: 'Den valda Atlas-rösten är inte tillåten i det här läget.' }, { status: 403 })
+    }
     if (body.voice === 'cillian') return pairedBrowser ? localVoiceUnavailable() : localSpeech(request, body.text.trim())
     if (!isPremiumAtlasVoice(body.voice) || await atlasPremiumVoiceBudget() === null)
       return Response.json({ error: 'Premiumröst är inte aktiverad eller budgeten saknas.' }, { status: 403 })
     try {
       // Only a distinct explicit premium selection can reach this governed call.
       // STT stays local, and all errors return text-only (no fallback or retry).
-      return await streamSwedishSpeech({
+      const context = {
         project: PLATFORM_COMPAT_PROJECT, operation: ATLAS_PREMIUM_OPERATION,
-        execution: { context: 'OPERATOR_INTERACTIVE', scope: GLOBAL_ONLY },
-      }, body.text.trim(), ATLAS_PREMIUM_VOICES[body.voice].base, request.signal)
+        execution: { context: 'OPERATOR_INTERACTIVE' as const, scope: GLOBAL_ONLY },
+      }
+      return body.voice === ATLAS_PINNED_SANNA_PLAYBACK
+        ? await streamPinnedAtlasSanna(context, body.text.trim(), request.signal)
+        : await streamSwedishSpeech(context, body.text.trim(), ATLAS_PREMIUM_VOICES[body.voice].base, request.signal)
     } catch { return Response.json({ error: 'Premiumröst kunde inte spelas. Svaret finns kvar i text.', code: 'ATLAS_PREMIUM_VOICE_UNAVAILABLE' }, { status: 503 }) }
   }
   if (isLocalAtlasVoice(body.voice) || isPremiumAtlasVoice(body.voice)) return localVoiceUnavailable()

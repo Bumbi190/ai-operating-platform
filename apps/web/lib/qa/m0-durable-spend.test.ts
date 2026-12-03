@@ -24,6 +24,7 @@ const markSpendDispatchIntent = vi.fn()
 const openOverrideReservation = vi.fn()
 const stopDecision = vi.fn()
 const insert = vi.fn()
+const capRpc = vi.fn()
 
 vi.mock('@/lib/cost/budget-gate', () => ({
   reserveSpend: (...a: unknown[]) => { events.push('reserve'); return reserveSpend(...a) },
@@ -47,7 +48,7 @@ vi.mock('@/lib/supabase/admin', () => ({
       select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'proj-1' }, error: null }) }) }) }),
       insert: (row: unknown) => { events.push(`insert:${table}`); return insert(table, row) },
     }),
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string) => name === 'atlas_premium_voice_budget_v1' ? capRpc() : ({ data: null, error: null }),
   }),
 }))
 
@@ -86,6 +87,7 @@ beforeEach(() => {
   openOverrideReservation.mockResolvedValue('res-override')
   stopDecision.mockReturnValue(CLEAR)
   insert.mockResolvedValue({ error: null })
+  capRpc.mockResolvedValue({ data: null, error: null })
 })
 
 // ── Ordering around the final stop check ─────────────────────────────────────
@@ -312,6 +314,29 @@ describe('M0: advisory overrides are accounted; replays never release another ca
     await withGovernedSpend(input(), async () => 'ok')
     expect(markSpendDispatchIntent).toHaveBeenCalledWith('res-override', expect.any(String), 'token_window')
     expect(settleSpend).toHaveBeenCalledWith('res-override', expect.anything())
+  })
+
+  it('fixed Atlas playback cannot override its dedicated cap when global H1 is off', async () => {
+    vi.stubEnv('ATLAS_PREMIUM_VOICE_ENABLED', '1')
+    vi.stubEnv('ATLAS_PREMIUM_VOICE_PIN', 'sanna')
+    vi.stubEnv('H1_SPEND_GATE', '0')
+    try {
+      const { withGovernedSpend } = await load()
+      const voiceInput = { ...input(), provider: 'elevenlabs', operation: 'Atlas premium speech v1' }
+      const provider = vi.fn(async () => 'ok')
+      capRpc.mockResolvedValue({ data: 50, error: null })
+      reserveSpend.mockResolvedValue({ ...ALLOWED, wouldAllow: false, advisoryOverride: true,
+        reason: 'cap_exceeded', reservationId: 'refused', bindingScope: 'atlas_premium_voice_monthly' })
+      await expect(withGovernedSpend(voiceInput, provider)).rejects.toMatchObject({reason:'cap_exceeded'})
+      expect(openOverrideReservation).not.toHaveBeenCalled()
+      expect(provider).not.toHaveBeenCalled()
+      reserveSpend.mockResolvedValue(ALLOWED)
+      await expect(withGovernedSpend(voiceInput, provider)).resolves.toBe('ok')
+      expect(provider).toHaveBeenCalledOnce()
+      capRpc.mockResolvedValue({ data: null, error: null })
+      await expect(withGovernedSpend(voiceInput, provider)).rejects.toMatchObject({reason:'no_budget_configured'})
+      expect(provider).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllEnvs() }
   })
 
   it('a spend that cannot be durably accounted is not made, even in advisory mode', async () => {

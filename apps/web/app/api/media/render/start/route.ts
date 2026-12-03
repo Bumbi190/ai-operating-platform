@@ -13,6 +13,7 @@
  */
 
 import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
+import { VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -68,6 +69,9 @@ export async function POST(request: Request) {
     // caller tell "not yours" apart from "does not exist".
     console.error('[render/start] script lookup failed:', scriptError?.message)
     return NextResponse.json({ error: 'Script not found' }, { status: 404 })
+  }
+  if (script.video_status === VOICE_CANARY_RENDER_HOLD) {
+    return NextResponse.json({ error: 'Voice canary render hold' }, { status: 409 })
   }
   if (!script.audio_url || !script.timing_url) {
     return NextResponse.json({ error: 'Voice not ready yet' }, { status: 400 })

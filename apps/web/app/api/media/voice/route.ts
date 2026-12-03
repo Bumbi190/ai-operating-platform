@@ -15,6 +15,7 @@ import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
+import { isActiveVoiceCanaryReceipt, readVoiceCanaryReceipt, VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
 import { generateVoiceover, type VoiceName } from '@/lib/media/elevenlabs'
 import { uploadAudio, uploadTimingData } from '@/lib/media/storage'
 import { GLOBAL_ONLY, projectScope } from '@/lib/governance/execution-stop'
@@ -59,13 +60,19 @@ export async function POST(request: Request) {
 
   const { data: script, error: scriptError } = await db
     .from('media_scripts')
-    .select('id, project_id')
+    .select('id, project_id, video_status')
     .eq('id', script_id)
     .in('project_id', scopeProjectFilter(allowedProjectIds))
     .maybeSingle()
 
   if (!script) {
     return NextResponse.json({ error: 'Script not found' }, { status: 404 })
+  }
+
+  const receipt = readVoiceCanaryReceipt(process.env.MEDIA_PROMPT_VOICE_CANARY_RECEIPT)
+  if (script.video_status === VOICE_CANARY_RENDER_HOLD
+      || (isActiveVoiceCanaryReceipt(receipt, Date.now()) && script.id === receipt.scriptId)) {
+    return NextResponse.json({ error: 'Voice canary hold' }, { status: 409 })
   }
 
   const projectId = script.project_id

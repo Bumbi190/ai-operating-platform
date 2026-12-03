@@ -10,7 +10,7 @@ const observed = JSON.parse(readFileSync(resolve(__dirname, '../../../../docs/ve
 const pending = ['office_step_activity', 'office_workflow_state']
 // Separate, explicitly hypothetical later dependency scenario. The Nov18
 // observation remains immutable and is never represented as today's ledger.
-const later = ['atlas_bedrock_pooled_gross_cap_20261121', 'calendar_run_link']
+const later = ['atlas_bedrock_pooled_gross_cap_20261121', 'calendar_run_link', 'atlas_sanna_premium_speech_budget']
 const proposed = [...observed.migrationNames, ...pending, ...later]
 
 it('retains the captured read-only ledger and requires both exact pending Office migrations', () => {
@@ -38,7 +38,7 @@ it('retains the captured read-only ledger and requires both exact pending Office
   }
   // This is a hypothetical after-apply ledger, never evidence of a live apply.
   expect(evaluateAppliedMigrationLedger(proposed, state)).toMatchObject({
-    canonicalSqlCount: 181, enforcedCount: 167, appliedLedgerCount: 204,
+    canonicalSqlCount: 182, enforcedCount: 168, appliedLedgerCount: 205,
     unknownLedgerNames: [], duplicateLedgerNames: [],
   })
   expect(() => evaluateAppliedMigrationLedger([...proposed, pending[1]], state)).toThrow(/duplicate/)

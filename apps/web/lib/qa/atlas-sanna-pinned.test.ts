@@ -100,3 +100,38 @@ describe('pinned ElevenLabs Sanna output for paired Atlas', () => {
     expect((await POST(post('premium-anders'))).status).toBe(200)
   })
 })
+
+describe('the Anders pin is separate from the Nova selection', () => {
+  beforeEach(() => {
+    vi.stubEnv('ATLAS_PREMIUM_VOICE_PIN', 'anders')
+    vi.stubEnv('H1_SPEND_GATE', '')
+    vi.stubEnv('ATLAS_NOVA_VOICE_APPROVED', 'true')
+    vi.stubEnv('ATLAS_NOVA_VOICE_ID', '4xkUqaR9MYOJHoaC1Nak')
+    h.rpc.mockResolvedValue({ data: 25, error: null })
+  })
+
+  it('advertises only Anders while keeping speech recognition local', async () => {
+    expect(await (await GET(new Request(url))).json()).toMatchObject({
+      pairingRequired: true, localOnly: true, pinnedVoice: 'premium-anders', premiumCapSek: 25,
+      voices: [{ key: 'premium-anders', label: 'Premium · Anders (ElevenLabs)' }],
+    })
+  })
+
+  it('only dispatches Anders through the existing guarded speech operation', async () => {
+    const response = await POST(post('premium-anders'))
+    expect(response.status).toBe(200)
+    expect(h.speech).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'Atlas premium speech v1' }),
+      'Hej André.', 'DSL3PSQNPbkOavwmnYl1', expect.any(AbortSignal),
+    )
+    for (const voice of ['premium-sanna', 'nova', 'cillian']) expect((await POST(post(voice))).status).toBe(403)
+    expect(h.speech).toHaveBeenCalledOnce()
+  })
+
+  it('does not dispatch when the dedicated budget is unavailable', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await (await GET(new Request(url))).json()).toMatchObject({ pinnedVoice: 'premium-anders', voices: [], premiumCapSek: null })
+    expect((await POST(post('premium-anders'))).status).toBe(403)
+    expect(h.speech).not.toHaveBeenCalled()
+  })
+})

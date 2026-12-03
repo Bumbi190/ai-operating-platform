@@ -2,7 +2,7 @@ import { guardAtlasVoiceAccess } from '@/lib/atlas/voice-pilot/access'
 import { availableSwedishVoices, streamPinnedAtlasSanna, streamSwedishSpeech } from '@/lib/atlas/voice-pilot/elevenlabs'
 import { atlasVoiceLabel, isAtlasSwedishVoice, isLocalAtlasVoice, isPremiumAtlasVoice, ATLAS_PREMIUM_VOICES, ATLAS_PINNED_SANNA_PLAYBACK, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 import { PLATFORM_COMPAT_PROJECT } from '@/lib/cost/governed-spend'
-import { atlasPremiumVoiceBudget, ATLAS_PREMIUM_OPERATION, isAtlasSannaPlaybackPinned } from '@/lib/cost/atlas-premium-voice'
+import { atlasPremiumVoiceBudget, ATLAS_PREMIUM_OPERATION, atlasPinnedPlaybackVoice } from '@/lib/cost/atlas-premium-voice'
 import { GLOBAL_ONLY } from '@/lib/governance/execution-stop'
 import { transcribeAtlasSwedishPcm } from '@/lib/media/elevenlabs'
 import { PCM_MAX_BYTES } from '@/lib/atlas/voice-pilot/pcm'
@@ -17,11 +17,12 @@ export async function GET(request: Request) {
     if (!pairingRequired && !localVoiceConfig(request)) return localVoiceUnavailable()
     const ready = pairingRequired ? false : await localVoiceReady(request)
     const cap = await atlasPremiumVoiceBudget()
-    if (isAtlasSannaPlaybackPinned()) {
-      const keys = cap === null ? [] : [ATLAS_PINNED_SANNA_PLAYBACK]
+    const pinnedVoice = atlasPinnedPlaybackVoice()
+    if (pinnedVoice) {
+      const keys = cap === null ? [] : [pinnedVoice]
       return Response.json({
         localOnly: true, localReady: ready, pairingRequired, premiumCapSek: cap,
-        pinnedVoice: ATLAS_PINNED_SANNA_PLAYBACK,
+        pinnedVoice,
         voices: keys.map(key => ({ key, label: atlasVoiceLabel(key) })),
       }, { headers: { 'Cache-Control': 'no-store' } })
     }
@@ -89,8 +90,8 @@ export async function POST(request: Request) {
   }
   if (localOnly) {
     if (body.voice === 'silent') return new Response(null, { status: 204 })
-    const pinned = isAtlasSannaPlaybackPinned()
-    if ((pinned && body.voice !== ATLAS_PINNED_SANNA_PLAYBACK) || (!pinned && body.voice === ATLAS_PINNED_SANNA_PLAYBACK)) {
+    const pinnedVoice = atlasPinnedPlaybackVoice()
+    if (pinnedVoice ? body.voice !== pinnedVoice : body.voice === ATLAS_PINNED_SANNA_PLAYBACK) {
       return Response.json({ error: 'Den valda Atlas-rösten är inte tillåten i det här läget.' }, { status: 403 })
     }
     if (body.voice === 'cillian') return pairedBrowser ? localVoiceUnavailable() : localSpeech(request, body.text.trim())

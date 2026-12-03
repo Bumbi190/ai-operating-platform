@@ -11,17 +11,28 @@ import { isAtlasSwedishVoice, preferredAtlasVoice, type AtlasSwedishVoice } from
 import { createMicSignalStore, type MicSignalStore } from '@/lib/atlas/voice-pilot/mic-diagnostics'
 import type { StreamEvent } from '@/lib/os/chat-shared'
 import { createClient } from '@/lib/supabase/client'
+import { sharedViewCaptureError } from '@/lib/atlas/shared-view'
+import { CHOOSE_VIEW_NOTICE, isSpokenSharedViewRequest, VoiceSharedView, type SpokenViewEvidence } from './shared-view'
 
 type Timing = { quietMs: number | null; textMs: number | null; audioMs: number | null }
 
-export function useAtlasVoiceSession({ enabled = true, streamingAvailable = false, live = false, conversation: shared, beforeStart, onEvent, onDraftCaptureEnd, projectId = null }: {
+export function useAtlasVoiceSession({ enabled = true, streamingAvailable = false, live = false, conversation: shared, beforeStart, onEvent, onDraftCaptureEnd, projectId = null, sharedViewEnabled = false }: {
   enabled?: boolean; streamingAvailable?: boolean; live?: boolean
   conversation?: AtlasConversationController; beforeStart?(): void
   onEvent?(event: StreamEvent, conversationId: string): void
   onDraftCaptureEnd?(notice: string | null): void
   projectId?: string | null
+  sharedViewEnabled?: boolean
 } = {}) {
   const [local] = useState(() => new AtlasConversationController())
+  const [sharedView] = useState(() => new VoiceSharedView())
+  const [sharedViewSupported, setSharedViewSupported] = useState(false)
+  const [sharedViewState, setSharedViewState] = useState<'idle' | 'choosing' | 'active'>('idle')
+  useEffect(() => {
+    setSharedViewSupported(enabled && sharedViewEnabled && typeof navigator.mediaDevices?.getDisplayMedia === 'function')
+    if (!enabled || !sharedViewEnabled) setSharedViewState('idle')
+    return () => sharedView.stop()
+  }, [enabled, sharedViewEnabled, sharedView])
   const conversation = shared ?? local
   const latest = useRef({ beforeStart, onEvent, onDraftCaptureEnd, projectId })
   latest.current = { beforeStart, onEvent, onDraftCaptureEnd, projectId }
@@ -61,11 +72,11 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const player = useRef<ReturnType<typeof createPcmSpeechPlayer> | null>(null)
   const capture = useRef<ReturnType<typeof createPcmVoiceCapture> | null>(null)
   const heldDraft = useRef(''), draftRevision = useRef(0), draftSource = useRef<'text' | 'voice'>('text')
-  const queuedVoice = useRef<{ text: string; revision: number; lifetime: number; endpointAt: number } | null>(null)
+  const queuedVoice = useRef<{ text: string; revision: number; lifetime: number; endpointAt: number; view?: SpokenViewEvidence } | null>(null)
   const outputActive = useRef(false), lastQuietMs = useRef(0)
   const timedReply = useRef<(Timing & { startedAt: number; audioToken: number; mode: 'batch' | 'streaming' }) | null>(null)
   const writeDraft = (text: string, source: 'text' | 'voice') => { draftRevision.current++; draftSource.current = source; setDraft(text) }
-  const submitRef = useRef<(text: string, source: 'text' | 'voice', quietMs?: number) => Promise<void>>(async () => {})
+  const submitRef = useRef<(text: string, source: 'text' | 'voice', quietMs?: number, view?: SpokenViewEvidence) => Promise<void>>(async () => {})
   const speak = () => player.current ??= createPcmSpeechPlayer({
     notice: message => { if (mounted.current) setNotice(message) },
     outputActive: value => {
@@ -105,7 +116,42 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     owned?.stop()
     if (mounted.current) { setMic(false); setOpening(false); setListening(false); setTranscribing(false) }
   }
+  function voiceViewEvidence(): SpokenViewEvidence {
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') {
+      return { kind: 'unavailable', message: 'Den här webbläsaren kan inte dela en vy i samtalet. Du kan bifoga en skärmbild i chatten.' }
+    }
+    return sharedView.markEvidence()
+  }
+  function stopSharedView() {
+    sharedView.stop()
+    if (mounted.current) setSharedViewState('idle')
+  }
+  async function toggleSharedView() {
+    if (!sharedViewSupported || !mounted.current) return
+    if (sharedViewState !== 'idle') { stopSharedView(); return }
+    const token = lifetime.current
+    setSharedViewState('choosing')
+    setNotice('')
+    try {
+      const started = await sharedView.start(() => {
+        if (!mounted.current || token !== lifetime.current) return
+        setSharedViewState('idle')
+        setNotice('Delningen har avslutats.')
+      })
+      if (!mounted.current || token !== lifetime.current) return
+      if (started) setSharedViewState('active')
+      else if (!sharedView.hasSelection()) setSharedViewState('idle')
+      // A stale picker that returns after a stop must not update a newer picker.
+    } catch (error) {
+      if (mounted.current && token === lifetime.current) {
+        setSharedViewState('idle')
+        const message = sharedViewCaptureError(error)
+        if (message) setNotice(message)
+      }
+    }
+  }
   function stopAll() {
+    stopSharedView()
     queuedVoice.current = null; heldDraft.current = ''
     if (draftReceiver.current) latest.current.onDraftCaptureEnd?.('Mikrofoninspelningen avslutades. Du kan starta den igen.')
     lifetime.current++; draftReceiver.current = null; stopSpeech(); pauseMic()
@@ -306,12 +352,13 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         const receiver = draftReceiver.current
         if (receiver) { draftReceiver.current = null; stopAll(); receiver(text); return }
         const combined = [heldDraft.current, text].filter(Boolean).join(' ')
+        const view = sharedViewEnabled && isSpokenSharedViewRequest(text) ? voiceViewEvidence() : queuedVoice.current?.view
         writeDraft(combined, 'voice')
         if (sendingRef.current || conversation.snapshot().pending) {
           heldDraft.current = combined
-          queuedVoice.current = { text: combined, revision: draftRevision.current, lifetime: token, endpointAt: performance.now() - lastQuietMs.current }
+          queuedVoice.current = { text: combined, revision: draftRevision.current, lifetime: token, endpointAt: performance.now() - lastQuietMs.current, view }
           setNotice('Jag hörde dig. Din fortsättning skickas när det pågående svaret är klart. Redigera texten om du vill ändra den först.')
-        } else void submitRef.current(combined, 'voice', lastQuietMs.current)
+        } else void submitRef.current(combined, 'voice', lastQuietMs.current, view)
       },
     }, pairingRequiredRef.current
       ? { ...browserDependencies(selectedDeviceId), transcribe: (pcm, signal) => {
@@ -341,11 +388,11 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         queued.lifetime === token && queued.revision === draftRevision.current &&
         !capture.current?.hasPendingInput()) {
       queuedVoice.current = null
-      void submitRef.current(queued.text, 'voice', performance.now() - queued.endpointAt)
+      void submitRef.current(queued.text, 'voice', performance.now() - queued.endpointAt, queued.view)
     }
   }
 
-  async function submit(text: string, inputSource: 'text' | 'voice', quietMs?: number) {
+  async function submit(text: string, inputSource: 'text' | 'voice', quietMs?: number, evidence?: SpokenViewEvidence) {
     if (!enabled || !text.trim() || sendingRef.current || conversation.snapshot().pending) return
     const turnToken = ++turnGeneration.current
     sendingRef.current = true; setSending(true)
@@ -370,12 +417,25 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       // Resume during the submit gesture, before any network waits.
       if (voices.length) await speak().prepare().catch(() => {})
       if (!current()) return
+      const view = evidence ?? (sharedViewEnabled && inputSource === 'voice' && isSpokenSharedViewRequest(text)
+        ? voiceViewEvidence() : undefined)
+      if (view?.kind === 'unavailable' || (view?.kind === 'ready' && !view.current())) {
+        responseText = view.kind === 'unavailable' ? view.message : CHOOSE_VIEW_NOTICE
+        setReply(responseText); setNotice(responseText); flush(true)
+        if (draftRevision.current === submittedRevision) writeDraft('', inputSource)
+        return
+      }
       const id = await conversation.ensureConversation({ firstText: text, inputSource, projectId: latest.current.projectId })
       if (!id) throw new Error('conversation_failed')
       submittedConversationId = id
       if (!current()) return
+      if (view?.kind === 'ready' && !view.current()) {
+        responseText = CHOOSE_VIEW_NOTICE; setReply(responseText); setNotice(responseText); flush(true)
+        return
+      }
       if (draftRevision.current === submittedRevision) writeDraft('', inputSource)
       const outcome = await conversation.sendTurn({ conversationId: id!, text, inputSource,
+        ...(view?.kind === 'ready' ? { image: view.image } : {}),
         onEvent: event => {
           if (!current()) return
           latest.current.onEvent?.(event, id)
@@ -403,6 +463,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
     outputBusy, listening, transcribing, timing, mic, micProblem, micSignalStore: micSignalStoreRef.current,
     micDevices, micDeviceId, opening, speaking, draft, reply, notice, sending, phase,
     active: mic || opening || outputBusy, sample,
+    sharedViewSupported, sharedViewState, toggleSharedView,
     toggleMute: () => { if (micRef.current || openingRef.current) pauseMic(); else void startMic() },
     setCallAudioMode: (mode: 'speakers' | 'headphones') => {
       if (mode !== 'speakers' && mode !== 'headphones') return

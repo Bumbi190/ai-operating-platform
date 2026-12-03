@@ -21,3 +21,13 @@ Arbets-ID `ATLAS-DELAD-VY-20261203`. Bas `f3b3efdad19b0dd214a7a2882339f3ad02ce0a
 ## Nästa moment
 
 Testa systemdialogen och den skyddade chattkedjan med en inloggad operatör. Koppla sedan en uttrycklig felsökningsarbetsorder till den registrerade Hultgren-arbetaren, med befintliga projekt- och arbetskopiegränser. Den kursen kräver inte att den delade bilden får terminalbehörighet. För att kalla flödet sammanhängande ska samma arbetsorder visa resultatet från Hultgren också när den öppnas på Pixel.
+
+## Uppföljning — röst mitt i samtalet
+
+Samma arbetsspår. **Dela vy i samtalet** finns i det globala röstsamtalet, även i den minimerade panelen. Användaren väljer källan en gång via webbläsaren. Därefter tar en uttrycklig röstfråga, som ”Atlas, sammanfatta den här sidan”, en enskild bild från den valda vyn och skickar frågan i samma konversation. Inget extra Skicka och ingen förhandsbild behöver hanteras. Atlas kan också ge ett skrivförslag baserat på det som är synligt. Det är inte en läsning av hela sidans osynliga innehåll.
+
+Ingen bild kodas eller skickas mellan uttryckliga frågor. En vanlig talad fråga får ingen bildbilaga. Om delningen stoppas före en väntande fråga skickas, används inte den gamla bilden. Delningen stängs när samtalet avslutas och kan även stoppas separat. Den verktygsfria bildhanteringen från första etappen gäller också under samtalet. Webbläsare utan skärmdelning har fortfarande det ordinarie bildbilageflödet.
+
+- 69/69 fokuserade tester och 2/2 avgränsade Chrome/Playwright-flöden på Hultgren. Testet använde den riktiga Atlas-röstkoden, webbläsarens media-, video- och JPEG-flöde, en syntetisk delad yta, inspelat testljud och simulerade providergränser. Det verifierade byte av innehåll efter val av vy, vanlig navigering utan tappad delning, automatiskt bildbärande chattanrop, uppläsningsanrop och att spåret stoppade när samtalet avslutades.
+- Test utan delning gav en instruktion att dela en vy och skickade ingen chattfråga till modellen. Ingen kostnad eller produktionsändring.
+- Webbläsarens riktiga systemdialog, din fysiska mikrofon och en riktig inloggad Omnira-session återstår att verifiera tillsammans.

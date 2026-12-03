@@ -645,3 +645,75 @@ test('ending and restarting the same voice thread while Atlas works drains only 
   expect(bodies).toHaveLength(2)
   expect(bodies[1].messages.at(-1).content).toBe('Och gör den stor.')
 })
+
+test('a spoken view request attaches the current shared frame and never needs Send', async ({ page }) => {
+  test.setTimeout(45000)
+  await page.addInitScript(() => {
+    const state = { picks: 0, draws: 0, stopped: 0, color: '#0040df' }
+    Object.assign(window, { fakeVoiceView: state })
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage = function (...args: any[]) {
+      state.draws++
+      return Reflect.apply(draw, this, args)
+    }
+    Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: async (options: DisplayMediaStreamOptions) => {
+      if (!options.video || options.audio) throw Error('A visual-only permission is required')
+      state.picks++
+      const surface = document.createElement('canvas')
+      surface.width = 800; surface.height = 600
+      const context = surface.getContext('2d')!
+      const paint = () => { context.fillStyle = state.color; context.fillRect(0, 0, 800, 600) }
+      paint()
+      const timer = setInterval(paint, 30)
+      const stream = surface.captureStream(30)
+      for (const track of stream.getTracks()) {
+        const stop = track.stop.bind(track)
+        track.stop = () => { state.stopped++; clearInterval(timer); stop() }
+      }
+      return stream
+    } })
+  })
+  await page.goto('/atlas/rosttest?shell=1&live=1')
+  await page.getByRole('button', { name: 'Håll chattsvar: på' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).voiceLookupsCompleted)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /Aktiva mikrofonsp.r: 1/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Dela vy i samtalet' }).click()
+  await expect(page.getByRole('button', { name: 'Sluta dela vy', pressed: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Sidnavigation' }).getByRole('button', { name: '/costs' }).click()
+  expect(await page.evaluate(() => (window as any).fakeVoiceView)).toMatchObject({ picks: 1, draws: 0, stopped: 0 })
+  await page.evaluate(() => { (window as any).fakeVoiceView.color = '#d90000' })
+  await page.getByRole('button', { name: 'Säg sammanfatta delad vy' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Chattbegäranden: 1' })).toBeVisible({ timeout: 20000 })
+  const submitted = await page.evaluate(async () => {
+    const frame = (window as any).fakeVoiceView
+    const body = (window as any).fixtureChatBodies[0]
+    const before = frame.draws
+    const img = new Image()
+    img.src = 'data:image/jpeg;base64,' + body.image.data
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0, 1, 1)
+    return { before, imageSource: body.image.source, inputSource: body.inputSource, text: body.messages.at(-1).content,
+      color: [...ctx.getImageData(0, 0, 1, 1).data] }
+  })
+  expect(submitted).toMatchObject({ before: 1, imageSource: 'shared_view', inputSource: 'voice', text: 'Atlas, sammanfatta den här sidan.' })
+  expect(submitted.color[0]).toBeGreaterThan(170)
+  expect(submitted.color[2]).toBeLessThan(60)
+  await expect(page.getByRole('status').filter({ hasText: 'Talbegäranden: 1' })).toBeVisible({ timeout: 10000 })
+  await page.getByRole('button', { name: 'Avsluta globalt samtal' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).fakeVoiceView.stopped)).toBe(1)
+})
+
+test('a spoken screen request without a selected view asks for sharing and never sends chat', async ({ page }) => {
+  await page.goto('/atlas/rosttest?shell=1&live=1')
+  await expect.poll(() => page.evaluate(() => (window as any).voiceLookupsCompleted)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /Aktiva mikrofonsp.r: 1/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Säg sammanfatta delad vy' }).click()
+  await page.getByRole('button', { name: 'Visa chatten', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Atlas röstsamtal' }).getByRole('alert')).toContainText('Jag ser ingen delad vy.', { timeout: 15000 })
+  expect(await page.evaluate(() => (window as any).fixtureChatBodies)).toHaveLength(0)
+})

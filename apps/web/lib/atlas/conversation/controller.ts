@@ -327,6 +327,7 @@ export class AtlasConversationController {
             }
           : null
         : turn.buildContext;
+    const isolatedScreen = turn.image?.source === 'shared_view';
     const history = [
       ...start.history,
       { role: "user" as const, content: text },
@@ -362,9 +363,9 @@ export class AtlasConversationController {
             ...(turn.inputSource === "voice" ? { voice: true } : {}),
             inputSource: turn.inputSource,
             ...(turn.image?{image:turn.image}:{}),
-            ...(start.studio&&start.projectId?{studioContext:{projectId:start.projectId,conversationId:id}}:{}),
-            ...(visible ? { websitePlanRef: visible } : {}),
-            ...(buildContext ? { buildContext } : {}),
+            ...(!isolatedScreen&&start.studio&&start.projectId?{studioContext:{projectId:start.projectId,conversationId:id}}:{}),
+            ...(!isolatedScreen&&visible ? { websitePlanRef: visible } : {}),
+            ...(!isolatedScreen&&buildContext ? { buildContext } : {}),
           }),
         ),
       });

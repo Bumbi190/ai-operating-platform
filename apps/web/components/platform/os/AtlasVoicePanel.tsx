@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { MessageCircle, Mic, MicOff, Minus, PhoneOff, Send } from 'lucide-react'
+import { MessageCircle, Mic, MicOff, Minus, Monitor, MonitorOff, PhoneOff, Send } from 'lucide-react'
 import type { AtlasVoiceSession } from '@/lib/atlas/voice-pilot/use-voice-session'
 import { LocalVoicePairingControls } from './LocalVoicePairingControls'
 import { isAtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
@@ -57,16 +57,25 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
   const muteIcon = micOn ? <Mic size={17} /> : <MicOff size={17} />
   const endIcon = <PhoneOff size={17} />
   const micStore = s.micSignalStore ?? EMPTY_SIGNAL_STORE
+  const shared = s.sharedViewState === 'active'
+  const sharing = s.sharedViewState === 'choosing'
+  const shareLabel = shared || sharing ? 'Sluta dela vy' : 'Dela vy i samtalet'
+  const shareButton = s.sharedViewSupported && <button type="button" className={styles.share}
+    onClick={() => void s.toggleSharedView()} aria-label={shareLabel} aria-pressed={shared}
+    title={shared ? 'Vy delas. Säg ”kolla den här sidan”. Klicka för att sluta dela.' : shareLabel}>
+    {shared ? <MonitorOff size={17} /> : <Monitor size={17} />}
+  </button>
 
   if (minimized) return <aside className={styles.dock} aria-label="Pågående röstsamtal med Atlas">
     <div className={styles.identity} aria-live="polite">
       <strong>{voiceLabel}</strong><div className={styles.statusRow}>
-        <span title={s.micProblem ?? undefined}>{status}</span>
+        <span title={s.micProblem ?? undefined}>{shared ? 'Vy delas · ' : ''}{status}</span>
         <MicSignalBars store={micStore} active={micOn && !s.speaking} />
       </div>
     </div>
     <div className={styles.actions}>
       <button type="button" onClick={mute} aria-label={muteLabel} aria-pressed={!micOn} title={muteLabel}>{muteIcon}</button>
+      {shareButton}
       <button type="button" onClick={onShow} aria-label="Visa chatten" title="Visa chatten"><MessageCircle size={18} /></button>
       <button type="button" className={styles.hangup} onClick={onClose} aria-label="Lägg på" title="Lägg på">{endIcon}</button>
     </div>
@@ -76,18 +85,20 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
     <header className={styles.header}>
       <div className={styles.identity} aria-live="polite">
         <strong>{voiceLabel}</strong><div className={styles.statusRow}>
-          <span title={s.micProblem ?? undefined}>{status}</span>
+          <span title={s.micProblem ?? undefined}>{shared ? 'Vy delas · ' : ''}{status}</span>
           <MicSignalBars store={micStore} active={micOn && !s.speaking} />
         </div>
       </div>
       <div className={styles.actions}>
         <button type="button" onClick={mute} aria-label={muteLabel} aria-pressed={!micOn} title={muteLabel}>{muteIcon}</button>
+      {shareButton}
         <button type="button" onClick={onMinimize} aria-label="Minimera chatten" title="Minimera chatten"><Minus size={18} /></button>
         <button type="button" className={styles.hangup} onClick={onClose} aria-label="Lägg på" title="Lägg på">{endIcon}</button>
       </div>
     </header>
     {runtimeNotice && <p className={styles.notice} role="alert">{runtimeNotice}</p>}
     {s.notice && <p className={styles.notice} role="alert">{s.notice}</p>}
+    {shared && <p className={styles.notice}>Säg ”kolla den här sidan”. Atlas tar en bild av den delade vyn bara när du ber om det.</p>}
     {s.micProblem && s.micProblem !== s.notice && <p className={styles.notice} role="alert">{s.micProblem}</p>}
     <div ref={messages} className={styles.messages} aria-live="polite">
       {!s.snapshot.history.length && !s.snapshot.pending && <p className={styles.empty}>Säg något till {assistantName}, eller skriv här. Samtalet fortsätter när du minimerar chatten och navigerar i Omnira.</p>}

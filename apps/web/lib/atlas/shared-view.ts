@@ -43,41 +43,79 @@ async function waitForFrame(video: HTMLVideoElement, track: MediaStreamTrack, si
   })
 }
 
-/** Only callable from a user gesture. One frame, no audio, no ongoing share. */
-export async function captureSharedView(signal: AbortSignal): Promise<AtlasChatImage & { preview: string }> {
+export type SharedViewFrame = AtlasChatImage & { preview: string; source: 'shared_view' }
+export type OpenSharedView = { takeFrame(): SharedViewFrame; close(): void }
+
+function encodeSharedFrame(video: HTMLVideoElement, track: MediaStreamTrack): SharedViewFrame {
+  if (track.readyState !== 'live' || track.muted || video.readyState < 2) {
+    throw new Error('Den delade vyn är inte tillgänglig just nu.')
+  }
+  const canvas = document.createElement('canvas')
+  const { width, height } = sharedViewDimensions(video.videoWidth, video.videoHeight)
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Vyn kunde inte förhandsvisas.')
+  context.drawImage(video, 0, 0, width, height)
+  const preview = canvas.toDataURL('image/jpeg', 0.88)
+  if (!preview.startsWith(JPEG_PREFIX) || preview.length - JPEG_PREFIX.length > 5_333_336) {
+    throw new Error('Skärmbilden kunde inte läsas eller blev för stor.')
+  }
+  return { mediaType: 'image/jpeg', data: preview.slice(JPEG_PREFIX.length), preview, source: 'shared_view' }
+}
+
+/** User gesture opens the source. No frames are encoded until takeFrame is called. */
+export async function openSharedView(signal: AbortSignal, onEnded: () => void = () => {}): Promise<OpenSharedView> {
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Använd Bifoga bild i den här webbläsaren.')
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+  const track = stream.getVideoTracks()[0]
   let video: HTMLVideoElement | undefined
+  let closed = false
+  const ended = () => { close(); onEnded() }
+  function close() {
+    if (closed) return
+    closed = true
+    signal.removeEventListener('abort', close)
+    track?.removeEventListener('ended', ended)
+    for (const owned of stream.getTracks()) owned.stop()
+    if (video) {
+      video.pause()
+      video.srcObject = null
+    }
+  }
   try {
     signal.throwIfAborted()
-    const track = stream.getVideoTracks()[0]
     if (!track) throw new Error('Ingen vy valdes.')
-    video = document.createElement('video')
+    signal.addEventListener('abort', close, { once: true })
+    track.addEventListener('ended', ended, { once: true })
+    const activeVideo = document.createElement('video')
+    video = activeVideo
     video.muted = true
     video.playsInline = true
     video.srcObject = stream
     await waitForFrame(video, track, signal)
     signal.throwIfAborted()
-    if (track.readyState !== 'live') throw new Error('Vyn delas inte längre.')
+    if (closed || track.readyState !== 'live') throw new Error('Vyn delas inte längre.')
+    return {
+      takeFrame() {
+        if (closed) throw new Error('Vyn delas inte längre.')
+        return encodeSharedFrame(activeVideo, track)
+      },
+      close,
+    }
+  } catch (error) {
+    close()
+    throw error
+  }
+}
 
-    const canvas = document.createElement('canvas')
-    const { width, height } = sharedViewDimensions(video.videoWidth, video.videoHeight)
-    canvas.width = width
-    canvas.height = height
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Vyn kunde inte förhandsvisas.')
-    context.drawImage(video, 0, 0, width, height)
-    const preview = canvas.toDataURL('image/jpeg', 0.88)
-    if (!preview.startsWith(JPEG_PREFIX) || preview.length - JPEG_PREFIX.length > 5_333_336) {
-      throw new Error('Skärmbilden kunde inte läsas eller blev för stor.')
-    }
-    return { mediaType: 'image/jpeg', data: preview.slice(JPEG_PREFIX.length), preview, source: 'shared_view' }
+/** One-shot composer attachment retains its existing start–capture–stop flow. */
+export async function captureSharedView(signal: AbortSignal) {
+  const view = await openSharedView(signal)
+  try {
+    return view.takeFrame()
   } finally {
-    for (const track of stream.getTracks()) track.stop()
-    if (video) {
-      video.pause()
-      video.srcObject = null
-    }
+    view.close()
   }
 }
 

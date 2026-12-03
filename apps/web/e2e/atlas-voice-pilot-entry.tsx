@@ -131,6 +131,7 @@ function Fixture() {
       <button style={style} onClick={() => { holdChat = !holdChat; update() }}>Håll chattsvar: {holdChat ? 'på' : 'av'}</button>
       <button style={style} onClick={() => { chat?.enqueue(event({ event: 'done' })); chat?.close(); chat = null }}>Släpp chattsvar</button>
       <button style={style} onClick={() => void say('Testa en vanlig fråga.')}>Säg första frågan</button>
+      <button style={style} onClick={() => void say('Atlas, sammanfatta den här sidan.')}>Säg sammanfatta delad vy</button>
       <button style={style} onClick={() => void say('En sammanhängande längre fråga.', false, 22)}>Säg lång fråga</button>
       <button style={style} onClick={() => void say('En fråga för manuell granskning.', false, 92)}>Säg överlång fråga</button>
       <button style={style} onClick={() => void say('En lågmäld fråga.', true)}>Säg lågmäld fråga</button>

@@ -7,7 +7,7 @@ import { forgetLocalVoiceIdentity } from '@/lib/atlas/voice-pilot/browser-voice-
 import { BrowserVoicePair, loopbackVoicePermission, serverSpeech } from '@/lib/atlas/voice-pilot/browser-voice-pair'
 import { createPcmSpeechPlayer } from '@/lib/atlas/voice-pilot/player'
 import { takeSpeechChunk } from '@/lib/atlas/voice-pilot/reply'
-import { ATLAS_PINNED_SANNA_PLAYBACK, isAtlasSwedishVoice, preferredAtlasVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
+import { isAtlasPinnedPlaybackVoice, isAtlasSwedishVoice, preferredAtlasVoice, type AtlasPinnedPlaybackVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 import { createMicSignalStore, type MicSignalStore } from '@/lib/atlas/voice-pilot/mic-diagnostics'
 import type { StreamEvent } from '@/lib/os/chat-shared'
 import { createClient } from '@/lib/supabase/client'
@@ -30,7 +30,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.snapshot, conversation.snapshot)
   const [voices, setVoices] = useState<{ key: AtlasSwedishVoice; label: string }[]>([])
   const [voice, setVoice] = useState<AtlasSwedishVoice>('anders')
-  const [pinnedVoice, setPinnedVoice] = useState<typeof ATLAS_PINNED_SANNA_PLAYBACK | null>(null)
+  const [pinnedVoice, setPinnedVoice] = useState<AtlasPinnedPlaybackVoice | null>(null)
   const [localOnly, setLocalOnly] = useState(false)
   const localOnlyRef = useRef(false)
   const [pairingRequired,setPairingRequired] = useState(false)
@@ -185,7 +185,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         if (data.localReady !== true) setNotice(pairingRequiredRef.current ? 'Tryck på Prata med Atlas för att ansluta till Hultgren.' : 'Den lokala rösten är inte startad. Ingen betald reservröst används.')
       }
       setVoices(found)
-      const pinned = data.pinnedVoice === ATLAS_PINNED_SANNA_PLAYBACK ? ATLAS_PINNED_SANNA_PLAYBACK : null
+      const pinned = isAtlasPinnedPlaybackVoice(data.pinnedVoice) ? data.pinnedVoice : null
       setPinnedVoice(pinned)
       if (pinned) setVoice(pinned)
       else if (found.length) setVoice(preferredAtlasVoice(found))

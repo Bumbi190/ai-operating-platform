@@ -1,5 +1,6 @@
 'use client'
 
+import { atlasPinnedPlaybackName } from '@/lib/atlas/voice-pilot/voices'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { MessageCircle, Mic, MicOff, Minus, PhoneOff, Send } from 'lucide-react'
@@ -49,7 +50,8 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
   const micOn = s.mic || s.opening
   const muteLabel = micOn ? 'Muta mikrofonen' : s.micProblem ? 'Återanslut mikrofonen' : 'Slå på mikrofonen'
   const assistantName = s.localOnly ? 'Atlas' : 'Nova'
-  const voiceLabel = s.pinnedVoice ? 'Atlas · Sanna' : s.localOnly ? 'Atlas' : s.voice === 'nova' ? 'Nova' : s.voices.find(v => v.key === s.voice)?.label ?? 'Atlas'
+  const pinnedName = s.pinnedVoice ? atlasPinnedPlaybackName(s.pinnedVoice) : null
+  const voiceLabel = pinnedName ? 'Atlas · ' + pinnedName : s.localOnly ? 'Atlas' : s.voice === 'nova' ? 'Nova' : s.voices.find(v => v.key === s.voice)?.label ?? 'Atlas'
   const status = s.transcribing ? 'Tolkar det du sa' : s.speaking ? 'Pratar' : s.sending ? 'Arbetar'
     : s.opening ? 'Startar mikrofonen' : s.listening ? 'Lyssnar' : micOn ? 'Redo att lyssna'
     : s.micProblem ? 'Återanslut mikrofon' : 'Mikrofonen är mutad'
@@ -88,7 +90,7 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
     </header>
     {runtimeNotice && <p className={styles.notice} role="alert">{runtimeNotice}</p>}
     {s.notice && <p className={styles.notice} role="alert">{s.notice}</p>}
-    {s.pinnedVoice && !s.voices.some(v => v.key === s.pinnedVoice) && <p className={styles.notice}>Sanna kan inte läsa upp svaret just nu. Du får det i text, utan byte av röst.</p>}
+    {s.pinnedVoice && !s.voices.some(v => v.key === s.pinnedVoice) && <p className={styles.notice}>{pinnedName} kan inte läsa upp svaret just nu. Du får det i text, utan byte av röst.</p>}
     {s.micProblem && s.micProblem !== s.notice && <p className={styles.notice} role="alert">{s.micProblem}</p>}
     <div ref={messages} className={styles.messages} aria-live="polite">
       {!s.snapshot.history.length && !s.snapshot.pending && <p className={styles.empty}>Säg något till {assistantName}, eller skriv här. Samtalet fortsätter när du minimerar chatten och navigerar i Omnira.</p>}
@@ -130,7 +132,7 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
     <details className={styles.voiceSettings}>
       <summary>Byt röst</summary>
       {s.localOnly && !s.pinnedVoice && <p>Ekonomi: lokalt utan röst-API-avgifter. Premium är ett aktivt val, med högst 50 kr/månad när det är aktiverat. Taligenkänningen förblir lokal.</p>}
-      {s.pinnedVoice && <p>Sanna (ElevenLabs) är fast uppläsningsröst. Mikrofonen tolkas lokalt.</p>}
+      {s.pinnedVoice && <p>{pinnedName} (ElevenLabs) är fast uppläsningsröst. Mikrofonen tolkas lokalt.</p>}
       <label htmlFor="atlas-shared-voice-select">Röst</label>
       <select id="atlas-shared-voice-select"
         value={s.voices.some(v => v.key === s.voice) ? s.voice : ''}

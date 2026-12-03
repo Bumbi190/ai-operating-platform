@@ -65,7 +65,7 @@ describe('local Atlas voice panel transport', () => {
   })
   it('rejects cloud deployment, non-loopback hosts and invalid token without any dispatch', async () => {
     vi.stubEnv('VERCEL_ENV','production');expect((await POST(post({text:'Hej',voice:'cillian'}))).status).toBe(503)
-    vi.stubEnv('VERCEL_ENV','');expect((await POST(post({text:'Hej',voice:'cillian'},'https://omniraos.se/api/atlas/voice-pilot/speech'))).status).toBe(503)
+    vi.stubEnv('VERCEL_ENV','');expect((await POST(post({text:'Hej',voice:'cillian'},'https://app.omniraos.se/api/atlas/voice-pilot/speech'))).status).toBe(503)
     vi.stubEnv('ATLAS_LOCAL_VOICE_TOKEN','bad');expect((await POST(post({text:'Hej',voice:'cillian'}))).status).toBe(503)
     expect(fetcher).not.toHaveBeenCalled();expect(cloud.speech).not.toHaveBeenCalled()
   })
@@ -121,7 +121,7 @@ describe('explicit premium opt-in in the local pilot', () => {
 })
 
 describe('published origin paired mode',()=>{
-  const publicUrl='https://omniraos.se/api/atlas/voice-pilot/speech'
+  const publicUrl='https://app.omniraos.se/api/atlas/voice-pilot/speech'
   beforeEach(()=>{
     vi.stubEnv('ATLAS_LOCAL_VOICE_MODE','paired')
     vi.stubEnv('VERCEL_ENV','production')
@@ -133,7 +133,7 @@ describe('published origin paired mode',()=>{
     expect(fetcher).not.toHaveBeenCalled();expect(cloud.lookup).not.toHaveBeenCalled()
   })
   it('blocks public server PCM and local TTS and rejects unapproved legacy voices',async()=>{
-    const audio=new Request(publicUrl,{method:'POST',headers:{origin:'https://omniraos.se','content-type':'audio/pcm'},body:new Uint8Array(3200)})
+    const audio=new Request(publicUrl,{method:'POST',headers:{origin:'https://app.omniraos.se','content-type':'audio/pcm'},body:new Uint8Array(3200)})
     expect((await POST(audio)).status).toBe(503)
     expect((await POST(post({text:'Hej',voice:'cillian'},publicUrl))).status).toBe(503)
     for(const voice of ['anders','peter','nova'])expect((await POST(post({text:'Hej',voice},publicUrl))).status).toBe(403)
@@ -147,7 +147,7 @@ describe('published origin paired mode',()=>{
     expect(fetcher).not.toHaveBeenCalled()
   })
   it('fails closed outside exact origin or production',async()=>{
-    expect((await GET(new Request('https://app.omniraos.se/api/atlas/voice-pilot/speech'))).status).toBe(503)
+    expect((await GET(new Request('https://omniraos.se/api/atlas/voice-pilot/speech'))).status).toBe(503)
     vi.stubEnv('VERCEL_ENV','preview');expect((await GET(new Request(publicUrl))).status).toBe(503)
     expect(fetcher).not.toHaveBeenCalled();expect(cloud.lookup).not.toHaveBeenCalled()
   })

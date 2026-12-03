@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { BrowserVoicePair as Pair } from '@/lib/atlas/voice-pilot/browser-voice-pair'
 const code='a'.repeat(43), token='b'.repeat(43)
-const origin=()=> 'https://omniraos.se'
+const origin=()=> 'https://app.omniraos.se'
 const pairReply=()=>Response.json({protocol:1,session:token,expiresInMs:3600000,idleExpiresInMs:600000,voice:'cillian',paid:false})
 describe('browser local voice capability',()=>{
   let send:ReturnType<typeof vi.fn>
@@ -15,7 +15,7 @@ describe('browser local voice capability',()=>{
   })})
   afterEach(()=>vi.useRealTimers())
   it('only connects on explicit code and exact HTTPS origin; never uses a remote or arbitrary destination',async()=>{
-    const wrong=new Pair(send,()=>{},()=> 'https://omniraos.se.evil.test')
+    const wrong=new Pair(send,()=>{},()=> 'https://app.omniraos.se.evil.test')
     await expect(wrong.connect(12345,code)).rejects.toThrow();expect(send).not.toHaveBeenCalled()
     const pair=new Pair(send,()=>{},origin)
     await expect(pair.connect(1,code)).rejects.toThrow();expect(send).not.toHaveBeenCalled()
@@ -79,7 +79,7 @@ describe('one-click v2 browser protocol',()=>{
       if(url.endsWith('/challenge'))return Response.json({protocol:2,identity:id,challenge})
       if(url.endsWith('/connect')){
         const body=JSON.parse(String(init?.body))
-        proofVerified=body.challenge===challenge&&await webcrypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},keys.publicKey,Buffer.from(body.signature,'base64url'),Buffer.from('AtlasVoice/v2|https://omniraos.se|'+challenge+'|'+id))
+        proofVerified=body.challenge===challenge&&await webcrypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},keys.publicKey,Buffer.from(body.signature,'base64url'),Buffer.from('AtlasVoice/v2|https://app.omniraos.se|'+challenge+'|'+id))
         return Response.json({protocol:2,session:token,expiresInMs:3600000,idleExpiresInMs:600000,voice:'cillian',paid:false})
       }
       return Response.json({revoked:true})
@@ -97,7 +97,7 @@ describe('one-click v2 browser protocol',()=>{
     expect(pair.ready()).toBe(false)
   })
   it('fails closed outside the exact origin or when the helper returns a mismatching identity',async()=>{
-    const f=await setup(), wrong=new Pair(f.fetcher,()=>{},()=> 'https://app.omniraos.se')
+    const f=await setup(), wrong=new Pair(f.fetcher,()=>{},()=> 'https://omniraos.se')
     await expect(wrong.connectAutomatic(async()=>f.keys)).rejects.toThrow()
     expect(f.fetcher).not.toHaveBeenCalled()
     f.fetcher.mockResolvedValueOnce(Response.json({protocol:2,challenge:code,identity:token}))

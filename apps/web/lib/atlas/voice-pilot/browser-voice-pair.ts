@@ -6,7 +6,7 @@ const asUrl=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replaceAll('+','-').
 type Fetcher=typeof fetch
 type PairState={port:number;token:string;expires:number;idleMs:number;idleUntil:number}
 const KEY=/^[A-Za-z0-9_-]{43}$/
-const WEB_ORIGIN='https://omniraos.se'
+const WEB_ORIGIN='https://app.omniraos.se'
 const route='/api/atlas/voice-pilot/speech'
 function validPort(port:number){return Number.isInteger(port)&&port>=1024&&port<=65535}
 function options(signal:AbortSignal,body:BodyInit,type:string,token?:string):RequestInit&{targetAddressSpace:'loopback'}{
@@ -64,7 +64,7 @@ export class BrowserVoicePair {
       const xy=new Uint8Array(64);xy.set(decode(key.x!));xy.set(decode(key.y!),32)
       const id=asUrl(new Uint8Array(await crypto.subtle.digest('SHA-256',xy)))
       if(challenge.identity!==id)throw Error('identity_mismatch')
-      const signed=new TextEncoder().encode('AtlasVoice/v2|https://omniraos.se|'+challenge.challenge+'|'+id)
+      const signed=new TextEncoder().encode('AtlasVoice/v2|https://app.omniraos.se|'+challenge.challenge+'|'+id)
       const signature=asUrl(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,signed)));current()
       const response=await this.fetcher(base+'/connect',options(AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]),JSON.stringify({challenge:challenge.challenge,signature}),'application/json'))
       const data=await smallJson(response,1024);current()

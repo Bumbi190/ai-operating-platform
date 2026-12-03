@@ -6,7 +6,7 @@ export function localVoicePilotRequested() {
 }
 export function browserVoicePilotEnabled(request: Request) {
   return process.env.ATLAS_LOCAL_VOICE_MODE === 'paired' && process.env.VERCEL_ENV === 'production'
-    && new URL(request.url).origin === 'https://omniraos.se'
+    && new URL(request.url).origin === 'https://app.omniraos.se'
 }
 export function localVoiceConfig(request: Request) {
   if (process.env.ATLAS_LOCAL_VOICE_MODE !== 'local' || process.env.NODE_ENV !== 'development' || process.env.VERCEL_ENV || process.env.VERCEL) return null

@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 
 const ROOT = process.cwd()
 
@@ -86,6 +87,35 @@ function notDispatchedCatchBlocks(body: string): string[] {
 const licensed = (block: string) =>
   APPROVED_CLASSIFIERS.some(c => block.includes(c))
 
+// The old proximity regex also matched a direct rethrow followed by unrelated
+// classification. Remove ONLY an immediate, top-level, identity-preserving
+// rethrow of the caught ambiguity. Any other branch keeps the original guard.
+function downgradesAmbiguity(block: string): boolean {
+  const prefix = 'try {} '
+  const sf = ts.createSourceFile('catch.ts', prefix + block, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const stmt = sf.statements[0]
+  const caught = stmt && ts.isTryStatement(stmt) ? stmt.catchClause : undefined
+  const binding = caught?.variableDeclaration?.name
+  const first = caught?.block.statements[0]
+  if (binding && ts.isIdentifier(binding) && first && ts.isIfStatement(first) && !first.elseStatement) {
+    const branches: string[] = []
+    function condition(n: ts.Expression): boolean {
+      if (ts.isParenthesizedExpression(n)) return condition(n.expression)
+      if (!ts.isBinaryExpression(n)) return false
+      if (n.operatorToken.kind === ts.SyntaxKind.BarBarToken) return condition(n.left) && condition(n.right)
+      if (n.operatorToken.kind !== ts.SyntaxKind.InstanceOfKeyword || !ts.isIdentifier(n.left) || n.left.text !== binding!.getText(sf) || !ts.isIdentifier(n.right)) return false
+      if (!['ProviderDispatchUnknownError','ProviderNotDispatchedError','GovernanceDispatchUnknownError'].includes(n.right.text)) return false
+      branches.push(n.right.text); return true
+    }
+    const action = ts.isBlock(first.thenStatement) && first.thenStatement.statements.length === 1 ? first.thenStatement.statements[0] : first.thenStatement
+    if (ts.isThrowStatement(action) && ts.isIdentifier(action.expression) && action.expression.text === binding.text && condition(first.expression) && branches.includes('ProviderDispatchUnknownError')) {
+      block = block.slice(0, first.getStart(sf) - prefix.length) + block.slice(first.end - prefix.length)
+    }
+  }
+  return /instanceof\s+ProviderDispatchUnknownError[\s\S]{0,200}new ProviderNotDispatchedError/.test(block)
+}
+
+
 describe('a not-dispatched claim is always licensed by a classifier', () => {
   const files = [...runtimeFiles('lib'), ...runtimeFiles('app')]
 
@@ -96,7 +126,8 @@ describe('a not-dispatched claim is always licensed by a classifier', () => {
   it('every catch that claims NOT DISPATCHED consulted an approved classifier', () => {
     const offenders: string[] = []
     for (const rel of files) {
-      for (const block of notDispatchedCatchBlocks(code(readFileSync(join(ROOT, rel), 'utf8')))) {
+      const body = code(readFileSync(join(ROOT, rel), 'utf8'))
+      for (const block of notDispatchedCatchBlocks(body)) {
         if (!licensed(block)) offenders.push(rel)
       }
     }
@@ -160,8 +191,7 @@ describe('no consumer of ProviderDispatchUnknownError weakens it', () => {
     for (const rel of consumers) {
       const body = code(readFileSync(join(ROOT, rel), 'utf8'))
       for (const block of notDispatchedCatchBlocks(body)) {
-        expect(block, `${rel} downgrades an ambiguity to not-dispatched`)
-          .not.toMatch(/instanceof\s+ProviderDispatchUnknownError[\s\S]{0,200}new ProviderNotDispatchedError/)
+        expect(downgradesAmbiguity(block), `${rel} downgrades an ambiguity to not-dispatched`).toBe(false)
       }
     }
   })
@@ -273,5 +303,27 @@ describe('no consumer of ProviderDispatchUnknownError weakens it', () => {
     const scopes = generationRetryScopes(loop)
     expect(scopes.length).toBe(1)
     expect(AUTHORITY.test(scopes[0])).toBe(false)
+  })
+})
+
+describe('position-based evidence regression controls', () => {
+  it('rejects opaque callback and indirect earlier provider work as non-dispatch proof', () => {
+    for (const body of [
+      'try { await limits.beforeDispatch() } catch (e) { throw new ProviderNotDispatchedError("unsafe",e) }',
+      'await paidHelper(); try { await limits.beforeDispatch() } catch (e) { throw new ProviderNotDispatchedError("unsafe",e) }',
+      'try { await paidHelper(); await limits.beforeDispatch() } catch (e) { throw new ProviderNotDispatchedError("unsafe",e) }',
+    ]) {
+      const blocks = notDispatchedCatchBlocks(body)
+      expect(blocks).toHaveLength(1)
+      expect(licensed(blocks[0])).toBe(false)
+    }
+  })
+  it('an actual ambiguity downgrade stays forbidden; only immediate same-error rethrow is exempt', () => {
+    expect(downgradesAmbiguity('catch(error){if(error instanceof ProviderDispatchUnknownError)throw error; if(proven)throw new ProviderNotDispatchedError("safe")}')).toBe(false)
+    expect(downgradesAmbiguity('catch(error){if(error instanceof ProviderDispatchUnknownError || error instanceof GovernanceDispatchUnknownError)throw error; if(proven)throw new ProviderNotDispatchedError("safe")}')).toBe(false)
+    expect(downgradesAmbiguity('catch(error){if(error instanceof ProviderDispatchUnknownError)throw new ProviderNotDispatchedError("unsafe")}')).toBe(true)
+    expect(downgradesAmbiguity('catch(error){if(other instanceof ProviderDispatchUnknownError)throw error;throw new ProviderNotDispatchedError("unsafe")}')).toBe(true)
+    expect(downgradesAmbiguity('catch(error){if(error instanceof ProviderDispatchUnknownError && other)throw error;throw new ProviderNotDispatchedError("unsafe")}')).toBe(true)
+    expect(downgradesAmbiguity('catch(error){if(error instanceof ProviderDispatchUnknownError)throw error; if(other instanceof ProviderDispatchUnknownError)throw new ProviderNotDispatchedError("unsafe")}')).toBe(true)
   })
 })

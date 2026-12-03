@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { DESIGN_SKILL_TOOLS } from '@/lib/skills/atlas-tools'
+import { CALENDAR_TOOLS } from '@/lib/calendar/atlas-tools'
 import {AtlasConversationController} from '@/lib/atlas/conversation/controller'
 import { WEBSITE_BUILD_TOOLS } from '@/lib/website-build/atlas-tools'
 import {
@@ -450,27 +451,31 @@ describe('atlas chat · the route contract it speaks', () => {
     expect(ROUTE).toContain("encoder.encode(`data: ${JSON.stringify({ event, ...( typeof data === 'object' ? data : { data }) })}\\n\\n`)")
   })
 
-  it('emits the transcript events and the two typed website effects', () => {
+  it('emits the transcript events, typed website effects and isolated cleanup review', () => {
     const events = [...new Set([...ROUTE.matchAll(/\bsend\('([a-z_]+)'/g)].map((m) => m[1]))].sort()
-    expect(events).toEqual(['done', 'error', 'links', 'navigate', 'text', 'timing', 'tool_call', 'tool_result', 'website_plan', 'website_workspace'])
+    expect(events).toEqual(['done', 'error', 'handlarborsen_test_data_review', 'links', 'navigate', 'text', 'timing', 'tool_call', 'tool_result', 'website_plan', 'website_workspace'])
   })
 
-  it('does not observe a client abort — which is why there is no stop control', () => {
-    expect(ROUTE).not.toMatch(/request\.signal/)
+  it('passes the client abort signal to the OpenAI transport without claiming an Anthropic stop control', () => {
+    expect(ROUTE).toMatch(/openAIAtlasStream\(providerContext,\s*modelInput,\s*request\.signal\)/)
+    expect(ROUTE).toMatch(/anthropic!\.messages\.stream\(modelInput\)/)
   })
 
   it('counts a result carrying `error` as a failure — the rule the tool steps follow', () => {
     expect(ROUTE).toMatch(/const errored = !!r && 'error' in r/)
   })
 
-  it('has one label here for every tool it offers, and none for a tool it does not', () => {
+  it('has exact labels for the reviewed core and calendar tools, with explicit name fallback', () => {
     const normalizedRoute = ROUTE.replace(/\r\n/g, '\n')
     const start = normalizedRoute.indexOf('const TOOLS: Anthropic.Tool[] = [')
     expect(start).toBeGreaterThan(-1)
     const block = normalizedRoute.slice(start, normalizedRoute.indexOf('\n]\n', start))
-    const names = [...block.matchAll(/\bname: '([a-z_]+)'/g)].map((m) => m[1]).concat(DESIGN_SKILL_TOOLS.map(tool => tool.name), WEBSITE_BUILD_TOOLS.map(tool => tool.name))
-    expect(names.length).toBeGreaterThanOrEqual(15)
-    expect(Object.keys(TOOL_LABELS).sort()).toEqual([...names].sort())
+    const names = [...block.matchAll(/\bname: '([a-z_]+)'/g)].map((m) => m[1]).concat(DESIGN_SKILL_TOOLS.map(tool => tool.name), WEBSITE_BUILD_TOOLS.map(tool => tool.name), CALENDAR_TOOLS.map(tool => tool.name))
+    expect(normalizedRoute).toContain('...CALENDAR_TOOLS')
+    // External-reference search is intentionally represented by its actual tool name.
+    expect(names).toContain('search_external_workflow_references')
+    expect(toolLabel('search_external_workflow_references')).toBe('search_external_workflow_references')
+    expect(Object.keys(TOOL_LABELS).sort()).toEqual(names.filter(name => name !== 'search_external_workflow_references').sort())
   })
 
   it('titles a conversation on its first user message — why an unreadable history must not be continued', () => {
@@ -861,7 +866,7 @@ describe('atlas chat · wiring to the unchanged endpoints', () => {
     }
   })
 
-  it('has no stop control, because the route does not observe one', () => {
+  it('the legacy text composer still has no direct stop control', () => {
     expect(CLIENT).not.toMatch(/AbortController|\.abort\(|\bsignal\s*:/)
   })
 

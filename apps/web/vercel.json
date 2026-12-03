@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "codex/omnira-growth-release-20261125": false,
       "fix/monthly-pdf-output-encoding-20261202": false
     }
   },

@@ -777,7 +777,7 @@ describe('the Chapter 18 scale has exactly ONE declaration', () => {
     // four scanned roots, so it would have been silently unguarded — the same
     // "the guard looks somewhere else" shape as the module-scoped original.
     // Asserting membership makes the coverage itself the tested fact.
-    const files = productionFiles().map(f => f.replace(`${APP}/`, ''))
+    const files = productionFiles().map(f => f.replace(/\\/g, '/').slice(APP.replace(/\\/g, '/').length + 1))
     expect(files).toContain('middleware.ts')
     // …and the files deliberately NOT scanned, so the exclusions are pinned too.
     expect(files).not.toContain('next-env.d.ts')

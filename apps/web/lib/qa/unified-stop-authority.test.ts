@@ -462,7 +462,7 @@ describe('resolveExecutionStopForContract · scope is obeyed, not advisory', () 
   it('PROJECT scope forwards the RESOLVED project id to stop_state', async () => {
     // The mutation that made this function ignore its scope entirely — treating
     // every contract as GLOBAL_ONLY — is caught here and nowhere else.
-    const { client, seen } = spy(stateRow({ project_found: true, project_paused: false }))
+    const { client, seen } = spy(stateRow({ project_requested: true, project_found: true, project_paused: false }))
     const d = await resolveExecutionStopForContract(
       client, { context: 'AUTONOMOUS', scope: projectScope(REF) }, resolves(PROJECT))
     expect(seen, 'the project scope must reach the database').toEqual([PROJECT])
@@ -471,7 +471,7 @@ describe('resolveExecutionStopForContract · scope is obeyed, not advisory', () 
   })
 
   it('a paused PROJECT refuses work carrying that project scope', async () => {
-    const { client } = spy(stateRow({ project_found: true, project_paused: true }))
+    const { client } = spy(stateRow({ project_requested: true, project_found: true, project_paused: true }))
     const d = await resolveExecutionStopForContract(
       client, { context: 'OPERATOR_EXECUTION', scope: projectScope(REF) }, resolves(PROJECT))
     expect(d.allowed).toBe(false)
@@ -516,7 +516,7 @@ describe('resolveExecutionStopForContract · scope is obeyed, not advisory', () 
     // Relabelling OPERATOR_EXECUTION as OPERATOR_INTERACTIVE anywhere in this
     // path would hand execution the assistance exemption.
     for (const context of ['AUTONOMOUS', 'OPERATOR_EXECUTION', 'OPERATOR_INTERACTIVE'] as const) {
-      const { client } = spy(stateRow({ project_found: true, project_paused: false }))
+      const { client } = spy(stateRow({ project_requested: true, project_found: true, project_paused: false }))
       const d = await resolveExecutionStopForContract(
         client, { context, scope: projectScope(REF) }, resolves(PROJECT))
       expect(d.context, 'the decision must report the context it was asked about')
@@ -526,7 +526,7 @@ describe('resolveExecutionStopForContract · scope is obeyed, not advisory', () 
 
   it('OPERATOR_EXECUTION is refused by a GLOBAL pause, like autonomous work', async () => {
     // The locked policy constant, proven through the contract path too.
-    const { client } = spy(stateRow({ global_paused: true, project_found: true, project_paused: false }))
+    const { client } = spy(stateRow({ global_paused: true, project_requested: true, project_found: true, project_paused: false }))
     const d = await resolveExecutionStopForContract(
       client, { context: 'OPERATOR_EXECUTION', scope: projectScope(REF) }, resolves(PROJECT))
     expect(d.allowed).toBe(false)

@@ -111,7 +111,7 @@ function raw(): OpenAI {
   // One invocation, at most one physical attempt. Existing application-level
   // retries are untouched: those re-enter the governed boundary and get a fresh
   // check each time, which is exactly the property the SDK's did not have.
-  _openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0 })
+  _openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, fetchOptions: { redirect: 'error' } })
   return _openai
 }
 
@@ -562,6 +562,7 @@ export async function openAISpeech(
       try {
         res = await fetch(OPENAI_SPEECH_URL, {
           method: 'POST',
+          redirect: 'error',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
           signal: composed.signal,

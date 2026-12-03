@@ -21,6 +21,7 @@ import {
   AUTONOMY_RUNTIME_POLICY, LICENCE_EXEMPT_OBSERVATION_KINDS,
 } from '@/lib/atlas/autonomy-runtime/policy'
 import { BIND_RPC_PARAMS } from './bind-rpc-fake'
+import { reviewedM4History, M4_HISTORY_END } from './reviewed-migration-history'
 
 const APP = process.cwd()
 const rel = (abs: string) => abs.slice(APP.length + 1).replace(/\\/g, '/')
@@ -199,8 +200,9 @@ describe('bind.ts composes canonical systems and writes nothing', () => {
 // ── The migration ────────────────────────────────────────────────────────────
 
 describe('the atomic bind migration', () => {
-  it('is the only EXEMPT bind migration after Phase 3B1A (M0, 3B1B2 M1, M2, M3, M4-A and M4-B are the reviewed successors)', () => {
-    const files = readdirSync(join(APP, MIGRATION_DIR)).filter(f => f.endsWith('.sql')).sort()
+  it('keeps the exact reviewed 3B1A-through-M4B history and current full migration policy', () => {
+    const files = reviewedM4History(join(APP, MIGRATION_DIR))
+    expect(files.at(-1)).toBe(M4_HISTORY_END)
     expect(files.slice(files.indexOf(TRACE_MIGRATION) + 1))
       .toEqual([BIND_MIGRATION, '20261001160000_m0_durable_spend_settlement.sql', '20261002140000_autonomy_authority_serialization.sql',
         '20261002190000_survival_input_epoch.sql', '20261003120000_survival_commit_fence.sql',
@@ -276,9 +278,32 @@ describe('the atomic bind migration', () => {
     expect(fn).toMatch(/where d\.run_id = new\.id and d\.boundary = 'bind'/)
     expect(bindMigrationCode).toMatch(/revoke all on function public\.runs_require_bind_provenance\(\)\s+from public, anon, authenticated, service_role;/)
     expect(bindMigrationCode).not.toMatch(/grant [^;]*runs_require_bind_provenance/i)
-    // No other migration may drop, disable or replace it.
-    for (const f of ALL_MIGRATIONS.filter(x => x !== BIND_MIGRATION)) {
-      expect(read(`${MIGRATION_DIR}/${f}`).replace(/--.*$/gm, ''), f).not.toMatch(/runs_require_bind_provenance/)
+    // #544 added a separately approved human story proof, without replacing
+    // the deferred trigger or granting a caller permission to fabricate it.
+    // Pin that exact merged migration, not an unrestricted new exception.
+    const humanFile = '20261024172905_human_story_start.sql'
+    const humanSql = read(`${MIGRATION_DIR}/${humanFile}`).replace(/\r\n/g, '\n')
+    expect(createHash('sha256').update(humanSql).digest('hex')).toBe('a66eec2b0506fd1a1083db737839307da00b2b385a23d664c0c75199a93e153c')
+    const humanCode = humanSql.replace(/--.*$/gm, '')
+    expect(humanCode).not.toMatch(/(?:drop|create|alter)\s+(?:constraint\s+)?trigger\s+runs_require_bind_provenance_trg/i)
+    expect(humanCode).toMatch(/create or replace function public\.runs_require_bind_provenance\(\) returns trigger language plpgsql security definer set search_path=''/)
+    expect(humanCode).toMatch(/if not exists\(select 1 from public\.run_autonomy_decisions d where d\.run_id=new\.id and d\.boundary='bind'\)\s+and not exists\(select 1 from public\.workflow_human_story_approvals h/)
+    for (const condition of ['h.run_id=new.id', 'j.id=new.human_story_request_id',
+      'j.authorization_id=new.authorization_id', "g.event_type='granted'",
+      'g.principal_id=h.human_principal', 'g.project_id=j.project_id',
+      "g.action_kind='workflow.action.execute'", "g.target_type='workflow_execution'",
+      'g.target_version_hash=(select r.target_version_hash from public.atlas_authorizations r where r.event_id=j.request_event_id)']) {
+      expect(humanCode).toContain(condition)
+    }
+    expect(humanCode).toContain("raise exception 'bound run has no valid atomic provenance'")
+    expect(humanCode).toMatch(/revoke all on function public\.runs_require_bind_provenance\(\) from public,anon,authenticated,service_role;/)
+    expect(humanCode).not.toMatch(/grant [^;]*runs_require_bind_provenance/i)
+    // All other migrations remain subject to the original prohibition, and
+    // generic trigger disabling must not bypass the named trigger.
+    for (const f of ALL_MIGRATIONS) {
+      const sql = read(`${MIGRATION_DIR}/${f}`).replace(/--.*$/gm, '')
+      if (f !== BIND_MIGRATION && f !== humanFile) expect(sql, f).not.toMatch(/runs_require_bind_provenance/i)
+      expect(sql, f).not.toMatch(/alter table\s+(?:only\s+)?public\.runs\s+disable trigger\s+(?:all|user)\b|session_replication_role\s*(?:=|to)\s*['"]?replica/i)
     }
   })
 

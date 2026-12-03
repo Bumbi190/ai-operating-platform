@@ -211,22 +211,26 @@ function legacyCanvas(props: Record<string, unknown>): string {
   return renderToStaticMarkup(createElement(GraphCanvas as never, { onSelect: () => {}, ...props }))
 }
 
+// Reproduced from exact 430259e sources with the original fixture inputs,
+// React 18.3.1 and the current Vitest 4.1.12 / Vite 7.3.8 test transform.
+// All four historical and current rendered HTML files were byte-identical.
+// These pins record the historical replay, NOT a new visual baseline.
 const LEGACY_CANVAS_RENDERS: Record<string, { props: Record<string, unknown>; hash: string }> = {
   'operations-portfolio': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: null, mode: 'operations' },
-    hash: 'ffa43ab30ef902dd8e23934dfdcec6c51d8937986bce254bf167a787bca1ba3e',
+    hash: '539efbf330ecc24d56dea9b6f51814a136439d84078a63b260e9dc47df9c7ddf',
   },
   'operations-selected-sheet': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: 'run:r2', mode: 'operations', inspectorOpen: true, semanticContext: 'detail' },
-    hash: '7a93740daa37ee7b4e6c9cff94229db5716e0d0938a45a02142f9dd2c01306f8',
+    hash: '3c64a6b67b8dda019d122f4022576ac2157d9e3c34ea8c6c7758d0fde927c282',
   },
   'operations-isolated': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: 'workflow:w1', mode: 'operations', isolatedIds: new Set(['workflow:w1', 'run:r1', 'run:r2', 'run:r4', 'agent:a1', 'agent:a2']) },
-    hash: '8e8fef004f83cde31e2d69ca377646c7cfdc1de1b3778f05e3f96c2779ea8bb2',
+    hash: '2fec128140cac8c7a162310dcc82be2ca6ea3022144e08b971e49df6a5fbf7ff',
   },
   'system-detail': {
     props: { nodes: SYSTEM_FIXTURE_NODES, edges: SYSTEM_FIXTURE_EDGES, selectedId: null, mode: 'system', semanticContext: 'detail' },
-    hash: 'bc7776a43113bfe936ad0f3f805c8bf1cdf6d6007164c5715f96c1d18c12a1e0',
+    hash: '619a8ff5fcf2688db1fd529ed220a3d4b2f70f965bae609c2f9a1288a79e79d6',
   },
 }
 
@@ -736,7 +740,10 @@ describe('phase 18 · layout, scale and motion', () => {
     // T2a: a height, not a minimum — the canvas absorbs what the chrome does not use.
     expect(CSS).toMatch(/\.field \{[^}]*\n  height: calc\(100dvh - var\(--ig-shell-chrome\)\);\n  min-height: 28rem;/)
     expect(CSS).not.toContain('min-height: calc(100dvh - var(--ig-shell-chrome));')
-    expect(CSS).toContain('--ig-shell-chrome: calc(var(--ig-mobile-header) + var(--ig-crumbs) + var(--ig-hints));')
+    // The merged 811732a0 top bar is desktop vNext shell chrome too.
+    expect(CSS).toContain('--ig-shell-chrome: calc(var(--os-shell-topbar, 0px) + var(--ig-mobile-header) + var(--ig-crumbs) + var(--ig-hints));')
+    expect(read('app/globals.css')).toMatch(/@media \(min-width: 1024px\) \{\s*\[data-shell-generation='vnext'\] \{ --os-shell-topbar: 66px; \}/)
+    expect(read('components/platform/vnext/ShellTopBar.module.css')).toContain('height: var(--os-shell-topbar, 66px);')
     expect(CSS).toContain('--ig-crumbs: calc(14px + 1.00625rem);')
     expect(CSS).toContain('--ig-hints: 2.25rem;')
     expect(CSS).toMatch(/@media \(max-width: 1023px\) \{\s*\.field \{ --ig-mobile-header: 62px; \}/)
@@ -1117,24 +1124,28 @@ describe('phase 18 T2a · shell geometry', () => {
   const PEEK = read('components/platform/os/MobileRailToggle.tsx')
   const LAUNCHER = read('components/platform/os/AtlasMiniOrb.tsx')
 
-  it('measures the floating corner from the activity peek and the Atlas launcher', () => {
-    // The peek: right-5 (1.25rem) + px-4 twice (2rem) + w-3.5 icon (0.875rem) + gap-2 (0.5rem) + a 12px label,
-    // and with live events gap-2 (0.5rem) + a 4px dot + gap-1 (0.25rem) + 10px digits.
-    expect(PEEK).toContain('fixed z-50 bottom-5 right-5 h-11 px-4 rounded-full flex items-center gap-2')
-    expect(PEEK).toContain('<Activity className="w-3.5 h-3.5" />')
-    expect(PEEK).toContain('<span className="text-[12px] font-semibold tracking-tight">Activity</span>')
-    expect(PEEK).toContain('<span className="inline-flex items-center gap-1 caption-mono text-[10px] text-white/90">')
+  it('reserves the safe-area-aware floating corner for the current peek and launcher at every width', () => {
+    expect(PEEK).toContain('fixed z-50 bottom-5 right-5 h-11')
+    expect(PEEK).toContain("compactOnProjects ? 'w-11 justify-center px-0' : 'px-4'")
+    expect(PEEK).toContain("compactOnProjects ? 'w-5 h-5' : 'w-3.5 h-3.5'")
+    expect(PEEK).toContain('data-activity-label className="text-[12px] font-semibold tracking-tight">Aktivitet</span>')
+    expect(PEEK).toContain('inline-flex items-center gap-1 caption-mono text-[10px] text-white/90')
     expect(PEEK).toContain('<PulseDot tone="emerald" size={4} />')
-    const remParts = 1.25 + 2 + 0.875 + 0.5 + 0.5 + 0.25 + 0.5 // … + 0.5rem of air
-    expect(CSS).toContain(`--ig-float-right: calc(${remParts}rem + 63px);`)
-    // Up from the bottom: the peek alone is bottom-5 + h-11 (4rem); from lg the launcher sits on top of it.
-    expect(LAUNCHER).toContain('const MINI_SIZE = 52')
-    expect(LAUNCHER).toContain('const LAUNCHER_BOTTOM = ACTIVITY_PEEK_BOTTOM + ACTIVITY_PEEK_HEIGHT + STACK_GAP  // 76')
-    expect(LAUNCHER).toMatch(/className="hidden lg:block fixed z-50"\s*style=\{\{ bottom: `\$\{LAUNCHER_BOTTOM\}px`, right: `\$\{STACK_RIGHT\}px` \}\}/)
-    expect(CSS).toContain('--ig-float-top: 4.5rem;')
-    expect(CSS).toMatch(/@media \(min-width: 1024px\) \{\s*\.field \{ --ig-float-top: calc\(max\(4rem, 128px\) \+ 0\.5rem\); \}/)
-    // The peek is on this route at every width: it only stands down on Atlas Home.
-    expect(read('lib/nav/activity-peek-visibility.ts')).toContain('return pathname === ATLAS_HOME_PATH && isVNext(generation)')
+    expect(PEEK).toContain("bottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))'")
+    expect(PEEK).toContain("right: 'calc(1.25rem + env(safe-area-inset-right, 0px))'")
+    expect(LAUNCHER).toContain('styles.launcherDock')
+    expect(LAUNCHER).toContain('size={40}')
+    const dock = read('components/platform/os/AtlasMiniChatPanel.module.css')
+    expect(dock).toMatch(/\.launcherDock \{[^}]*position: fixed;[^}]*bottom: calc\(76px \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*right: max\(16px, env\(safe-area-inset-right, 0px\)\);/)
+    expect(read('components/platform/os/AtlasLauncherOrb.tsx')).toContain('width: Math.max(44, size), height: Math.max(44, size)')
+    expect(CSS).toContain('--ig-float-top: calc(max(4rem, 120px) + 0.5rem + env(safe-area-inset-bottom, 0px));')
+    expect(CSS).toContain('--ig-float-right: calc(max(5.875rem + 79px, 60px) + env(safe-area-inset-right, 0px));')
+    // No mobile-only exception: launcher is not desktop-only anymore.
+    expect(CSS.match(/--ig-float-top:/g)).toHaveLength(2) // normal + fullscreen
+    expect(CSS).toContain('--ig-float-top: 0px;')
+    const visibility = read('lib/nav/activity-peek-visibility.ts')
+    expect(visibility).toContain('return pathname === ATLAS_HOME_PATH && isVNext(generation)')
+    expect(visibility).toContain('return hasDesktopActivityRail(pathname, generation) || isVNextProjectPath(pathname, generation)')
   })
 
   it('keeps the panel above the floating corner and the legend beside it', () => {

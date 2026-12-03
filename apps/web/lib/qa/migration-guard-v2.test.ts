@@ -141,6 +141,26 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
     expect(() => evaluateAppliedMigrationLedger(afterApply, repositoryState)).not.toThrow()
   })
 
+  it('fails closed across a future virtual Growth migration release boundary', () => {
+    expect(repositoryState.enforcedNames).not.toContain('growth_machine_foundation_inert')
+    expect(repositoryState.sqlFiles).toHaveLength(182)
+    expect(repositoryState.enforcedNames).toHaveLength(168)
+    const futureState = {
+      ...repositoryState,
+      sqlFiles: [...repositoryState.sqlFiles, '29990101000000_' + 'growth_machine_foundation_inert' + '.sql'],
+      repositoryNames: [...repositoryState.repositoryNames, 'growth_machine_foundation_inert'],
+      enforcedNames: [...repositoryState.enforcedNames, 'growth_machine_foundation_inert'],
+    }
+    const before = [...repositoryState.enforcedNames, ...GRANDFATHERED_PRESENT_IN_VERIFIED_LEDGER, ...LEGACY_ONLY_PRODUCTION_LEDGER_NAMES]
+    const after = [...before, 'growth_machine_foundation_inert']
+    expect(before).toHaveLength(205)
+    expect(after).toHaveLength(206)
+    expect(() => evaluateAppliedMigrationLedger(before, repositoryState)).not.toThrow()
+    expect(() => evaluateAppliedMigrationLedger(before, futureState)).toThrow(/growth_machine_foundation_inert/)
+    expect(() => evaluateAppliedMigrationLedger(after, repositoryState)).toThrow(/unknown migration name/)
+    expect(() => evaluateAppliedMigrationLedger(after, futureState)).not.toThrow()
+  })
+
   it('uses exact explicit names with no wildcard policy entries', () => {
     for (const name of [...GRANDFATHERED_MIGRATION_NAMES, ...LEGACY_ONLY_PRODUCTION_LEDGER_NAMES]) {
       expect(name).toMatch(/^[a-z0-9_]+$/)

@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useState, type FormEvent } from 'react'
+import { Suspense, useEffect, useState, type FormEvent } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -21,12 +21,15 @@ function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [hydrated, setHydrated] = useState(false)
   const [error, setError] = useState<string | null>(urlError)
   const [magicMode, setMagicMode] = useState(false)
   const [magicSent, setMagicSent] = useState(false)
   const [passwordVisible, setPasswordVisible] = useState(false)
 
   const supabase = createClient()
+
+  useEffect(() => setHydrated(true), [])
 
   async function handlePasswordLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -146,7 +149,7 @@ function LoginForm() {
                   {magicMode ? 'Få en säker inloggningslänk skickad till din inkorg.' : 'Logga in för att öppna din arbetsyta i Omnira.'}
                 </p>
 
-                <form onSubmit={magicMode ? handleMagicLink : handlePasswordLogin} className={styles.form}>
+                <form method="post" onSubmit={magicMode ? handleMagicLink : handlePasswordLogin} className={styles.form}>
                   <div className={styles.field}>
                     <label htmlFor="omnira-login-email">E-postadress</label>
                     <div className={styles.inputWrap}>
@@ -199,7 +202,7 @@ function LoginForm() {
 
                   {error && <p className={styles.error} role="alert">{error}</p>}
 
-                  <button className={styles.submitButton} type="submit" disabled={loading}>
+                  <button className={styles.submitButton} type="submit" disabled={!hydrated || loading}>
                     {loading ? (magicMode ? 'Skickar länken…' : 'Loggar in…') : magicMode ? 'Skicka inloggningslänk' : 'Öppna Omnira'}
                     {!loading && <ArrowRight size={18} aria-hidden="true" />}
                   </button>

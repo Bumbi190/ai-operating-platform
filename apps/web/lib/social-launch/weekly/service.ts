@@ -39,7 +39,7 @@ export async function getWeeklyContext(db:Db,p:SocialLaunchPrincipal,input:Weekl
   if(!raw.bindings.some((b:any)=>b.channel===channel&&!b.blocked&&b.verification==='provider_attested'))missing.push('account_unverified:'+channel)
  }
  if(!raw.describedAssets.length)missing.push('described_image_missing')
- return {project:raw.content.project,contextHash:raw.contextHash,profile:raw.profile.revision,assets:raw.describedAssets,history:raw.history,posts:raw.content.posts,plan,missing:[...plan.missing,...missing],sourceReferences:raw.profile.revision?['profile:'+raw.profile.revision.sha256]:[],workspaceUrl:raw.content.workspaceUrl,preparation:raw.preparation??null,publicationAuthority:false as const}
+ return {project:raw.content.project,contextHash:raw.contextHash,channelPlan:{revisionId:raw.content.currentPlanRevisionId??null,approved:raw.content.planApproved===true,choices:raw.content.plannedChannels},profile:raw.profile.revision,assets:raw.describedAssets,history:raw.history,posts:raw.content.posts,plan,missing:[...plan.missing,...missing],sourceReferences:raw.profile.revision?['profile:'+raw.profile.revision.sha256]:[],workspaceUrl:raw.content.workspaceUrl,preparation:raw.preparation??null,publicationAuthority:false as const}
 }
 export async function prepareWeeklyDrafts(db:Db,p:SocialLaunchPrincipal,input:WeeklySave){
  try{contentFields(input,['projectId','conversationId','weekStart','generation','contextHash','drafts','idempotencyKey']);if(input.generation!==1||!/^\w[\w-]{0,99}$/.test(input.idempotencyKey)||!/^\w{64}$/.test(input.contextHash)||!Array.isArray(input.drafts)||input.drafts.length<2||input.drafts.length>4)throw Error()}catch{throw new WeeklyError('INVALID_BODY')}

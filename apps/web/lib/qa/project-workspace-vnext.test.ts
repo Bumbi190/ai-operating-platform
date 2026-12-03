@@ -175,7 +175,14 @@ describe('project workspace B1 · generation and legacy rollback', () => {
 
   it('moves the exact workflow editor behind /edit without changing its implementation', () => {
     expect(sha256(WORKFLOW_EDITOR)).toBe('ddb7ff59eb68db27bba50520f1cde641f058a237b975f6682b997099524f1565')
-    expect(sha256(legacySuffix(WORKFLOW_EDIT_PAGE, '  const supabase = await createClient()\n'))).toBe('8c8001ccbc2bc45802465fe9d0baac9c7b37fcd39a77ec56b4e6fcf81c27b612')
+    // Next 15 (fde98120): the only reviewed difference is awaiting the route
+    // params. Keep the original suffix pin, including all scoped reads.
+    expect(WORKFLOW_EDIT_PAGE).toContain('params: paramsPromise')
+    expect(WORKFLOW_EDIT_PAGE).toContain('params: Promise<{ slug: string; id: string }>')
+    const suffix = legacySuffix(WORKFLOW_EDIT_PAGE, '  const supabase = await createClient()\n')
+    expect(suffix.match(/const params = await paramsPromise/g)).toHaveLength(1)
+    expect(suffix).toContain('  const params = await paramsPromise\n  const { data: project }')
+    expect(sha256(suffix.replace('  const params = await paramsPromise\n', ''))).toBe('8c8001ccbc2bc45802465fe9d0baac9c7b37fcd39a77ec56b4e6fcf81c27b612')
     expect(VIEW).toContain('Redigera workflow')
     expect(LOADER).toContain('workflows/${workflow.id}/edit')
   })

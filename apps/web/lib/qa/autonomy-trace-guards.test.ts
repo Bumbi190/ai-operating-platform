@@ -19,6 +19,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { reviewedM4History, M4_HISTORY_END } from './reviewed-migration-history'
 
 import { AUTONOMY_LICENSE_LEVELS } from '@/lib/atlas/autonomy-license/levels'
 import { LICENSE_REASONS } from '@/lib/atlas/autonomy-license/types'
@@ -298,8 +299,9 @@ describe('migration discipline', () => {
       .toBe('22348156e1415b7137ef0aa80ecf3e10010484fe5561f4407e89875a524ebe20')
   })
 
-  it('the new migration sorts after every pre-existing migration', () => {
-    const files = readdirSync(MIGRATION_DIR).filter(f => f.endsWith('.sql')).sort()
+  it('the reviewed trace-through-M4B sequence and current full policy remain intact', () => {
+    const files = reviewedM4History(MIGRATION_DIR)
+    expect(files.at(-1)).toBe(M4_HISTORY_END)
     expect(files).toContain(TRACE_MIGRATION)
     const after = files.slice(files.indexOf(TRACE_MIGRATION) + 1)
     // Exactly the reviewed successors: Phase 3B1B's atomic bind, then M0's durable
@@ -333,7 +335,7 @@ describe('Phase 3B1A remains INERT', () => {
   it('no execution module consumes the trace or its writer', () => {
     const offenders: string[] = []
     for (const f of roots.flatMap(r => walk(join(APP, r)))) {
-      const rel = f.replace(`${APP}/`, '')
+      const rel = f.replace(/\\/g, '/').slice(APP.replace(/\\/g, '/').length + 1)
       if (rel.startsWith('lib/qa/') || rel.startsWith('lib/atlas/autonomy-runtime/')) continue
       const code = readFileSync(f, 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1')

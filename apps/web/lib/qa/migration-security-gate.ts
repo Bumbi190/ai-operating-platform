@@ -34,6 +34,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { inspectGrowthInertBoundary } from './growth-inert-schema-guard'
 
 // ─── Roots ──────────────────────────────────────────────────────────────────
 
@@ -685,11 +686,12 @@ const independent = (toks: Tok[]): ExprAnalysis => ({ verdict: 'CALLER_INDEPENDE
  * WHERE/ON, so `x IN (SELECT … WHERE col IS NULL OR owner = auth.uid())` is
  * caller-independent too. A missing expression is DENY (Postgres semantics).
  */
-export function analyzeExpr(toks: Tok[] | null | undefined): ExprAnalysis {
+export function analyzeExpr(toks: Tok[] | null | undefined, scope: RelationRef | null = null): ExprAnalysis {
   if (!toks || toks.length === 0) return DENY
-  return orExpr(stripParens(toks))
+  return orExpr(stripParens(toks), scope)
 }
-export const analyzeExprText = (sql: string): ExprAnalysis => analyzeExpr(lex(sql))
+export const analyzeExprText = (sql: string, table?: string): ExprAnalysis =>
+  analyzeExpr(lex(sql), table ? relationRef(lex(table)) : null)
 
 function stripParens(toks: Tok[]): Tok[] {
   let cur = toks
@@ -706,7 +708,7 @@ function stripParens(toks: Tok[]): Tok[] {
   }
 }
 
-function splitTop(toks: Tok[], word: 'or' | 'and'): Tok[][] {
+function splitTop(toks: Tok[], word: string): Tok[][] {
   const parts: Tok[][] = []
   let cur: Tok[] = []
   let depth = 0
@@ -731,33 +733,33 @@ function splitTop(toks: Tok[], word: 'or' | 'and'): Tok[][] {
     cur.push(t)
   }
   parts.push(cur)
-  return parts.filter(p => p.length > 0)
+  return parts
 }
 
-function orExpr(toks: Tok[]): ExprAnalysis {
+function orExpr(toks: Tok[], scope: RelationRef | null, qualified = false): ExprAnalysis {
   const parts = splitTop(toks, 'or')
-  if (parts.length === 1) return andExpr(toks)
-  const rs = parts.map(p => andExpr(stripParens(p)))
+  if (parts.length === 1) return andExpr(toks, scope, qualified)
+  const rs = parts.map(p => orExpr(stripParens(p), scope, qualified))
   if (rs.some(r => r.verdict === 'CALLER_INDEPENDENT')) {
     return { verdict: 'CALLER_INDEPENDENT', branches: rs.flatMap(r => (r.verdict === 'CALLER_INDEPENDENT' ? r.branches : [])) }
   }
   return rs.every(r => r.verdict === 'DENY') ? DENY : BOUNDED
 }
 
-function andExpr(toks: Tok[]): ExprAnalysis {
+function andExpr(toks: Tok[], scope: RelationRef | null, qualified = false): ExprAnalysis {
   const parts = splitTop(toks, 'and')
-  if (parts.length === 1) return notExpr(toks)
-  const rs = parts.map(p => notExpr(stripParens(p)))
+  if (parts.length === 1) return notExpr(toks, scope, qualified)
+  const rs = parts.map(p => orExpr(stripParens(p), scope, qualified))
   if (rs.some(r => r.verdict === 'DENY')) return DENY
   if (rs.some(r => r.verdict === 'BOUNDED')) return BOUNDED
   return independent(toks)
 }
 
-function notExpr(toks: Tok[]): ExprAnalysis {
+function notExpr(toks: Tok[], scope: RelationRef | null, qualified = false): ExprAnalysis {
   // NOT of anything admits rows the caller does not own (or everything, for NOT false).
   if (isWord(toks[0], 'not')) return independent(toks)
   const s = stripParens(toks)
-  return s !== toks ? orExpr(s) : atom(toks)
+  return s !== toks ? orExpr(s, scope, qualified) : atom(toks, scope, qualified)
 }
 
 interface Group { start: number; end: number; inner: Tok[] }
@@ -772,85 +774,173 @@ function topGroups(toks: Tok[]): Group[] {
   return out
 }
 
-/** auth.uid() / auth.email() / auth.jwt() / request.jwt settings at k: its end, and whether it names a person. */
-function callerRefAt(toks: Tok[], k: number): { end: number; bounding: boolean } | null {
-  const t = toks[k]
-  if (isWord(t, 'auth') && toks[k + 1]?.kind === 'dot' && isName(toks[k + 2]) && toks[k + 3]?.kind === 'lparen' && toks[k + 4]?.kind === 'rparen') {
-    const fn = toks[k + 2].value
-    if (fn === 'role') return { end: k + 4, bounding: false }
-    if (fn === 'uid' || fn === 'email') return { end: k + 4, bounding: true }
-    if (fn === 'jwt') {
-      // The claim decides: `role` and `aud` describe populations, not identities.
-      let e = k + 4
-      let claim = ''
-      while (toks[e + 1]?.kind === 'op' && (toks[e + 1].text === '->' || toks[e + 1].text === '->>') && toks[e + 2]) {
-        claim = toks[e + 2].value.toLowerCase()
-        e += 2
-      }
-      return { end: e, bounding: claim !== 'role' && claim !== 'aud' }
+interface ColumnRef { qualifiers: string[]; name: string }
+type KnownColumns = (schema: string, table: string) => ReadonlySet<string> | undefined
+interface RelationRef {
+  schema: string; name: string; alias?: string
+  explicitSchema?: boolean; knownColumns?: KnownColumns
+}
+
+function columnRef(toks: Tok[]): ColumnRef | null {
+  const value = stripParens(toks)
+  if (![1, 3, 5].includes(value.length)
+      || !value.every((t, i) => i % 2 === 0 ? isName(t) : t.kind === 'dot')) return null
+  const parts = value.filter(isName).map(t => t.value)
+  if (parts.some(part => Buffer.byteLength(part, 'utf8') > 63)) return null
+  return { qualifiers: parts.slice(0, -1), name: parts[parts.length - 1] }
+}
+
+function namesRelation(column: ColumnRef, relation: RelationRef): boolean {
+  if (!safePolicyIdentifier(relation.schema) || !safePolicyIdentifier(relation.name)) return false
+  const [first, second] = column.qualifiers
+  if (second === undefined) return first === (relation.alias ?? relation.name)
+  return !relation.alias && first === relation.schema && second === relation.name
+}
+
+function isLocal(column: ColumnRef, relation: RelationRef | null): boolean {
+  return column.qualifiers.length === 0 || !relation || namesRelation(column, relation)
+}
+
+function exactEquality(toks: Tok[]): [Tok[], Tok[]] | null {
+  let depth = 0
+  let equality = -1
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k]
+    if (t.kind === 'lparen' || t.kind === 'lbracket') depth++
+    else if (t.kind === 'rparen' || t.kind === 'rbracket') depth--
+    else if (depth === 0 && t.kind === 'op' && t.text === '=') {
+      if (equality !== -1) return null
+      equality = k
     }
   }
-  if (isWord(t, 'current_setting') && toks[k + 1]?.kind === 'lparen' && toks[k + 2]?.kind === 'string') {
-    const key = toks[k + 2].value.toLowerCase()
-    if (!key.startsWith('request.jwt')) return null
-    let depth = 0
-    for (let j = k + 1; j < toks.length; j++) {
-      if (toks[j].kind === 'lparen') depth++
-      else if (toks[j].kind === 'rparen' && --depth === 0) return { end: j, bounding: !key.endsWith('.role') }
+  if (depth !== 0 || equality <= 0 || equality === toks.length - 1) return null
+  return [toks.slice(0, equality), toks.slice(equality + 1)]
+}
+
+const UID_COLUMNS = new Set(['id', 'owner_id', 'owner_user_id', 'user_id', 'created_by', 'approved_by', 'reviewed_by'])
+
+function callerIdentity(toks: Tok[]): 'uid' | 'email' | null {
+  let value = stripParens(toks)
+  if (value[0]?.kind === 'lparen' && isWord(value[1], 'select') && value.at(-1)?.kind === 'rparen') {
+    value = value.slice(2, -1)
+    if (value.length === 7 && isWord(value[5], 'as') && isWord(value[6], 'uid') && isWord(value[2], 'uid')) {
+      value = value.slice(0, 5)
     }
+  }
+  if (!isWord(value[0], 'auth') || value[1]?.kind !== 'dot'
+      || value[3]?.kind !== 'lparen' || value[4]?.kind !== 'rparen') return null
+  if (value.length === 5 && isWord(value[2], 'uid')) return 'uid'
+  if (value.length === 5 && isWord(value[2], 'email')) return 'email'
+  if (value.length === 7 && isWord(value[2], 'jwt') && value[5].text === '->>'
+      && value[6].kind === 'string') {
+    if (value[6].value === 'email') return 'email'
+    if (value[6].value === 'sub') return 'uid'
   }
   return null
 }
 
-function isCallerWrapper(inner: Tok[]): boolean {
-  if (!isWord(inner[0], 'select')) return false
-  const ref = callerRefAt(inner, 1)
-  return !!ref && ref.end === inner.length - 1
+function ownsRow(toks: Tok[], relation: RelationRef | null, qualified: boolean): boolean {
+  const pair = exactEquality(toks)
+  if (!pair) return false
+  return pair.some((operand, i) => {
+    const column = columnRef(operand)
+    if (!column || !isLocal(column, relation) || (qualified && column.qualifiers.length === 0)) return false
+    const identity = callerIdentity(pair[1 - i])
+    return identity === 'uid' ? UID_COLUMNS.has(column.name) : identity === 'email' && column.name === 'email'
+  })
 }
 
-/** Tokens outside subqueries, with `(select auth.uid())` wrappers replaced by the bare call. */
-function outsideSubqueries(toks: Tok[]): Tok[] {
-  const out: Tok[] = []
-  let k = 0
-  for (const g of topGroups(toks)) {
-    out.push(...toks.slice(k, g.start))
-    if (isWord(g.inner[0], 'select', 'with')) {
-      if (isCallerWrapper(g.inner)) out.push(...g.inner.slice(1))
-      else out.push({ kind: 'ident', text: '__subquery__', value: '__subquery__', pos: toks[g.start].pos })
-    } else {
-      out.push(toks[g.start], ...outsideSubqueries(g.inner), toks[g.end])
-    }
-    k = g.end + 1
+function relationRef(toks: Tok[]): RelationRef | null {
+  if (!isName(toks[0])) return null
+  const qualified = toks[1]?.kind === 'dot'
+  if (qualified && !isName(toks[2])) return null
+  const end = qualified ? 3 : 1
+  const alias = isWord(toks[end], 'as') ? toks.slice(end + 1) : toks.slice(end)
+  if (toks.length !== end && (alias.length !== 1 || !isName(alias[0]))) return null
+  if ([toks[0], toks[end - 1], alias[0]].some(t => t && Buffer.byteLength(t.value, 'utf8') > 63)) return null
+  return { schema: qualified ? toks[0].value : 'public', name: toks[end - 1].value, alias: alias[0]?.value, explicitSchema: qualified }
+}
+
+const QUERY_TAIL_WORDS = ['union', 'intersect', 'except', 'group', 'having', 'window', 'order', 'limit', 'offset', 'fetch', 'for']
+
+function rowKey(column: ColumnRef): boolean {
+  return column.name === 'id' || column.name.endsWith('_id')
+}
+
+function linksRow(toks: Tok[], resource: RelationRef, parent: RelationRef, resolveBare = false): boolean {
+  const lookup = resolveBare && resource.explicitSchema ? parent.knownColumns : undefined
+  const localColumns = lookup?.(resource.schema, resource.name)
+  const parentColumns = lookup?.(parent.schema, parent.name)
+  const pair = exactEquality(stripParens(toks))
+  if (!pair) return false
+  return pair.some((operand, i) => {
+    const key = columnRef(operand)
+    const foreign = columnRef(pair[1 - i])
+    return !!key && key.name === 'id' && namesRelation(key, resource)
+      && !!foreign && rowKey(foreign) && (namesRelation(foreign, parent)
+  || (foreign.qualifiers.length === 0 && localColumns !== undefined
+    && !localColumns.has(foreign.name) && parentColumns?.has(foreign.name) === true))
+  })
+}
+
+function requiredConjuncts(toks: Tok[]): Tok[][] {
+  const inner = stripParens(toks)
+  if (splitTop(inner, 'or').length > 1) return [inner]
+  const parts = splitTop(inner, 'and')
+  return parts.length > 1 ? parts.flatMap(requiredConjuncts) : [inner]
+}
+
+/** Prove the row link and caller test in SELECT shapes whose scope we can resolve. */
+function proveSubquery(toks: Tok[], outer: RelationRef | null, qualified: boolean): ExprAnalysis | null {
+  const exists = isWord(toks[0], 'exists')
+  const parts = exists ? [toks.slice(1)] : splitTop(toks, 'in')
+  if (parts.length !== (exists ? 1 : 2)) return null
+  const wrapped = stripParens(parts[parts.length - 1])
+  if (wrapped[0]?.kind !== 'lparen' || !isWord(wrapped[1], 'select')
+      || topGroups(wrapped)[0]?.end !== wrapped.length - 1) return null
+  const query = wrapped.slice(2, -1)
+  if (QUERY_TAIL_WORDS.some(word => splitTop(query, word).length > 1)) return null
+  const from = splitTop(query, 'from')
+  if (from.length !== 2) return null
+  const where = splitTop(from[1], 'where')
+  if (where.length !== 2 || where[1].length === 0) return null
+  const source = stripParens(where[0])
+  const join = splitTop(source, 'join')
+  if (join.length > 1 && isWord(join[0].at(-1), 'left', 'right', 'full', 'outer', 'cross', 'natural')) return null
+  const first = join.length === 2 && isWord(join[0].at(-1), 'inner') ? join[0].slice(0, -1) : join[0]
+  const relation = first && relationRef(first)
+  if (!relation) return null
+  relation.knownColumns = outer?.knownColumns
+
+  if (exists) {
+    const projection = from[0]
+    if (!outer || join.length !== 1 || (projection.length !== 0
+      && !(projection.length === 1 && projection[0].kind === 'number' && projection[0].value === '1'))) return null
+    if ((relation.alias ?? relation.name) === (outer.alias ?? outer.name)) return null
+    if (!requiredConjuncts(where[1]).some(part => linksRow(part, relation, outer, true))) return null
+    return analyzeExpr(where[1], relation)
   }
-  out.push(...toks.slice(k))
-  return out
+
+  const key = columnRef(parts[0])
+  const projection = columnRef(from[0])
+  const localProjection = projection && (namesRelation(projection, relation)
+    || (projection.qualifiers.length === 0 && relation.explicitSchema
+      && relation.knownColumns?.(relation.schema, relation.name)?.has(projection.name) === true))
+  if (!key || !rowKey(key) || !isLocal(key, outer) || (qualified && key.qualifiers.length === 0)
+      || !projection || projection.name !== 'id' || !localProjection) return null
+  if (join.length === 1) return analyzeExpr(where[1], relation)
+
+  // An inner join may carry ownership only across a proven link from
+  // the projected relation. Qualify every column used to establish that link.
+  if (join.length !== 2 || !namesRelation(projection, relation)) return null
+  const on = splitTop(join[1], 'on')
+  const owner = on.length === 2 && relationRef(on[0])
+  if (!owner || (owner.alias ?? owner.name) === (relation.alias ?? relation.name)
+      || !linksRow(on[1], owner, relation)) return null
+  return orExpr(stripParens(where[1]), owner, true)
 }
 
-const SUBQUERY_CLAUSES = new Set(['group', 'order', 'limit', 'offset', 'having', 'union', 'intersect', 'except', 'window', 'fetch', 'for',
-  'join', 'left', 'right', 'inner', 'full', 'cross', 'natural', 'where', 'on'])
-function subqueryConditions(inner: Tok[]): Tok[][] {
-  const conds: Tok[][] = []
-  let depth = 0
-  for (let k = 0; k < inner.length; k++) {
-    const t = inner[k]
-    if (t.kind === 'lparen') { depth++; continue }
-    if (t.kind === 'rparen') { depth--; continue }
-    if (depth !== 0 || !isWord(t, 'where', 'on')) continue
-    const cond: Tok[] = []
-    let d = 0
-    for (let j = k + 1; j < inner.length; j++) {
-      const u = inner[j]
-      if (u.kind === 'lparen') d++
-      else if (u.kind === 'rparen') d--
-      if (d === 0 && u.kind === 'ident' && SUBQUERY_CLAUSES.has(u.value)) break
-      cond.push(u)
-    }
-    conds.push(cond)
-  }
-  return conds
-}
-
-function atom(toks: Tok[]): ExprAnalysis {
+function atom(toks: Tok[], scope: RelationRef | null, qualified = false): ExprAnalysis {
   if (toks.length === 0) return DENY
   const bare = toks.filter((t, k) => !(t.kind === 'colon2' || (k > 0 && toks[k - 1].kind === 'colon2')))
   const truthy = ['t', 'true', 'on', 'yes', '1', 'y']
@@ -865,66 +955,13 @@ function atom(toks: Tok[]): ExprAnalysis {
   // CASE with a literal TRUE outcome.
   if (toks.some(t => isWord(t, 'case')) && toks.some((t, k) => isWord(t, 'true') && isWord(toks[k - 1], 'then', 'else'))) return independent(toks)
 
-  const outer = outsideSubqueries(toks)
-  const negated = outer.some((t, k) => isWord(t, 'not') && isWord(outer[k + 1], 'in', 'exists'))
-  let bounded = false
-  for (const g of topGroups(toks)) {
-    if (!isWord(g.inner[0], 'select', 'with') || isCallerWrapper(g.inner)) continue
-    const conds = subqueryConditions(g.inner)
-    if (conds.length === 0) return independent(toks) // unbounded subquery: every row of its source
-    const rs = conds.map(cnd => analyzeExpr(cnd))
-    if (rs.some(r => r.verdict === 'DENY')) return DENY
-    if (!rs.some(r => r.verdict === 'BOUNDED')) {
-      const branches = rs.flatMap(r => r.branches)
-      return { verdict: 'CALLER_INDEPENDENT', branches: branches.length ? branches : [text(toks)] }
-    }
-    bounded = true
-  }
-  if (bounded || callerBounding(outer)) return negated ? independent(toks) : BOUNDED
+  if (ownsRow(toks, scope, qualified)) return BOUNDED
+  const subquery = proveSubquery(toks, scope, qualified)
+  if (subquery && subquery.verdict !== 'CALLER_INDEPENDENT') return subquery
   return independent(toks)
 }
 
 /** Is a caller identity compared for EQUALITY with something that is not itself the caller? */
-function callerBounding(toks: Tok[]): boolean {
-  for (let k = 0; k < toks.length; k++) {
-    const ref = callerRefAt(toks, k)
-    if (!ref) continue
-    if (!ref.bounding) { k = ref.end; continue }
-    let p = k - 1
-    while (p >= 0 && toks[p].kind === 'lparen') p--
-    const left = toks[p]
-    if (left?.kind === 'op' && left.text === '=' && p > 0 && !isWord(toks[p - 1], 'null') && !callerRefEndsAt(toks, p - 1)) return true
-    if (left && (left.kind === 'comma' || left.kind === 'lparen') && insideCall(toks, k)) return true
-    let q = ref.end + 1
-    for (;;) {
-      if (toks[q]?.kind === 'colon2') { q += 2; continue }
-      if (toks[q]?.kind === 'rparen') { q++; continue }
-      break
-    }
-    const right = toks[q]
-    if (right?.kind === 'op' && right.text === '=' && toks[q + 1] && !isWord(toks[q + 1], 'null') && !callerRefAt(toks, q + 1)) return true
-    if (isWord(right, 'in')) return true
-    k = ref.end
-  }
-  return false
-}
-function callerRefEndsAt(toks: Tok[], idx: number): boolean {
-  for (let k = Math.max(0, idx - 12); k <= idx; k++) { const r = callerRefAt(toks, k); if (r && r.end === idx) return true }
-  return false
-}
-/** Is position k an argument of a function call, e.g. is_member(project_id, auth.uid())? */
-function insideCall(toks: Tok[], k: number): boolean {
-  let depth = 0
-  for (let j = k - 1; j >= 0; j--) {
-    if (toks[j].kind === 'rparen') depth++
-    else if (toks[j].kind === 'lparen') {
-      if (depth === 0) return j > 0 && isName(toks[j - 1]) && !isWord(toks[j - 1], 'in', 'and', 'or', 'not', 'exists')
-      depth--
-    }
-  }
-  return false
-}
-
 // ─── Classification context ─────────────────────────────────────────────────
 
 // DB_INTERNAL: a table only reviewed SECURITY DEFINER database machinery reaches. RLS on, ZERO
@@ -977,6 +1014,7 @@ export const RULES = {
   UNCLASSIFIED_TABLE: 'UNKNOWN',
   UNCLASSIFIED_VIEW: 'UNKNOWN',
   UNKNOWN_SCHEMA: 'UNKNOWN',
+  GROWTH_INERT_BOUNDARY_DRIFT: 'UNKNOWN',
   UNPARSED_SECURITY_STATEMENT: 'UNKNOWN',
   DYNAMIC_SECURITY_SQL: 'UNKNOWN',
   FUNCTION_BODY_SECURITY_DDL: 'UNKNOWN',
@@ -1020,9 +1058,9 @@ export interface Finding {
 
 export interface Rel {
   key: string; schema: string; name: string; kind: 'table' | 'view' | 'matview'
-  rls: boolean; invoker: boolean; grants: Map<string, Set<string>>; refs: string[]
+  rls: boolean; invoker: boolean; grants: Map<string, Set<string>>; refs: string[]; policyColumns?: Set<string>
 }
-export interface Pol { table: string; name: string; permissive: boolean; cmd: Cmd; roles: string[]; explicitRoles: boolean; using: Tok[] | null; check: Tok[] | null }
+export interface Pol { table: string; relation?: QName; name: string; permissive: boolean; cmd: Cmd; roles: string[]; explicitRoles: boolean; using: Tok[] | null; check: Tok[] | null }
 export const polKey = (table: string, name: string): string => `${table}|${name}`
 
 export class Model {
@@ -1051,6 +1089,7 @@ interface Ctx {
   out: Finding[] | null
   createdTables: Map<string, Stmt>
   touchedViews: Map<string, Stmt>
+  history: ReadonlyMap<string, HistoricalPolicyBinding>
 }
 
 const scopeOf = (ctx: Ctx, schema: string | null): 'exposed' | 'internal' | 'unknown' => {
@@ -1071,7 +1110,8 @@ function emit(ctx: Ctx, rule: RuleId, st: Stmt, object: string, policy: string |
 }
 
 /** Evaluate a policy definition against the class of the table it protects. */
-export function evaluatePolicy(reg: Registry, pol: Pol): { rule: RuleId; detail: string }[] {
+export function evaluatePolicy(reg: Registry, pol: Pol, model?: Model): { rule: RuleId; detail: string }[] {
+  pol = resolvedHistoricalPolicy(pol, model)
   const name = pol.table.slice(pol.table.indexOf('.') + 1)
   const cls = pol.table.startsWith('public.') ? tableClass(reg, name) : null
   const roles = pol.roles.length ? pol.roles : ['public']
@@ -1082,11 +1122,20 @@ export function evaluatePolicy(reg: Registry, pol: Pol): { rule: RuleId; detail:
   const client = anon || roles.includes('authenticated')
   if (!pol.permissive) return [{ rule: 'RESTRICTIVE_POLICY', detail: 'restrictive policies can only narrow access' }]
   if (!client) return [{ rule: 'NON_CLIENT_POLICY', detail: `applies to ${roles.join(', ')} only` }]
-  const reads = pol.cmd === 'all' || pol.cmd === 'select' ? analyzeExpr(pol.using) : DENY
-  const rows = pol.cmd === 'all' || pol.cmd === 'update' || pol.cmd === 'delete' ? analyzeExpr(pol.using) : DENY
+  const scope: RelationRef | null = pol.relation
+    ? { schema: pol.relation.schema ?? 'public', name: pol.relation.name }
+    : relationRef(lex(pol.table))
+  if (scope && model && safePolicyIdentifier(scope.schema) && safePolicyIdentifier(scope.name)) {
+    scope.knownColumns = (schema, table) => {
+      const relation = model.rels.get(schema + '.' + table)
+      return relation?.schema === schema && relation.name === table ? relation.policyColumns : undefined
+    }
+  }
+  const reads = pol.cmd === 'all' || pol.cmd === 'select' ? analyzeExpr(pol.using, scope) : DENY
+  const rows = pol.cmd === 'all' || pol.cmd === 'update' || pol.cmd === 'delete' ? analyzeExpr(pol.using, scope) : DENY
   const inherited = pol.check === null && (pol.cmd === 'all' || pol.cmd === 'update')
-  const newRows = pol.cmd === 'insert' ? analyzeExpr(pol.check)
-    : pol.cmd === 'all' || pol.cmd === 'update' ? analyzeExpr(pol.check ?? pol.using) : DENY
+  const newRows = pol.cmd === 'insert' ? analyzeExpr(pol.check, scope)
+    : pol.cmd === 'all' || pol.cmd === 'update' ? analyzeExpr(pol.check ?? pol.using, scope) : DENY
   if (reads.verdict === 'DENY' && rows.verdict === 'DENY' && newRows.verdict === 'DENY') {
     return [{ rule: 'DENY_POLICY', detail: 'admits no row' }]
   }
@@ -1128,6 +1177,83 @@ function isOverRlsData(ctx: Ctx, refs: string[]): boolean {
   })
 }
 
+const safePolicyIdentifier = (value: string): boolean => !value.includes('.') && Buffer.byteLength(value, 'utf8') <= 63
+
+function splitColumnItems(toks: Tok[]): Tok[][] {
+  const parts: Tok[][] = [[]]
+  let depth = 0
+  for (const tok of toks) {
+    if (tok.kind === 'lparen' || tok.kind === 'lbracket') depth++
+    if (tok.kind === 'rparen' || tok.kind === 'rbracket') depth--
+    if (tok.kind === 'comma' && depth === 0) parts.push([])
+    else parts[parts.length - 1].push(tok)
+  }
+  return parts
+}
+
+// Only a plain, fully enumerated table definition proves which columns are absent.
+function definedPolicyColumns(toks: Tok[]): Set<string> | undefined {
+  const c = new Cursor(toks)
+  if (!c.eatSeq('create', 'table')) return undefined
+  if (c.eatSeq('if', 'not', 'exists')) return undefined
+  const name = parseName(c)
+  if (!name?.schema || !safePolicyIdentifier(name.schema) || !safePolicyIdentifier(name.name)) return undefined
+  const body = c.group()
+  if (!body || !c.done()) return undefined
+  const columns = new Set<string>()
+  for (const [name, type] of splitColumnItems(body)) {
+    if (isWord(name, 'constraint', 'check', 'unique', 'primary', 'foreign', 'exclude')) continue
+    if (!isName(name) || !type || isWord(name, 'like') || !safePolicyIdentifier(name.value)) return undefined
+    columns.add(name.value)
+  }
+  return columns
+}
+
+// The corpus is replayed in order. Lose the column proof as soon as a shape
+// that can change name resolution cannot be tracked, including conditional DDL.
+function updatePolicyColumns(model: Model, st: Stmt, op: Op | null): void {
+  const c = new Cursor(st.toks)
+  if (!c.eatSeq('alter', 'table')) return
+  c.eatSeq('if', 'exists')
+  c.eat('only')
+  const name = parseName(c)
+  if (!name) return
+  const partitionOrInheritance = c.toks.slice(c.i).some(t => isWord(t, 'partition', 'inherit'))
+  if (isDynamic(name) || partitionOrInheritance || !safePolicyIdentifier(name.name)
+      || (name.schema && !safePolicyIdentifier(name.schema))) {
+    for (const relation of model.rels.values()) relation.policyColumns = undefined
+    return
+  }
+  if (!name.schema) {
+    for (const relation of model.rels.values()) if (relation.name === name.name) relation.policyColumns = undefined
+    return
+  }
+  const relation = model.rels.get(qkey(name))
+  if (!relation?.policyColumns) return
+  const actions = splitColumnItems(c.toks.slice(c.i))
+  if (actions.length === 1 && op && ['alter_table_rls', 'rename', 'set_schema'].includes(op.k)) {
+    if (st.dynamic || st.origin !== 'statement') relation.policyColumns = undefined
+    return
+  }
+  for (const action of actions) {
+    const cursor = new Cursor(action)
+    if (cursor.eat('add')) {
+      cursor.eat('column')
+      if (isWord(cursor.peek(), 'constraint', 'check', 'unique', 'primary', 'foreign', 'exclude')) continue
+      cursor.eatSeq('if', 'not', 'exists')
+      const column = cursor.next()
+      if (column && isName(column) && safePolicyIdentifier(column.value) && cursor.peek() && !st.dynamic && st.origin === 'statement') {
+        relation.policyColumns.add(column.value)
+        continue
+      }
+    } else if (cursor.eatSeq('alter', 'column') || cursor.eatSeq('drop', 'constraint')
+        || cursor.eatSeq('validate', 'constraint')) {
+      continue
+    }
+    relation.policyColumns = undefined
+    return
+  }
+}
 /** Apply one parsed statement: statement-level rules first, then the state change. */
 function apply(ctx: Ctx, op: Op, st: Stmt): void {
   const m = ctx.model
@@ -1137,9 +1263,11 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       return
     case 'do_block': {
       const { stmts, unresolved } = expandPlpgsql(op.body, 'do-block')
+      if (unresolved.length) for (const rel of m.rels.values()) rel.policyColumns = undefined
       for (const u of unresolved) emit(ctx, 'DYNAMIC_SECURITY_SQL', { ...st, toks: u, origin: 'do-block' }, '?', null, 'EXECUTE of SQL the gate cannot resolve')
       for (const inner of stmts) {
         const iop = parseOp(inner.toks)
+        updatePolicyColumns(m, inner, iop)
         if (iop) apply(ctx, iop, inner)
       }
       return
@@ -1171,7 +1299,7 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       if (isDynamic(op.obj)) { emit(ctx, 'DYNAMIC_SECURITY_SQL', st, key, null, 'CREATE TABLE with a run-time name'); return }
       if (scope === 'unknown') { emit(ctx, 'UNKNOWN_SCHEMA', st, key, null, `schema ${op.obj.schema} is neither public nor a reviewed internal schema`); return }
       if (m.rels.has(key)) return // CREATE TABLE IF NOT EXISTS on an existing table: no change
-      m.rels.set(key, { key, schema: op.obj.schema ?? 'public', name: op.obj.name, kind: 'table', rls: false, invoker: false, grants: m.defaultGrants(op.obj.schema ?? 'public'), refs: [] })
+      m.rels.set(key, { key, schema: op.obj.schema ?? 'public', name: op.obj.name, kind: 'table', rls: false, invoker: false, grants: m.defaultGrants(op.obj.schema ?? 'public'), refs: [], policyColumns: st.origin === 'statement' && !st.dynamic ? definedPolicyColumns(st.toks) : undefined })
       if (scope === 'exposed') {
         ctx.createdTables.set(key, st)
         if (!tableClass(ctx.registry, op.obj.name)) emit(ctx, 'UNCLASSIFIED_TABLE', st, key, null, 'new public table has no class in the schema-security registry')
@@ -1206,7 +1334,7 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       const nk = `${rel.schema}.${op.to}`
       m.rels.delete(key)
       m.rels.set(nk, { ...rel, key: nk, name: op.to })
-      for (const [pk, p] of [...m.pols]) if (p.table === key) { m.pols.delete(pk); m.pols.set(polKey(nk, p.name), { ...p, table: nk }) }
+      for (const [pk, p] of [...m.pols]) if (p.table === key) { m.pols.delete(pk); m.pols.set(polKey(nk, p.name), { ...p, table: nk, relation: { schema: rel.schema, name: op.to } }) }
       if (rel.schema === 'public' && !(rel.kind === 'table' ? tableClass(ctx.registry, op.to) : viewClass(ctx.registry, op.to))) {
         emit(ctx, rel.kind === 'table' ? 'UNCLASSIFIED_TABLE' : 'UNCLASSIFIED_VIEW', st, nk, null, 'renamed to a name nobody classified')
       }
@@ -1270,24 +1398,25 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       const prev = m.pols.get(pk)
       let pol: Pol
       if (op.k === 'create_policy') {
-        pol = { table, name: op.name, permissive: op.permissive, cmd: op.cmd, roles: op.roles, explicitRoles: op.explicitRoles, using: op.using, check: op.check }
+        pol = { table, relation: op.table, name: op.name, permissive: op.permissive, cmd: op.cmd, roles: op.roles, explicitRoles: op.explicitRoles, using: op.using, check: op.check }
       } else {
         if (op.renameTo) {
           if (prev) { m.pols.delete(pk); m.pols.set(polKey(table, op.renameTo), { ...prev, name: op.renameTo }) }
           return
         }
         pol = {
-          table, name: op.name, permissive: prev?.permissive ?? true, cmd: prev?.cmd ?? 'all',
+          table, relation: op.table, name: op.name, permissive: prev?.permissive ?? true, cmd: prev?.cmd ?? 'all',
           roles: op.roles ?? prev?.roles ?? ['public'], explicitRoles: op.roles ? true : prev?.explicitRoles ?? false,
           using: op.using ?? prev?.using ?? null, check: op.check ?? prev?.check ?? null,
         }
       }
       if (isDynamic(op.table)) { emit(ctx, 'DYNAMIC_SECURITY_SQL', st, table, op.name, 'policy on a run-time table name'); return }
+      if (op.k === 'create_policy') bindHistoricalPolicy(ctx, st, pol)
       m.pols.set(pk, pol)
       if (scope === 'unknown') { emit(ctx, 'UNKNOWN_SCHEMA', st, table, op.name, `schema ${op.table.schema} is not reviewed`); return }
       if (scope === 'internal') { emit(ctx, 'INTERNAL_SCHEMA_OBJECT', st, table, op.name, 'policy in a reviewed internal schema; client reach there needs a grant, which is caught'); return }
       if (!tableClass(ctx.registry, op.table.name)) emit(ctx, 'UNCLASSIFIED_TABLE', st, table, op.name, 'policy on a table nobody classified')
-      for (const r of evaluatePolicy(ctx.registry, pol)) emit(ctx, r.rule, st, table, op.name, r.detail)
+      for (const r of evaluatePolicy(ctx.registry, pol, m)) emit(ctx, r.rule, st, table, op.name, r.detail)
       return
     }
     case 'drop_policy': {
@@ -1296,7 +1425,7 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       const prev = m.pols.get(pk)
       m.pols.delete(pk)
       if (!prev) { emit(ctx, 'POLICY_DROP_NOOP', st, table, op.name, 'no such policy in the replayed state'); return }
-      const was = evaluatePolicy(ctx.registry, prev)
+      const was = evaluatePolicy(ctx.registry, prev, m)
       if (!prev.permissive) emit(ctx, 'RESTRICTIVE_POLICY_DROPPED', st, table, op.name, 'a restriction is removed')
       else if (was.some(r => isBlocking(r.rule))) emit(ctx, 'UNSAFE_POLICY_DROPPED', st, table, op.name, `removes ${was.filter(r => isBlocking(r.rule)).map(r => r.rule).join(', ')}`)
       else if (was.every(r => r.rule === 'DENY_POLICY' || r.rule === 'NON_CLIENT_POLICY')) emit(ctx, 'POLICY_DROP_NOOP', st, table, op.name, 'the dropped policy admitted no client row')
@@ -1524,13 +1653,84 @@ export function expandPlpgsql(body: string, origin: 'do-block' | 'function-body'
   return { stmts, unresolved }
 }
 
+// ─── Historical PostgreSQL evidence ───────────────────────────────────────────
+
+interface HistoricalPolicyBinding {
+  file: string; table: string; name: string; position: number; statementSha256: string
+  command: Cmd; permissive: boolean; roles: string[]; using: string | null; check: string | null
+}
+
+interface HistoricalPolicyProof {
+  version: number
+  bootstrapSha256: string
+  sourceCorpus: { path: string; sha256: string }[]
+  policies: HistoricalPolicyBinding[]
+}
+
+// This digest pins the reviewed local replay's evidence. It is intentionally
+// shipped separately from the evidence bytes supplied to analyze().
+const REVIEWED_HISTORICAL_PROOF = 'c5329143f0ab85ebc364577f3c4a162280f651e0d2aa89a730c5dcddf98e0b53'
+const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
+const bindingKey = (file: string, table: string, name: string): string => JSON.stringify([file, table, name])
+
+function historicalPolicyBindings(raw: string | undefined, files: MigrationFile[], bootstrapSql: string) {
+  const result = new Map<string, HistoricalPolicyBinding>()
+  if (raw === undefined || sha256(raw) !== REVIEWED_HISTORICAL_PROOF) return result
+  const proof = JSON.parse(raw) as HistoricalPolicyProof
+  if (proof.version !== 1 || proof.bootstrapSha256 !== sha256(bootstrapSql) || files.length < proof.sourceCorpus.length) return result
+  if (new Set(files.map(file => file.relPath)).size !== files.length) return result
+  for (const [index, expected] of proof.sourceCorpus.entries()) {
+    const file = files[index]
+    const root = MIGRATION_ROOTS.find(entry => entry.root === file.root)
+    if (!root || file.relPath !== root.dir + '/' + file.name
+      || file.version !== /^(\d+)/.exec(file.name)?.[1]
+      || file.relPath !== expected.path || sha256(file.sql) !== expected.sha256) return result
+  }
+  for (const binding of proof.policies) result.set(bindingKey(binding.file, binding.table, binding.name), binding)
+  return result
+}
+
+// Evidence stays in the analysis that verified its sources. Verify the original
+// definition again because callers may inspect or mutate the returned model.
+type BoundPolicy = { source: string; expressions: Pick<Pol, 'using' | 'check'> }
+const postgresBindings = new WeakMap<Model, WeakMap<Pol, BoundPolicy>>()
+const definitionSnapshot = (policy: Pol): string => JSON.stringify([
+  policy.table, policy.relation, policy.name, policy.cmd, policy.permissive,
+  policy.roles, policy.explicitRoles, policy.using, policy.check,
+])
+
+function resolvedHistoricalPolicy(policy: Pol, model?: Model): Pol {
+  const binding = model && postgresBindings.get(model)?.get(policy)
+  if (binding && binding.source === definitionSnapshot(policy)) return { ...policy, ...binding.expressions }
+  return policy
+}
+
+function bindHistoricalPolicy(ctx: Ctx, st: Stmt, policy: Pol): void {
+  if (st.origin !== 'statement' || st.dynamic) return
+  const binding = ctx.history.get(bindingKey(ctx.file.relPath, policy.table, policy.name))
+  if (!binding || binding.position !== st.toks[0]?.pos
+      || binding.command !== policy.cmd || binding.permissive !== policy.permissive
+      || JSON.stringify(binding.roles) !== JSON.stringify(policy.roles)
+      || sha256(JSON.stringify(st.toks.map(token => [token.kind, token.text]))) !== binding.statementSha256) return
+  const resolved = { using: binding.using === null ? null : lex(binding.using), check: binding.check === null ? null : lex(binding.check) }
+  const results = evaluatePolicy(ctx.registry, { ...policy, ...resolved }, ctx.model)
+  if (results.length !== 1 || results[0].rule !== 'TENANT_POLICY') return
+  let bindings = postgresBindings.get(ctx.model)
+  if (!bindings) {
+    bindings = new WeakMap()
+    postgresBindings.set(ctx.model, bindings)
+  }
+  bindings.set(policy, { source: definitionSnapshot(policy), expressions: resolved })
+}
+
 // ─── Corpus analysis ────────────────────────────────────────────────────────
 
-export interface AnalysisInput { files: MigrationFile[]; registry: Registry; allowlist: Allowlist; bootstrapSql: string }
+export interface AnalysisInput { files: MigrationFile[]; registry: Registry; allowlist: Allowlist; bootstrapSql: string; historicalPolicyProof?: string }
 export interface Analysis { findings: Finding[]; model: Model; order: string[]; statements: number }
 
-function runFile(model: Model, file: { relPath: string; root: Root | 'bootstrap'; sql: string }, registry: Registry, internal: Set<string>, out: Finding[] | null): number {
-  const ctx: Ctx = { registry, internal, model, file, out, createdTables: new Map(), touchedViews: new Map() }
+function runFile(model: Model, file: { relPath: string; root: Root | 'bootstrap'; sql: string }, registry: Registry, internal: Set<string>, out: Finding[] | null,
+  history: ReadonlyMap<string, HistoricalPolicyBinding> = new Map()): number {
+  const ctx: Ctx = { registry, internal, model, file, out, createdTables: new Map(), touchedViews: new Map(), history }
   let toks: Tok[]
   try { toks = lex(file.sql) } catch (e) {
     if (out) out.push({ migration: file.relPath, root: file.root, rule: 'UNPARSED_SECURITY_STATEMENT', category: 'UNKNOWN', blocking: true,
@@ -1540,7 +1740,9 @@ function runFile(model: Model, file: { relPath: string; root: Root | 'bootstrap'
   const stmts = splitStatements(toks)
   for (const s of stmts) {
     const op = parseOp(s)
-    if (op) apply(ctx, op, { toks: s, origin: 'statement', dynamic: false })
+    const st: Stmt = { toks: s, origin: 'statement', dynamic: false }
+    updatePolicyColumns(model, st, op)
+    if (op) apply(ctx, op, st)
   }
   // End-of-migration: what the file leaves behind, not the order it did it in.
   for (const [key, st] of ctx.createdTables) {
@@ -1574,8 +1776,17 @@ export function analyze(input: AnalysisInput): Analysis {
   runFile(model, { relPath: BOOTSTRAP_FILE, root: 'bootstrap', sql: input.bootstrapSql }, input.registry, internal, null)
   const findings: Finding[] = []
   const files = canonicalOrder(input.files)
+  const history = historicalPolicyBindings(input.historicalPolicyProof, files, input.bootstrapSql)
   let statements = 0
-  for (const f of files) statements += runFile(model, f, input.registry, internal, findings)
+  for (const f of files) statements += runFile(model, f, input.registry, internal, findings, history)
+  for (const issue of inspectGrowthInertBoundary(files, input.bootstrapSql, input.allowlist, model)) {
+    findings.push({
+      migration: issue.migration, root: issue.root, rule: 'GROWTH_INERT_BOUNDARY_DRIFT',
+      category: 'UNKNOWN', blocking: true, object: 'ge_capture.boundary', policy: null,
+      fingerprint: createHash('sha256').update(issue.detail).digest('hex').slice(0, 16),
+      statement: '', detail: issue.detail, origin: 'statement',
+    })
+  }
   return { findings, model, order: files.map(f => f.relPath), statements }
 }
 
@@ -1589,7 +1800,7 @@ export function gate(findings: Finding[], allowlist: Allowlist): GateResult {
   const blocking = findings.filter(f => f.blocking)
   return {
     blocking,
-    unexcused: blocking.filter(f => !allowlist.exceptions.some(e => matches(e, f))),
+    unexcused: blocking.filter(f => f.rule === 'GROWTH_INERT_BOUNDARY_DRIFT' || !allowlist.exceptions.some(e => matches(e, f))),
     stale: allowlist.exceptions.filter(e => !blocking.some(f => matches(e, f))),
     ambiguous: allowlist.exceptions.filter(e => blocking.filter(f => matches(e, f)).length > 1),
   }
@@ -1603,7 +1814,7 @@ export function stillOpen(e: AllowEntry, a: Analysis, reg: Registry): boolean {
   if (e.rule === 'NEW_TABLE_WITHOUT_RLS') { const r = m.rels.get(e.table); return !!r && !r.rls }
   if (['PUBLIC_POLICY_CALLER_INDEPENDENT', 'PUBLIC_POLICY_WRITE_EXTENSION', 'AUTH_POLICY_CROSS_TENANT', 'AUTH_POLICY_CROSS_TENANT_WRITE', 'CLIENT_POLICY_ON_SERVER_ONLY'].includes(e.rule)) {
     const p = e.policy ? m.pols.get(polKey(e.table, e.policy)) : undefined
-    return !!p && evaluatePolicy(reg, p).some(r => r.rule === e.rule)
+    return !!p && evaluatePolicy(reg, resolvedHistoricalPolicy(p, m)).some(r => r.rule === e.rule)
   }
   if (['VIEW_RLS_BYPASS', 'SERVER_ONLY_VIEW_CLIENT_REACHABLE', 'CLIENT_GRANT_ON_INSECURE_VIEW', 'CLIENT_GRANT_ON_SERVER_ONLY_VIEW', 'VIEW_SECURITY_INVOKER_DISABLED'].includes(e.rule)) {
     const v = m.rels.get(e.table)
@@ -1631,6 +1842,7 @@ export function allowlistProblems(al: Allowlist, a: Analysis, reg: Registry, rep
       if (WILDCARD.test(v)) p.push(`${id}: ${k} contains a wildcard`)
     }
     if (!e.migration || !e.table || !e.rule || !e.fingerprint || !e.status || !e.justification) p.push(`${id}: a required field is empty`)
+    if (e.rule === 'GROWTH_INERT_BOUNDARY_DRIFT') p.push(id + ': inert Growth boundary drift cannot be waived')
     if (!(e.rule in RULES)) p.push(`${id}: unknown rule`)
     else if (!isBlocking(e.rule)) p.push(`${id}: excuses a non-blocking rule — nothing to waive`)
     if (!/^[0-9a-f]{16}$/.test(e.fingerprint)) p.push(`${id}: fingerprint is not a 16-hex statement hash`)

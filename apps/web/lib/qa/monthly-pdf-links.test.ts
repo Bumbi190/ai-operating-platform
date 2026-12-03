@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
 function request() {
   return GET(
     new NextRequest('https://studio.example.test/api/runs/' + requestedId + '/monthly-pdf'),
-    { params: { id: requestedId } },
+    { params: Promise.resolve({ id: requestedId }) },
   )
 }
 

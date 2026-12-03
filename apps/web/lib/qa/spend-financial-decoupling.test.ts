@@ -41,8 +41,9 @@
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, lstatSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { tmpdir } from 'node:os'
 
 vi.mock('server-only', () => ({}))
 
@@ -480,16 +481,59 @@ describe('§14 · each flag has exactly ONE production reader', () => {
    */
   const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-  /** Every production source file (tests excluded — they toggle flags by design). */
-  function productionSources(): Array<{ path: string; body: string }> {
-    const { execSync } = require('node:child_process') as typeof import('node:child_process')
-    const out = execSync(
-      "grep -rl 'H1_SPEND_GATE\\|H1_FINANCIAL_EXECUTION' lib app 2>/dev/null || true",
-      { cwd: APP, encoding: 'utf8' })
-    return out.split('\n').filter(Boolean)
-      .filter(p => !p.endsWith('.test.ts') && !p.endsWith('.test.tsx'))
-      .map(p => ({ path: p, body: readFileSync(join(APP, p), 'utf8') }))
+  /** Every production source file (tests excluded - they toggle flags by design).
+   * Read native files rather than invoking a platform-specific shell.
+   * Missing, empty or unreadable roots fail rather than silently passing.
+   */
+  function productionSources(root = APP): Array<{ path: string; body: string }> {
+    const found: Array<{ path: string; body: string }> = []
+    for (const top of ['lib', 'app']) {
+      let count = 0
+      function walk(dir: string) {
+        const info = lstatSync(dir)
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid production scan root: ' + dir)
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          const rel = relative(root, full).replace(/\\/g, '/')
+          if (entry.isSymbolicLink()) throw new Error('Unexpected symlink in production scan: ' + rel)
+          if (entry.isDirectory()) { walk(full); continue }
+          if (!entry.isFile()) throw new Error('Unexpected source type: ' + rel)
+          if (rel.endsWith('.test.ts') || rel.endsWith('.test.tsx')) continue
+          count++
+          const body = readFileSync(full, 'utf8')
+          if (/H1_SPEND_GATE|H1_FINANCIAL_EXECUTION/.test(body)) found.push({ path: rel, body })
+        }
+      }
+      walk(join(root, top))
+      if (count === 0) throw new Error('Empty production scan root: ' + top)
+    }
+    return found.sort((a, b) => a.path.localeCompare(b.path))
   }
+
+  it('detects an additional flag reader in nested non-test sources and ignores only the intended test and comment cases', () => {
+    const root = mkdtempSync(join(tmpdir(), 'flag reader fixture '))
+    try {
+      mkdirSync(join(root, 'lib', 'nested'), { recursive: true })
+      mkdirSync(join(root, 'app', 'api'), { recursive: true })
+      writeFileSync(join(root, 'lib', 'nested', 'extra.ts'), 'const enabled = process.env.H1_SPEND_GATE')
+      writeFileSync(join(root, 'app', 'api', 'extra.txt'), 'const enabled = process.env.H1_FINANCIAL_EXECUTION')
+      writeFileSync(join(root, 'lib', 'ignored.test.ts'), 'const enabled = process.env.H1_SPEND_GATE')
+      writeFileSync(join(root, 'app', 'comment.ts'), '// process.env.H1_FINANCIAL_EXECUTION')
+      const files = productionSources(root)
+      expect(files.filter(f => /process\.env\.H1_SPEND_GATE/.test(code(f.body))).map(f => f.path)).toEqual(['lib/nested/extra.ts'])
+      expect(files.filter(f => /process\.env\.H1_FINANCIAL_EXECUTION/.test(code(f.body))).map(f => f.path)).toEqual(['app/api/extra.txt'])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('fails closed on absent and empty scan roots', () => {
+    const root = mkdtempSync(join(tmpdir(), 'flag reader fail closed '))
+    try {
+      expect(() => productionSources(root)).toThrow()
+      mkdirSync(join(root, 'lib'))
+      mkdirSync(join(root, 'app'))
+      expect(() => productionSources(root)).toThrow(/Empty production scan root/)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
 
   it('H1_SPEND_GATE is read only in spend-gate-flag.ts', () => {
     const readers = productionSources()

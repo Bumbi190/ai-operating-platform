@@ -37,14 +37,15 @@ const SIDEBAR = readFileSync(
 )
 
 describe('legacy nav · global entries are frozen', () => {
-  it('has the nine legacy entries plus approved builder and overview entries', () => {
-    expect(LEGACY_GLOBAL_NAV).toHaveLength(11)
+  it('has the nine legacy entries plus approved builder, overview and Office entries', () => {
+    expect(LEGACY_GLOBAL_NAV).toHaveLength(12)
   })
 
   it('preserves every href in exact order', () => {
     expect(LEGACY_GLOBAL_NAV.map((i) => i.href)).toEqual([
       '/dashboard',
       '/atlas',
+      '/atlas/office',
       '/build',
       '/atlas/marketing',
       '/atlas/content',
@@ -61,6 +62,7 @@ describe('legacy nav · global entries are frozen', () => {
     expect(LEGACY_GLOBAL_NAV.map((i) => i.label)).toEqual([
       'Översikt',
       'Atlas',
+      'Omnira Office',
       'Bygg med Atlas',
       'Marknadsgranskning',
       'Content Center',

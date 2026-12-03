@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
-import { TEST_AUTONOMOUS_GLOBAL } from './execution-fixtures'
+import { TEST_AUTONOMOUS_GLOBAL } from '@/lib/qa/execution-fixtures'
 
 const PROJECT_A = '11111111-1111-4111-8111-111111111111'
 
@@ -42,15 +42,17 @@ vi.mock('@/lib/supabase/admin', () => ({
     maybeSingle: async () => ({ data: { id: PROJECT_A }, error: null }) }) }) }) }) }),
 }))
 vi.mock('@/lib/cost/rates', () => ({ getRates: async () => ({ usd_sek: 10.5, elevenlabs_usd_per_1k_chars: 0.24 }) }))
-vi.mock('@/lib/cost/track', () => ({ logVoiceCost: async () => undefined, logLlmCost: async () => undefined, logImageCost: async () => undefined }))
+vi.mock('@/lib/cost/track', () => ({ logVoiceCost: async () => { if (mode === 'typed_log') throw injectedEvidenceError }, logLlmCost: async () => undefined, logImageCost: async () => undefined }))
 
 import { withRetry } from '@/lib/media/retry'
 import { generateVoiceover } from '@/lib/media/elevenlabs'
 import { ProviderDispatchUnknownError } from '@/lib/media/job/dispatch'
+import { ProviderNotDispatchedError } from '@/lib/cost/governed-spend'
 import { dispatchedGenerationIsNotRetryable } from '@/lib/media/orchestrator/retry-authority'
 
-type Mode = 'ok' | 'dns' | 'econnreset' | 'abort' | 'reject_400' | 'ambiguous_500'
+type Mode = 'ok' | 'dns' | 'econnreset' | 'abort' | 'reject_400' | 'ambiguous_500' | 'malformed_success' | 'mixed_transport' | 'typed_body' | 'typed_log' | 'typed_refusal_body'
 let mode: Mode = 'ok'
+let injectedEvidenceError: ProviderNotDispatchedError
 
 const VOICE_OK = JSON.stringify({
   audio_base64: Buffer.from('fake-audio').toString('base64'),
@@ -61,9 +63,14 @@ const realFetch = globalThis.fetch
 globalThis.fetch = (async (url: unknown) => {
   calls.push(String(url))
   switch (mode) {
+    case 'malformed_success': return new Response('{broken', { status: 200, headers: { 'content-type': 'application/json' } })
+    case 'typed_body':
+    case 'typed_refusal_body': return new Response(new ReadableStream({ start(c) { c.error(injectedEvidenceError) } }), { status: mode === 'typed_body' ? 200 : 400 })
+    case 'typed_log':
     case 'ok':            return new Response(VOICE_OK, { status: 200, headers: { 'content-type': 'application/json' } })
     case 'reject_400':    return new Response('bad voice', { status: 400 })
     case 'ambiguous_500': return new Response('bad gateway', { status: 502 })
+    case 'mixed_transport': throw Object.assign(new TypeError('synthetic fetch failed'),{cause:new AggregateError([{code:'ENOTFOUND'},{code:'ECONNRESET'}])})
     case 'dns':        { const e: any = new Error('fetch failed'); e.cause = { code: 'ENOTFOUND' }; throw e }
     case 'econnreset': { const e: any = new Error('fetch failed'); e.cause = { code: 'ECONNRESET' }; throw e }
     case 'abort':      { const e: any = new Error('aborted'); e.name = 'TimeoutError'; throw e }
@@ -86,6 +93,7 @@ const voiceLoopUnguarded = () => withRetry(
 
 beforeEach(() => {
   calls = []; spend = []; attempts = 0; mode = 'ok'
+  injectedEvidenceError = new ProviderNotDispatchedError('synthetic downstream evidence error', new Error('synthetic underlying error'))
   process.env.ELEVENLABS_API_KEY = 'el-key'
 })
 
@@ -156,4 +164,28 @@ describe('ElevenLabs voice — dispatch certainty', () => {
     await voiceLoop().catch(() => {})
     expect(spend).not.toContain('release')
   })
+})
+
+it('post-success malformed JSON settles once and cannot trigger a second voice generation', async () => {
+  mode = 'malformed_success'
+  const err = await voiceLoop().catch(e => e)
+  expect(err).toBeInstanceOf(ProviderDispatchUnknownError)
+  expect(calls.length).toBe(1); expect(attempts).toBe(1)
+  expect(spend).toEqual(['reserve', 'settle'])
+})
+
+it.each(['typed_body', 'typed_log', 'typed_refusal_body'] as const)('voice %s cannot release or repeat after response headers', async fault => {
+  mode = fault
+  const err = await voiceLoop().catch(e => e)
+  expect({ calls: calls.length, attempts, spend }).toEqual({ calls: 1, attempts: 1, spend: ['reserve', 'settle'] })
+  expect(err).toBeInstanceOf(ProviderDispatchUnknownError)
+  expect(err.cause).toBe(injectedEvidenceError)
+  expect(err.observation).toBe(fault === 'typed_refusal_body' ? 'response_lost' : 'confirmed_evidence_failed')
+})
+
+it('mixed transport evidence settles once and stops retry', async () => {
+  mode = 'mixed_transport'
+  const err = await voiceLoop().catch(e => e)
+  expect({calls:calls.length,attempts,spend}).toEqual({calls:1,attempts:1,spend:['reserve','settle']})
+  expect(err).toBeInstanceOf(ProviderDispatchUnknownError)
 })

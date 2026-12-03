@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { summarizeStateEvidence } from '../workflows/evidence-consumption'
@@ -201,20 +201,25 @@ const READERS = [
   // it — which is precisely what that guard is for.
   'lib/workflows/advance-completed.ts',
   'app/(platform)/releases/page.tsx',
+  // #544: informational, scoped calendar preview of the same evidence.
+  'lib/calendar/production-preview.ts',
 ] as const
 
 describe('B — every workflow evidence reader, pinned', () => {
   const sources = () => READERS.map(f => [f, readFileSync(join(process.cwd(), f), 'utf8')] as const)
+  const walk = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true })
+      .flatMap(entry => {
+        const name = dir + '/' + entry.name
+        if (name === 'lib/qa' || ['node_modules', '.next', '.git'].includes(entry.name)) return []
+        return entry.isDirectory() ? walk(name) : /\.(ts|tsx)$/.test(entry.name) ? [name] : []
+      })
+  const sourceFiles = () => ['lib', 'app', 'components', 'scripts'].flatMap(walk)
 
-  it('the inventory is COMPLETE — no sixth reader exists', () => {
-    // Regenerate the list from the repository rather than trusting this file.
-    const { execSync } = require('node:child_process') as typeof import('node:child_process')
-    const hits = execSync(
-      `grep -rln "summarizeStateEvidence(\\|evaluateCheck(" lib app --include=*.ts --include=*.tsx || true`,
-      { cwd: process.cwd(), encoding: 'utf8' })
-      .split('\n').map(s => s.trim()).filter(Boolean)
-      .filter(f => !f.startsWith('lib/qa/'))
-      .filter(f => f !== 'lib/workflows/evidence-consumption.ts')   // the evaluator itself
+
+  it('the evidence reader inventory is complete on Windows and Linux', () => {
+    const hits = sourceFiles()
+      .filter(f => f !== 'lib/workflows/evidence-consumption.ts')
+      .filter(f => /\b(?:summarizeStateEvidence|evaluateCheck)\s*\(/.test(readFileSync(join(process.cwd(), f), 'utf8')))
       .sort()
     expect(hits).toEqual([...READERS].sort())
   })
@@ -251,13 +256,7 @@ describe('B — every workflow evidence reader, pinned', () => {
   })
 
   it('the shared helper is the only place the pin is computed', () => {
-    const { execSync } = require('node:child_process') as typeof import('node:child_process')
-    const hits = execSync(
-      `grep -rln "computeEvidenceTargetHash(" lib app --include=*.ts --include=*.tsx || true`,
-      { cwd: process.cwd(), encoding: 'utf8' })
-      .split('\n').map(s => s.trim()).filter(Boolean)
-      .filter(f => !f.startsWith('lib/qa/'))
-      .sort()
+    const hits = sourceFiles().filter(f => /\bcomputeEvidenceTargetHash\s*\(/.test(readFileSync(join(process.cwd(), f), 'utf8'))).sort()
     // The helper, the definition, and the attested-evidence route (which binds
     // at submission time and has no rows to read).
     expect(hits).toEqual([

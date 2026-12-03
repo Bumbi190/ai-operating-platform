@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   ALLOWLIST_FILE, BOOTSTRAP_FILE, MIGRATION_ROOTS, REGISTRY_FILE, RULES,
-  allowlistProblems, analyze, analyzeExprText, discoverMigrations, findRepoRoot, gate, isBlocking, lex, parseOp, splitStatements, tableClass,
+  allowlistProblems, analyze, analyzeExprText, discoverMigrations, evaluatePolicy, findRepoRoot, gate, isBlocking, lex, parseOp, splitStatements, tableClass,
   type Allowlist, type Finding, type MigrationFile, type Registry, type Root, type RuleId,
 } from './migration-security-gate'
 
@@ -35,7 +35,8 @@ const REGISTRY = JSON.parse(readFileSync(join(REPO, REGISTRY_FILE), 'utf8')) as 
 const ALLOWLIST = JSON.parse(readFileSync(join(REPO, ALLOWLIST_FILE), 'utf8')) as Allowlist
 const BOOTSTRAP = readFileSync(join(REPO, BOOTSTRAP_FILE), 'utf8')
 const CORPUS = discoverMigrations(REPO)
-const run = (files = CORPUS, registry = REGISTRY, allowlist = ALLOWLIST) => analyze({ files, registry, allowlist, bootstrapSql: BOOTSTRAP })
+const HISTORY = readFileSync(join(import.meta.dirname, 'historical-policy-bindings.json'), 'utf8')
+const run = (files = CORPUS, registry = REGISTRY, allowlist = ALLOWLIST) => analyze({ files, registry, allowlist, bootstrapSql: BOOTSTRAP, historicalPolicyProof: HISTORY })
 const FULL = run()
 
 let probeSeq = 0
@@ -70,7 +71,7 @@ function withClasses(tables: Record<string, string> = {}, views: Record<string, 
   for (const [v, cls] of Object.entries(views)) r.views[v] = { class: cls as Registry['tables'][string]['class'] }
   return r
 }
-const OWNER = `project_id in (select id from public.projects where owner_id = auth.uid())`
+const OWNER = `project_id in (select projects.id from public.projects where projects.owner_id = auth.uid())`
 
 // ─── 1. Self-test: roots and CI ─────────────────────────────────────────────
 
@@ -468,7 +469,10 @@ describe('Phase 9AA — authenticated policies are judged by the table they prot
 
   it('ALTER POLICY that widens an existing policy FAILS', () => {
     expect(probe('alter policy "leads_owner" on public.leads using (true);').blocking).toEqual(['PUBLIC_POLICY_CALLER_INDEPENDENT', 'PUBLIC_POLICY_WRITE_EXTENSION'])
-    expect(probe('alter policy "leads_owner" on public.leads to anon;').blocking).toEqual([])
+    const safeRoleEdit = probe('create policy probe_role_scope on public.leads to authenticated using (' + OWNER + ');',
+      { extra: ['alter policy probe_role_scope on public.leads to anon;'] })
+    expect(safeRoleEdit.blocking).toEqual([])
+    expect(safeRoleEdit.laterBlocking).toEqual([])
   })
 
   it('dropping a RESTRICTIVE policy is a weakening', () => {
@@ -793,5 +797,248 @@ describe('Office visit private schema — exact reviewed boundary', () => {
 
   it('does not admit similarly named unreviewed schemas', () => {
     expect(probe('create table office_private_shadow.visits(id uuid);').blocking).toContain('UNKNOWN_SCHEMA')
+  })
+})
+
+
+// Growth Engine inactive release: this suite is already mandatory in the
+// DB-free Atlas CI job. The exact reviewed SQL fixture is retained for
+// identity comparison and adversarial replay. The future SQL proposal is kept
+// outside canonical migration roots; no production DDL belongs to this offline release.
+describe('Growth inert foundation - exact source and private boundary', () => {
+  const SQL = readFileSync(join(REPO, 'apps/web/tests/isolation/fixtures/growth-machine-foundation.inert.sql'), 'utf8')
+  const CLASSES = JSON.parse(readFileSync(join(REPO, 'apps/web/tests/isolation/fixtures/growth-inert-schemas.json'), 'utf8')) as Allowlist['internal_schemas']
+  const base = CORPUS.filter(f => !/^\d{14}_growth_machine_foundation_inert\.sql$/.test(f.name))
+  const baseAllow: Allowlist = { ...ALLOWLIST, internal_schemas: ALLOWLIST.internal_schemas.filter(s => !CLASSES.some(c => c.schema === s.schema)) }
+  const approved: Allowlist = { ...baseAllow, internal_schemas: [...baseAllow.internal_schemas, ...CLASSES] }
+  const mk = (sql: string, name = '29990101000000_growth_machine_foundation_inert.sql', root: Root = 'apps/web'): MigrationFile => ({
+    root, name, relPath: MIGRATION_ROOTS.find(r => r.root === root)!.dir + '/' + name, version: name.slice(0, 14), sql,
+  })
+  const install = mk(SQL)
+  const checked = (files: MigrationFile[], al = approved, bootstrapSql = BOOTSTRAP) =>
+    analyze({ files: [...base, ...files], registry: REGISTRY, allowlist: al, bootstrapSql, historicalPolicyProof: HISTORY })
+  const drift = (a: ReturnType<typeof analyze>) => a.findings.filter(f => f.rule === 'GROWTH_INERT_BOUNDARY_DRIFT')
+  const unexcused = (a: ReturnType<typeof analyze>, al = approved) => gate(a.findings, al).unexcused
+
+  it('keeps future Growth SQL and classifications outside the offline release', () => {
+    const actual = CORPUS.filter(f => /^\d{14}_growth_machine_foundation_inert\.sql$/.test(f.name))
+    expect(actual).toHaveLength(0)
+    expect(ALLOWLIST.internal_schemas.filter(s => CLASSES.some(c => c.schema === s.schema))).toEqual([])
+    expect(drift(FULL)).toEqual([])
+    expect(gate(FULL.findings, ALLOWLIST).unexcused).toEqual([])
+  })
+
+  it('does not require an unapplied foundation when there are no references or classifications', () => {
+    expect(drift(checked([], baseAllow))).toEqual([])
+  })
+  it('accepts the exact reviewed fixture plus five qualified classifications through the real gate', () => {
+    const a = checked([install])
+    expect(drift(a)).toEqual([])
+    expect(unexcused(a)).toEqual([])
+    expect(allowlistProblems(approved, a, REGISTRY, REPO)).toEqual([])
+  })
+  it('accepts only CRLF normalization of the pinned SQL source', () => {
+    expect(drift(checked([mk(SQL.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'))]))).toEqual([])
+    expect(drift(checked([mk(SQL + '\n-- changed after review')])).some(f => f.detail.includes('exact reviewed'))).toBe(true)
+  })
+  it('rejects an otherwise exact source in the legacy migration root', () => {
+    expect(drift(checked([mk(SQL, install.name, 'repo-root')])).some(f => f.detail.includes('canonical apps/web'))).toBe(true)
+  })
+  it('rejects a copied exact source under an unapproved migration name', () => {
+    expect(drift(checked([mk(SQL, '29990101000000_unreviewed.sql')])).length).toBeGreaterThan(0)
+  })
+  it('rejects duplicate foundation migrations', () => {
+    expect(drift(checked([install, mk(SQL, '29990101000001_growth_machine_foundation_inert.sql')])).some(f => f.detail.includes('exactly one'))).toBe(true)
+  })
+  it('rejects a classification without the reviewed migration', () => {
+    expect(drift(checked([])).some(f => f.detail.includes('exactly one'))).toBe(true)
+  })
+  it('rejects a missing, duplicate, or exposed internal schema entry', () => {
+    for (const entries of [CLASSES.slice(1), [...CLASSES, CLASSES[0]], CLASSES.map((s, i) => i === 0 ? { ...s, exposed_via_data_api: true } : s)]) {
+      const al = { ...baseAllow, internal_schemas: [...baseAllow.internal_schemas, ...entries] }
+      expect(drift(checked([install], al)).some(f => f.detail.includes('five unique'))).toBe(true)
+    }
+  })
+  it.each([
+    ['RLS disabled', 'ALTER TABLE ge_outbox.jobs DISABLE ROW LEVEL SECURITY;'],
+    ['direct service role table grant', 'GRANT SELECT ON ge_capture.batches TO service_role;'],
+    ['unexpected private table', 'CREATE TABLE ge_capture.unreviewed(id int);'],
+    ['client policy', 'CREATE POLICY bad ON ge_capture.batches TO anon USING(true);'],
+    ['column grant', 'GRANT SELECT(id) ON ge_capture.batches TO service_role;'],
+    ['function execute grant', 'GRANT EXECUTE ON FUNCTION ge_stage_api.claim(text,text) TO PUBLIC;'],
+    ['role membership', 'GRANT ge_capture_exec TO authenticator;'],
+    ['inert insert barrier removed', 'ALTER TABLE ge_capture.batches DROP CONSTRAINT growth_release_inert;'],
+    ['generation trigger disabled', 'ALTER TABLE public.projects DISABLE TRIGGER growth_owner_generation_assert;'],
+  ])('blocks later direct boundary changes: %s', (_name, sql) => {
+    const later = mk(sql, '29990101000001_probe_growth_change.sql')
+    expect(drift(checked([install, later])).some(f => f.migration === later.relPath)).toBe(true)
+  })
+  it.each([
+    ['ge_authority_exec', 'CREATE ROLE ge_authority_exec NOLOGIN;'],
+    ['ge_authority_anon', 'CREATE ROLE ge_authority_anon NOLOGIN;'],
+    ['ge_authority_api', 'CREATE SCHEMA ge_authority_api;'],
+  ])('rejects reserved collision identifier before and after introduction: %s', (_name, sql) => {
+    const earlier = mk(sql, '29990100999999_probe_reserved_before.sql')
+    const later = mk(sql, '29990101000001_probe_reserved_after.sql')
+    expect(drift(checked([earlier, install])).some(f => f.migration === earlier.relPath)).toBe(true)
+    expect(drift(checked([install, later])).some(f => f.migration === later.relPath)).toBe(true)
+    expect(drift(checked([earlier], baseAllow)).some(f => f.migration === earlier.relPath)).toBe(true)
+  })
+  it('does not classify the reserved legacy authority API schema', () => {
+    const al: Allowlist = { ...approved, internal_schemas: [...approved.internal_schemas, {
+      schema: 'ge_authority_api', exposed_via_data_api: false,
+      verified: 'synthetic probe only', justification: 'Reserved collision name must not be admitted as a sixth schema.',
+    }] }
+    expect(drift(checked([install], al)).some(f => f.detail.includes('five unique'))).toBe(true)
+    expect(drift(checked([], { ...baseAllow, internal_schemas: [...baseAllow.internal_schemas, al.internal_schemas[al.internal_schemas.length - 1]] })).length).toBeGreaterThan(0)
+  })
+  it('blocks direct Growth references in the bootstrap', () => {
+    expect(drift(checked([install], approved, BOOTSTRAP + '\n-- ge_capture')).some(f => f.root === 'bootstrap')).toBe(true)
+  })
+  it('does not block an unrelated later migration', () => {
+    expect(drift(checked([install, mk('SELECT 1;', '29990101000001_unrelated.sql')]))).toEqual([])
+  })
+  it('cannot waive this tripwire with a statement exception', () => {
+    const a = checked([mk(SQL + '\n-- drift')])
+    const f = drift(a)[0]
+    expect(f).toBeDefined()
+    const al: Allowlist = { ...approved, exceptions: [...approved.exceptions, {
+      migration: f.migration, table: f.object, policy: f.policy, rule: f.rule,
+      fingerprint: f.fingerprint, status: 'CURRENT_INTENTIONAL', justification: 'Attempted exception to a non-waivable inert Growth boundary drift finding; must be rejected.',
+    }] }
+    expect(unexcused(a, al)).toContainEqual(f)
+    expect(allowlistProblems(al, a, REGISTRY, REPO).some(p => p.includes('cannot be waived'))).toBe(true)
+  })
+})
+
+describe('PostgreSQL 17 deparsed scalar uid equality', () => {
+  const v = (s: string) => analyzeExprText(s, 'public.example').verdict
+  it.each([
+    '(owner_id = ( SELECT auth.uid() AS uid))',
+    '(( SELECT auth.uid() AS uid) = owner_user_id)',
+    '(public.example.created_by = (SELECT auth.uid() AS uid))',
+    '(user_id = (SELECT auth.uid() AS uid))',
+    '(approved_by = (SELECT auth.uid() AS uid))',
+    '(reviewed_by = (SELECT auth.uid() AS uid))',
+    '(project_id IN (SELECT projects.id FROM projects WHERE (projects.owner_id = ( SELECT auth.uid() AS uid))))',
+    '(EXISTS (SELECT 1 FROM projects p WHERE ((p.id = example.project_id) AND (p.owner_id = ( SELECT auth.uid() AS uid)))))',
+    "(owner_id = (SELECT auth.uid() AS uid)) AND status = 'ready'",
+  ])('recognizes the exact bounded deparse form: %s', sql => {
+    expect(v(sql)).toBe('BOUNDED')
+  })
+  it.each([
+    'owner_id = (SELECT auth.uid() AS uid) OR true',
+    'owner_id = (SELECT auth.uid() AS uid) OR project_id IS NULL',
+    'NOT (owner_id = (SELECT auth.uid() AS uid))',
+    'owner_id <> (SELECT auth.uid() AS uid)',
+    'owner_id = (SELECT auth.uid() AS uid) IS NOT FALSE',
+    'coalesce(owner_id = (SELECT auth.uid() AS uid), true)',
+    'auth.uid() = (SELECT auth.uid() AS uid)',
+    '(SELECT auth.uid() AS uid) = (SELECT auth.uid() AS uid)',
+    'EXISTS (SELECT auth.uid() AS uid)',
+    'owner_id = (SELECT auth.uid() AS uid FROM users)',
+    'owner_id = (SELECT auth.uid() AS uid UNION SELECT owner_id FROM projects)',
+    'owner_id = (SELECT auth.uid() AS uid LIMIT 1)',
+    'owner_id = (SELECT auth.uid() AS another_alias)',
+    'owner_id = (SELECT auth.role() AS uid)',
+    'owner_id = (SELECT auth.uid() AS uid) = true',
+    '1 = (SELECT auth.uid() AS uid)',
+    'owner_id = coalesce((SELECT auth.uid() AS uid), owner_id)',
+    'owner_id = (SELECT auth.uid() AS uid)::text',
+    '(SELECT auth.uid() AS uid) IS NOT NULL',
+  ])('does not newly certify unsafe or unsupported forms: %s', sql => {
+    expect(v(sql)).not.toBe('BOUNDED')
+  })
+})
+
+
+describe('row scope in policy expressions', () => {
+  it('recognizes qualified equality only for the policy row', () => {
+    const sql = 'example.owner_id = (SELECT auth.uid() AS uid)'
+    expect(analyzeExprText(sql, 'public.example').verdict).toBe('BOUNDED')
+    expect(analyzeExprText(sql, 'public.other_table').verdict).toBe('CALLER_INDEPENDENT')
+  })
+
+  it('recognizes a required relationship from the protected row to an owned project', () => {
+    const sql = 'EXISTS (SELECT 1 FROM public.projects AS p WHERE p.id = example.project_id AND p.owner_id = auth.uid())'
+    expect(analyzeExprText(sql, 'public.example').verdict).toBe('BOUNDED')
+    expect(analyzeExprText(sql).verdict).toBe('CALLER_INDEPENDENT')
+  })
+
+  it('accepts an owned project key projected onto the local project reference', () => {
+    const sql = 'example.project_id IN (SELECT p.id FROM public.projects p WHERE p.owner_id = (SELECT auth.uid() AS uid))'
+    expect(analyzeExprText(sql, 'public.example').verdict).toBe('BOUNDED')
+  })
+
+  it('requires every nested OR branch to establish row ownership', () => {
+    const owner = 'owner_id = auth.uid()'
+    const status = "status = 'pending'"
+    expect(analyzeExprText('(' + owner + ' OR ' + owner + ') AND ' + status, 'public.example').verdict).toBe('BOUNDED')
+    expect(analyzeExprText('(' + owner + ' OR ' + status + ') AND ' + status, 'public.example').verdict).toBe('CALLER_INDEPENDENT')
+  })
+})
+
+describe('name binding from replayed schema', () => {
+  it('proves an unqualified legacy reference when only the protected table defines it', () => {
+    const registry = withClasses({ scope_projects: 'TENANT_RLS', scope_items: 'TENANT_RLS' })
+    const result = probe(
+      'CREATE TABLE public.scope_projects (id uuid PRIMARY KEY, owner_id uuid NOT NULL);'
+      + 'CREATE TABLE public.scope_items (id uuid PRIMARY KEY, project_id uuid REFERENCES public.scope_projects(id));'
+      + 'ALTER TABLE public.scope_projects ENABLE ROW LEVEL SECURITY;'
+      + 'ALTER TABLE public.scope_items ENABLE ROW LEVEL SECURITY;'
+      + 'CREATE POLICY scope_owner ON public.scope_items FOR SELECT TO authenticated USING ('
+      + 'EXISTS (SELECT 1 FROM public.scope_projects p WHERE p.id = project_id AND p.owner_id = auth.uid()));',
+      { registry },
+    )
+    expect(result.blocking).toEqual([])
+    expect(result.rules).toContain('TENANT_POLICY')
+  })
+})
+
+
+describe('exact historical PostgreSQL policy evidence', () => {
+  const count = (files: MigrationFile[], bootstrapSql: string, historicalPolicyProof?: string) =>
+    gate(analyze({ files, registry: REGISTRY, allowlist: ALLOWLIST, bootstrapSql, historicalPolicyProof }).findings, ALLOWLIST).unexcused
+
+  it('uses verified evidence for the exact corpus and rejects missing evidence', () => {
+    expect(count(CORPUS, BOOTSTRAP, HISTORY)).toEqual([])
+    expect(count(CORPUS, BOOTSTRAP)).toHaveLength(39)
+  })
+
+  it('rejects altered evidence bytes', () => {
+    expect(count(CORPUS, BOOTSTRAP, HISTORY + ' ')).toHaveLength(39)
+  })
+
+  it('requires the exact bootstrap and unchanged migration history', () => {
+    const changed = CORPUS.map(file => file === CORPUS[0] ? { ...file, sql: file.sql + '\n-- different input' } : file)
+    expect(count(changed, BOOTSTRAP, HISTORY)).toHaveLength(39)
+    expect(count(CORPUS, BOOTSTRAP + '\n-- different input', HISTORY)).toHaveLength(39)
+  })
+
+  it('applies normal analysis to a newly appended policy that requires column binding', () => {
+    const ambiguousSource = 'project_id in (select id from public.projects where owner_id = auth.uid())'
+    const result = probe('create policy probe_new_source on public.leads for select to authenticated using (' + ambiguousSource + ');')
+    expect(result.blocking).toEqual(['AUTH_POLICY_CROSS_TENANT'])
+  })
+
+  it('never carries proof to a later ALTER POLICY', () => {
+    const result = probe('alter policy evaluations_owner on public.evaluations using (project_id in (select id from public.projects where owner_id = auth.uid()));')
+    expect(result.blocking).toContain('PUBLIC_POLICY_CALLER_INDEPENDENT')
+  })
+
+  it('reviews a role change outside the verified replay from the source definition', () => {
+    const result = probe('alter policy evaluations_owner on public.evaluations to authenticated;')
+    expect(result.blocking).toContain('AUTH_POLICY_CROSS_TENANT')
+  })
+
+  it('only uses proof for an unchanged policy in its originating analysis', () => {
+    const prepared = analyze({ files: CORPUS, registry: REGISTRY, allowlist: ALLOWLIST,
+      bootstrapSql: BOOTSTRAP, historicalPolicyProof: HISTORY })
+    const policy = prepared.model.pols.get('public.evaluations|evaluations_owner')
+    if (!policy) throw new Error('historical policy missing from the output model')
+    expect(evaluatePolicy(REGISTRY, policy, prepared.model).map(result => result.rule)).toEqual(['TENANT_POLICY'])
+    expect(evaluatePolicy(REGISTRY, policy).map(result => result.rule)).toContain('PUBLIC_POLICY_CALLER_INDEPENDENT')
+    policy.using = lex('project_id in (select id from public.projects where owner_id = (select auth.uid()))')
+    expect(evaluatePolicy(REGISTRY, policy, prepared.model).map(result => result.rule)).toContain('PUBLIC_POLICY_CALLER_INDEPENDENT')
   })
 })

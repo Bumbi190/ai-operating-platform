@@ -90,7 +90,8 @@ describe('Anthropic single-use governed production inference smoke', () => {
     const [ctx, params] = mock.generate.mock.calls[0]
     expect(ctx).toMatchObject({
       project: { projectSlug: 'ai-media-automation' },
-      execution: { context: 'OPERATOR_INTERACTIVE', scope: expect.anything() },
+      execution: { context: 'OPERATOR_EXECUTION', scope: { kind: 'GLOBAL_ONLY' } },
+      approvedMaximumSek: 3,
       agent: 'Provider Diagnostics', operation: 'Anthropic Production Smoke',
       idempotencyKey: 'omnira-anthropic-production-smoke-20261023-v1',
     })

@@ -38,7 +38,7 @@ function snap(overrides: Record<string, unknown> = {}, metrics: Record<string, n
   const t = new Date(Date.now() - ageMs).toISOString()
   const row: Record<string, unknown> = {
     project_id: HB_ID, snapshot_date: day(), observed_at: t, captured_at: t,
-    schema_version: 1, window_hours: 24, completeness: 'complete', unavailable: {},
+    schema_version: 2, definition_id: 'handlarborsen-production-v2', data_scope: 'production_excluding_quarantined_test', excluded_test_organisations: 1, window_hours: 24, completeness: 'complete', unavailable: {},
   }
   KEYS.forEach((k, i) => { row[k] = 701 + i }) // distinctive: appear nowhere else in a prompt
   return { ...row, ...metrics, ...overrides }
@@ -160,6 +160,14 @@ describe('real chat · Handlarbörsen question with access and a complete report
 })
 
 describe('real chat · honest absence', () => {
+  it('never promotes a legacy test-inclusive report to real dealer metrics', async () => {
+    snapshots = [snap({ schema_version: 1, definition_id: 'handlarborsen-legacy-v1',
+      data_scope: 'legacy_all_organisations', excluded_test_organisations: null })]
+    const system = await ask('Hur går det för Handlarbörsen?')
+    expect(system).toContain('ÄLDRE TESTINKLUDERANDE STATISTIK')
+    expect(system).not.toContain(HEADER)
+    expect(system).not.toContain('- Registrerade företag: 701')
+  })
   it('no stored report → an explicit "saknas" notice and no numbers', async () => {
     snapshots = []
     const system = await ask('Hur går det för Handlarbörsen?')

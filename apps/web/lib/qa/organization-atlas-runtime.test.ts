@@ -22,6 +22,10 @@ function db() {
     runs: [{ project_id: PROJECT, status: 'running', created_at: '2026-10-14' }],
     manager_tasks: [{ project_id: PROJECT, title: 'Read-only audit', status: 'pending' }],
   }
+  const rpc = vi.fn(async (_name: string, _args: { p_project_id: string }) => ({
+    data: [{ global_paused: false, project_requested: true, project_found: true, project_paused: false }],
+    error: null,
+  }))
   const from = vi.fn((table: string) => {
     const query = {
       select: vi.fn(() => query), in: vi.fn(() => query), order: vi.fn(() => query),
@@ -29,7 +33,7 @@ function db() {
     }
     return query
   })
-  mocks.admin.mockReturnValue({ from })
+  mocks.admin.mockReturnValue({ from, rpc })
   return { from }
 }
 function req(body: unknown, origin = ORIGIN) {
@@ -68,6 +72,12 @@ describe('tool-free collaborator Atlas', () => {
     expect(options.messages[0].content).not.toContain('Other tenant')
     expect(options.messages[0].content).toContain('Handlarbörsen')
     expect(mocks.getAnthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.getAnthropic).toHaveBeenCalledWith(expect.objectContaining({
+      execution: {
+        context: 'OPERATOR_EXECUTION', scope: { kind: 'GLOBAL_ONLY' }, readSnapshotProjectIds: [PROJECT],
+      },
+    }))
+    expect(mocks.admin.mock.results[0].value.rpc.mock.calls).toEqual([['stop_state', { p_project_id: PROJECT }]])
   })
   it('rejects injected role/tools and excessive prompt length', async () => {
     expect((await POST(req({ question: 'hello', role: 'owner' }))).status).toBe(400)

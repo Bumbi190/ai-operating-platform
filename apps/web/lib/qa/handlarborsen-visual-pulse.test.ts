@@ -48,7 +48,10 @@ function snapshot(
     snapshot_date: date,
     observed_at: observedAt,
     captured_at: observedAt,
-    schema_version: 1,
+    schema_version: 2,
+    definition_id: 'handlarborsen-production-v2',
+    data_scope: 'production_excluding_quarantined_test',
+    excluded_test_organisations: 1,
     window_hours: 24,
     completeness: 'complete',
     unavailable: {},
@@ -84,7 +87,13 @@ describe('Handlarbörsen visual pulse — verified read-only representation', ()
     expect(model.snapshotDate).toBe('2026-10-11')
     expect(model.availableCount).toBe(11)
     expect(html()).toContain('inte en uppmätt kundresa eller konvertering')
-    expect(html()).not.toContain('konverteringsgrad')
+    const output = html()
+    expect(output).toContain('Ingen konverteringsgrad beräknas eftersom')
+    const pulse = renderToStaticMarkup(createElement(HandlarborsenVisualPulse, {
+      report: report(), reportHref: '/projects/handlarborsen/marketplace',
+    }))
+    expect(pulse).not.toContain('konverteringsgrad')
+    expect(pulse).not.toMatch(/\d+(?:[.,]\d+)?\s*%/)
   })
 
   it('keeps legacy proposals out of Marknadspuls while Atlas retains its manual analysis', () => {
@@ -194,10 +203,30 @@ describe('Handlarbörsen visual pulse — verified read-only representation', ()
 })
 
 describe('Handlarborsen overview hierarchy', () => {
+  it('keeps test-inclusive V1 data out of the executive overview', () => {
+    const old = snapshot('2026-10-11', '2026-10-11T07:00:00.000Z', {
+      schema_version: 1, definition_id: 'handlarborsen-legacy-v1',
+      data_scope: 'legacy_all_organisations', excluded_test_organisations: null,
+    })
+    expect(html([old])).not.toContain('id="hb-market-pulse"')
+    expect(html([old])).not.toContain('id="hb-executive-heading"')
+  })
   it('places charts after KPI and before secondary pulse, collapsing only the breakdown', () => {
     const out = html()
-    expect(out.indexOf('id="hb-overview"')).toBeLessThan(out.indexOf('id="hb-trend-heading"'))
-    expect(out.indexOf('id="hb-trend-heading"')).toBeLessThan(out.indexOf('id="hb-market-pulse"'))
+    // Executive summary leads; the later registration journey is explicitly
+    // not a conversion funnel. The historical detailed KPI remains in the
+    // closed deep dive ahead of the secondary pulse.
+    const positions = ['hb-executive-heading', 'hb-trend-heading',
+      'hb-registration-journey-title', 'hb-overview', 'hb-market-pulse']
+      .map(id => out.indexOf('id="' + id + '"'))
+    expect(positions.every(index => index >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    const deepDiveTitle = out.indexOf('Fördjupning · alla nyckeltal')
+    expect(deepDiveTitle).toBeGreaterThan(positions[2])
+    expect(deepDiveTitle).toBeLessThan(positions[3])
+    const openingDetails = out.slice(0, deepDiveTitle).match(/<details\b[^>]*>/g)?.at(-1)
+    expect(openingDetails).toBeDefined()
+    expect(openingDetails).not.toMatch(/\bopen(?:\s|=|>)/)
     const pulse = out.slice(out.indexOf('aria-labelledby="hb-market-pulse"')).split('</section>')[0]
     const disclosure = pulse.match(/<details\b[^>]*>[\s\S]*?<\/details>/)![0]
     expect(disclosure).not.toMatch(/<details[^>]*\bopen/)

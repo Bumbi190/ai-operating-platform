@@ -10,6 +10,7 @@
  * ⛔ The Prompt berörs aldrig.
  */
 import { FAMILJE_STUNDEN_GROWTH_GUIDANCE } from '@/lib/content-growth/guidance'
+import { creatorFormatGuidance } from '@/lib/content-growth/content-creator-advisory'
 import {
   BRAND, CORE_MESSAGE, PROOF_POINTS, APPROVED_ANGLE_TAGS, FORBIDDEN_ANGLE_TAGS,
   CHARACTER_ROLES, CTA, type ThemeCanon,
@@ -80,6 +81,7 @@ export function buildDrafterUserMessage(brief: Record<string, any>, theme: Theme
     formatRule,
     `HOOK denna post: ${hookDirective}.`,
     ...(fmt === 'reel' ? [FAMILJE_STUNDEN_GROWTH_GUIDANCE] : []),
+    ...creatorFormatGuidance(fmt === 'reel' ? 'reel' : fmt === 'carousel' ? 'carousel' : 'standard', brief.channel === 'instagram' ? 'instagram' : 'facebook'),
     '',
     'BRIEF:',
     JSON.stringify({

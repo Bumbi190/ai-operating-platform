@@ -27,7 +27,9 @@ describe('Atlas design knowledge tools', () => {
     expect(route).toContain('...DESIGN_SKILL_TOOLS')
     expect(route).toContain('executeDesignSkillTool(name, input)')
     expect(route).toContain('if (!user)')
-    expect(route).toContain('(fastPath || staticConversation) ? [] : studioContext ? TOOLS.filter(tool=>STUDIO_TOOL_NAMES.has(tool.name)) : TOOLS')
+    // Default tools now have explicit feature filters. Fast/static and Studio
+    // branches retain their existing narrower capability sets.
+    expect(route).toMatch(/:\s*\(fastPath \|\| staticConversation\)\s*\?\s*\[\]\s*:\s*studioContext\s*\?\s*TOOLS\.filter\(tool\s*=>\s*STUDIO_TOOL_NAMES\.has\(tool\.name\)\)\s*:\s*TOOLS\.filter\(/)
   })
 })
 

@@ -30,7 +30,7 @@ const NOW = new Date('2026-10-11T08:00:00.000Z')
 function snapshot(date: string, observedAt: string, over: Record<string, unknown> = {}, bump = 0) {
   const base: Record<string, unknown> = {
     project_id: HANDLARBORSEN_PROJECT_ID, snapshot_date: date, observed_at: observedAt, captured_at: observedAt,
-    schema_version: 1, window_hours: 24, completeness: 'complete', unavailable: {},
+    schema_version: 2, definition_id: 'handlarborsen-production-v2', data_scope: 'production_excluding_quarantined_test', excluded_test_organisations: 1, window_hours: 24, completeness: 'complete', unavailable: {},
   }
   MARKETPLACE_METRIC_KEYS.forEach((k, i) => { base[k] = 100 + i + bump })
   return { ...base, ...over }
@@ -232,6 +232,17 @@ describe('report page: collection facts and saved-day history', () => {
 })
 
 describe('Atlas fact block', () => {
+  it('refuses to turn a legacy test-inclusive snapshot into real dealer facts', () => {
+    const legacy = snapshot('2026-10-11', '2026-10-11T06:55:00.000Z', {
+      schema_version: 1, definition_id: 'handlarborsen-legacy-v1',
+      data_scope: 'legacy_all_organisations', excluded_test_organisations: null,
+    })
+    const saved = buildMarketplaceReport([legacy], NOW)
+    expect(saved.state).toBe('ok')
+    expect(buildHandlarborsenOverview(saved).kind).toBe('note')
+    expect(renderHandlarborsenFactBlock(saved)).toContain('ÄLDRE TESTINKLUDERANDE STATISTIK')
+    expect(renderHandlarborsenFactBlock(saved)).not.toContain('- Registrerade företag:')
+  })
   const rows = [snapshot('2026-10-11', '2026-10-11T06:55:00.000Z', {}, 10)]
   it('tells Atlas when the newest attempt failed, so a stale number is not presented as fresh', () => {
     const text = renderHandlarborsenFactBlock(buildMarketplaceReport(rows, NOW, [run('error', '2026-10-11T07:55:00.000Z', '2026-10-11')]))!

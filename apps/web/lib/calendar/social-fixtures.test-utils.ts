@@ -29,6 +29,8 @@ export function initializeCalendarSocialDb(){
  if(start<0||end<start)throw Error('Canonical cancellation fixture missing');
  fixture.sql(canonical.slice(start,end));
  fixture.sql(readFileSync(resolve(dir,readdirSync(dir).find(n=>n.endsWith('_website_build_sessions.sql'))!),'utf8'));
+ // Use the Calendar-owned database for both clients, including in CI.
+ vi.stubEnv('WEBSITE_BUILD_TEST_TEMPLATE_DATABASE_NAME',undefined);
  vi.stubEnv('WEBSITE_BUILD_TEST_DATABASE_NAME',fixture.database);
  const db=initializeSchedulingDb();
  // Sources test only these actual tables; a raw task has no invented deadline.

@@ -16,6 +16,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { reviewedM4History, M4_HISTORY_END } from './reviewed-migration-history'
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
@@ -1102,8 +1103,9 @@ describe('Phase 2C — the migration does not collide with the chain it joins', 
     expect(collisions, `object collision with an earlier migration:\n${collisions.join('\n')}`).toEqual([])
   })
 
-  it('names itself so it sorts last in the current canonical set', () => {
-    const files = readdirSync(MIGRATION_DIR).filter(f => f.endsWith('.sql')).sort()
+  it('keeps the reviewed M4 historical corpus and the current full migration guard', () => {
+    const files = reviewedM4History(MIGRATION_DIR)
+    expect(files.at(-1)).toBe(M4_HISTORY_END)
     // This used to assert `files[files.length - 1] === MY_FILE` — Phase 2C was
     // the newest migration. Phase 3B1A is a legitimate forward successor, so
     // "I am last" is no longer the invariant and asserting it would fail every
@@ -1313,8 +1315,8 @@ describe('Phase 2C — hardening', () => {
     const appending: string[] = []
     for (const file of sourceFiles()) {
       const code = codeOnly(readFileSync(file, 'utf8'))
-      if (code.includes('autonomy_license_append')) namingRpc.push(file.split('/').pop()!)
-      if (/\.append\(/.test(code)) appending.push(file.split('/').pop()!)
+      if (code.includes('autonomy_license_append')) namingRpc.push(file.replace(/\\/g, '/').split('/').pop()!)
+      if (/\.append\(/.test(code)) appending.push(file.replace(/\\/g, '/').split('/').pop()!)
     }
     // The RPC may be NAMED in exactly one place, and the store's append path may
     // be DRIVEN from exactly one place: the reviewed human licensing boundary.
@@ -1606,7 +1608,7 @@ describe('Phase 2C — review #2 proofs', () => {
       for (const file of walk(join(APP_ROOT, root))) {
         if (!/\.(ts|tsx)$/.test(file)) continue
         if (/\.test\.tsx?$/.test(file)) continue
-        if (file.includes('/autonomy-license/')) continue
+        if (file.replace(/\\/g, '/').startsWith(MODULE_DIR.replace(/\\/g, '/') + '/')) continue
         const code = codeOnly(readFileSync(file, 'utf8'))
         // Repo-wide and unconditional: nothing outside this module may construct
         // the licence store. Checked BEFORE the name-scan exemption so the
@@ -1699,10 +1701,9 @@ describe('Phase 2C — inertness', () => {
       // NONE. The platform-reader layer has no business touching licence
       // machinery at all.
       'lib/atlas/autonomy-runtime/platform-survival.ts': [],
-      // Phase 3B1B — the bind admission, reviewed DELIBERATELY with NO licence
-      // machinery at all: licensed kinds fail closed at bind until their
-      // authority inputs can be serialized with the bind commit.
-      'lib/atlas/autonomy-runtime/bind.ts': [],
+      // Reviewed M4-B (446e35cf): the bind preflight may resolve, not issue
+      // or mutate a licence. The atomic DB bind still independently proves it.
+      'lib/atlas/autonomy-runtime/bind.ts': ['resolve'],
     }
 
     /** The `autonomy-license/<name>` specifiers a file actually imports. */
@@ -1718,7 +1719,7 @@ describe('Phase 2C — inertness', () => {
       const code = codeOnly(readFileSync(file, 'utf8'))
 
       const key = Object.keys(REVIEWED_RUNTIME_IMPORTS)
-        .find(rel => file.endsWith(rel))
+        .find(rel => file.replace(/\\/g, '/').endsWith('/' + rel))
       if (key) {
         // A reviewed sibling: every licence module it names must be on ITS list.
         const allowed = REVIEWED_RUNTIME_IMPORTS[key]

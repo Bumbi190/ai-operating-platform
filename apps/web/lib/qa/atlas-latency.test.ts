@@ -215,17 +215,16 @@ describe('Atlas latency · timing never becomes visible content', () => {
 
   it('keeps the visible reply fed only by text events', () => {
     // The single accumulation point for what the operator reads and hears.
-    const replyAppends = runtimeSrc.match(/reply \+= /g) ?? []
+    const replyAppends = runtimeSrc.match(/\breply\s*\+=\s*/g) ?? []
     expect(replyAppends).toHaveLength(1)
-    expect(runtimeSrc).toContain("if (d.event === 'text' && d.text) {")
+    const textBranch = runtimeSrc.match(/if\s*\(d\.event\s*===\s*'text'\s*&&\s*typeof d\.text\s*===\s*'string'\)\s*\{([\s\S]*?)\}\s*else if\s*\(d\.event\s*===\s*'timing'\)/)?.[1]
+    expect(textBranch).toBeDefined()
+    expect(textBranch).toMatch(/reply\s*\+=\s*d\.text;\s*setResponse\(reply\);\s*flush\(false\)/)
   })
 
   it('does not touch the reply from the timing branch', () => {
-    const timingBranch = runtimeSrc.slice(
-      runtimeSrc.indexOf("} else if (d.event === 'timing') {"),
-      runtimeSrc.indexOf("} else if (d.event === 'navigate'"),
-    )
-    expect(timingBranch.length).toBeGreaterThan(0)
+    const timingBranch = runtimeSrc.match(/else if\s*\(d\.event\s*===\s*'timing'\)\s*\{([\s\S]*?)\}\s*else if\s*\(d\.event\s*===\s*'navigate'/)?.[1]
+    expect(timingBranch).toBeDefined()
     expect(timingBranch).toContain('mergeServerTiming')
     expect(timingBranch).not.toContain('reply')
     expect(timingBranch).not.toContain('setResponse')

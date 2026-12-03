@@ -34,6 +34,7 @@
  * PURE: no I/O. It reads an already-thrown value and returns a classification.
  */
 
+import { types as utilTypes } from 'node:util'
 import type { DispatchObservation } from '@/lib/workflows/action-outcome'
 import type { MediaProviderErrorShape } from '@/lib/media/providers/types'
 import type { RemoteOperationId } from './identity'
@@ -163,20 +164,80 @@ const PROVES_NOT_SENT: readonly string[] = [
   'SELF_SIGNED_CERT_IN_CHAIN',
 ]
 
-/** Walk `cause` chains — undici nests the real system error one level down. */
-function errorCodes(err: unknown, depth = 0): string[] {
-  if (depth > 4 || err === null || typeof err !== 'object') return []
-  const rec = err as { code?: unknown; cause?: unknown; errors?: unknown }
-  const out: string[] = []
-  if (typeof rec.code === 'string') out.push(rec.code)
-  if (rec.cause !== undefined) out.push(...errorCodes(rec.cause, depth + 1))
-  // `AggregateError` from a happy-eyeballs connect attempt carries per-address
-  // failures; every one of them is a connect failure, so all are safe.
-  if (Array.isArray(rec.errors)) {
-    for (const e of rec.errors) out.push(...errorCodes(e, depth + 1))
+/** Inspect bounded data descriptors, never getters, iterator hooks or proxies.
+ * Inherited error names are standard; all other evidence must be own data.
+ * Native, cross-realm and plain aggregates share the same dense-array contract.
+ */
+const ABSENT_TRANSPORT_FIELD = Symbol('absent transport field')
+
+function transportField(value: object, key: string, inheritedName = false): unknown {
+  let obj: object | null = value
+  for (let depth = 0; obj !== null && depth <= 8; depth++) {
+    if (utilTypes.isProxy(obj)) throw new Error('opaque transport evidence')
+    const field = Object.getOwnPropertyDescriptor(obj, key)
+    if (field) {
+      if (!Object.hasOwn(field, 'value') || (depth > 0 && !inheritedName)) {
+        throw new Error('non-data transport evidence')
+      }
+      return field.value
+    }
+    obj = Object.getPrototypeOf(obj) as object | null
   }
-  return out
+  if (obj !== null) throw new Error('incomplete transport evidence')
+  return ABSENT_TRANSPORT_FIELD
 }
+
+/** All branches must support non-dispatch. This still assumes a single physical
+ * request, without redirects or earlier implicit attempts. The caller must
+ * enforce that contract; an error object cannot prove those conditions.
+ */
+function transportProof(err: unknown): string | null {
+  const absent = ABSENT_TRANSPORT_FIELD
+  const seen = new Set<object>()
+  let remaining = 32
+  function visit(value: unknown, depth: number): string | null {
+    if (depth > 6 || --remaining < 0 || !value || typeof value !== 'object' ||
+        seen.has(value) || utilTypes.isProxy(value) || Array.isArray(value)) return null
+    seen.add(value)
+    const name = transportField(value, 'name', true)
+    const code = transportField(value, 'code')
+    const cause = transportField(value, 'cause')
+    const errors = transportField(value, 'errors')
+    const marker = transportField(value, 'mayHaveDispatched')
+    if (marker !== absent && marker !== false) return null
+    for (const key of ['response', 'status', 'statusCode', 'observation', 'dispatchObservation']) {
+      if (transportField(value, key) !== absent) return null
+    }
+    if (name !== absent && (typeof name !== 'string' || !['Error', 'TypeError', 'AggregateError', 'SystemError'].includes(name))) return null
+    let proof: string | null = null
+    if (code !== absent) {
+      if (typeof code !== 'string' || !PROVES_NOT_SENT.includes(code)) return null
+      proof = code
+    }
+    if (cause !== absent) {
+      const nested = visit(cause, depth + 1)
+      if (!nested) return null
+      proof ??= nested
+    }
+    if (errors !== absent || name === 'AggregateError') {
+      if (!errors || typeof errors !== 'object' || utilTypes.isProxy(errors) || !Array.isArray(errors)) return null
+      const length = Object.getOwnPropertyDescriptor(errors, 'length')
+      if (!length || !Object.hasOwn(length, 'value') || !Number.isInteger(length.value) ||
+          length.value < 1 || length.value > 32) return null
+      // Indexed own data entries, not the user-overridable iterator.
+      for (let index = 0; index < length.value; index++) {
+        const entry = Object.getOwnPropertyDescriptor(errors, String(index))
+        if (!entry || !Object.hasOwn(entry, 'value')) return null
+        const nested = visit(entry.value, depth + 1)
+        if (!nested) return null
+        proof ??= nested
+      }
+    }
+    return proof
+  }
+  try { return visit(err, 0) } catch { return null }
+}
+
 
 export type TransportVerdict =
   /** Proven: the request never reached the vendor. */
@@ -192,23 +253,9 @@ export type TransportVerdict =
  * definitely received" is not a state this function can observe.
  */
 export function classifyTransportFailure(err: unknown): TransportVerdict {
-  const codes = errorCodes(err)
-  const proof = codes.find(c => PROVES_NOT_SENT.includes(c))
+  const proof = transportProof(err)
   if (proof) return { sent: false, code: proof }
-
-  // An abort is the single most dangerous case to guess about: the deadline
-  // fires on OUR side, and the vendor has usually already received the request.
-  const name = err instanceof Error ? err.name : ''
-  if (name === 'AbortError' || name === 'TimeoutError' || codes.includes('ABORT_ERR')) {
-    return { sent: 'unknown', detail: 'the dispatch deadline fired; the provider may have accepted the request' }
-  }
-
-  return {
-    sent: 'unknown',
-    detail: codes.length > 0
-      ? `transport failed after the connection was established (${codes.join(', ')})`
-      : 'transport failed without a code that proves the request was never sent',
-  }
+  return { sent: 'unknown', detail: 'transport evidence is absent, incomplete or ambiguous; the provider may have accepted the request' }
 }
 
 /**

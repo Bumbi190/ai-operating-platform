@@ -36,18 +36,14 @@
   --ig-pad-x: 1.75rem;
   --ig-pad-bottom: 0.875rem;
 
-  /* ── Shell chrome fixed to the viewport ──
-     Two controls float over the bottom-right corner of every route but /atlas:
-     the activity peek (MobileRailToggle: `fixed bottom-5 right-5 h-11 px-4`, a
-     0.875rem icon, a 0.5rem gap and a 12px label, plus — with live events — a
-     0.5rem gap, a 4px dot, a 0.25rem gap and 10px digits) and, from 1024px, the
-     Atlas launcher stacked above it (AtlasMiniOrb: 52px at bottom 76px, right
-     20px). Measured from the viewport edges, with 0.5rem of air:
-       --ig-float-right  how far in from the right edge the widest peek reaches
-       --ig-float-top    how far up from the bottom edge the stack reaches
-     Nothing interactive on this page is placed inside that corner. */
-  --ig-float-right: calc(5.875rem + 63px);
-  --ig-float-top: 4.5rem;
+  /* Shell floating chrome. Both activity and the Atlas messenger are
+     available on this route at mobile and desktop widths. The launcher
+     has a 44px hit target at bottom 76px; its top is therefore 120px from
+     the bottom (before safe-area offset). The peek keeps its text/count
+     footprint, now with the Swedish label. Reserve the larger corner
+     plus breathing room, including safe areas; fullscreen resets both. */
+  --ig-float-right: calc(max(5.875rem + 79px, 60px) + env(safe-area-inset-right, 0px));
+  --ig-float-top: calc(max(4rem, 120px) + 0.5rem + env(safe-area-inset-bottom, 0px));
 
   --ig-edge: rgb(255 255 255 / 0.08);
   --ig-edge-strong: rgb(255 255 255 / 0.14);
@@ -88,9 +84,6 @@
   color: var(--ig-text);
 }
 
-@media (min-width: 1024px) {
-  .field { --ig-float-top: calc(max(4rem, 128px) + 0.5rem); }
-}
 @media (max-width: 1023px) {
   .field { --ig-mobile-header: 62px; }
 }

@@ -15,6 +15,8 @@ import { OSPage, OSLayer } from '@/components/platform/os'
 import { getOperations } from '@/lib/atlas/operations'
 import { readInstagramGrowthPanels } from '@/lib/content-growth/instagram-read'
 import { InstagramGrowthCard } from './InstagramGrowthCard'
+import { readFamilyCreatorPolicyPreview } from '@/lib/content-growth/content-creator-policy-read'
+import { GrowthEngineAdvisoryCard } from './GrowthEngineAdvisoryCard'
 import { LiveRefresh } from '../activity/LiveRefresh'
 import {
   Clapperboard, Clock, Loader2, Send, CheckCircle2, XCircle, Eye,
@@ -41,9 +43,10 @@ export default async function AtlasOperations() {
 
   const db = createAdminClient()
   const allowedProjectIds = await getAllowedProjectIds(db, user.id)
-  const [o, instagramGrowth] = await Promise.all([
+  const [o, instagramGrowth, familyCreator] = await Promise.all([
     getOperations(db, allowedProjectIds),
     readInstagramGrowthPanels(db, allowedProjectIds),
+    readFamilyCreatorPolicyPreview(supabase, allowedProjectIds),
   ])
 
   const promptAttention = o.prompt.failed24h > 0
@@ -108,6 +111,7 @@ export default async function AtlasOperations() {
           <Metric icon={Sparkles}   color="text-yellow-400"  label="Leads" value={nf(o.familje.leads)} />
         </div>
         <InstagramGrowthCard panel={instagramGrowth['familje-stunden']} />
+        {familyCreator && <GrowthEngineAdvisoryCard projection={null} creatorPreview={familyCreator} />}
       </OSLayer>
 
       {/* ── GAINPILOT ──────────────────────────────────────────────────────── */}

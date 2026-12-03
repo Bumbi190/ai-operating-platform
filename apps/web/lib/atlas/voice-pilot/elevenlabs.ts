@@ -13,6 +13,16 @@ export async function availableSwedishVoices(signal: AbortSignal): Promise<Atlas
   if (novaId && ids.includes(novaId)) found.push(ATLAS_NOVA_VOICE.key)
   return found
 }
+// Separate from the Agent Office voice flag. This is the exact Swedish voice
+// André previously reviewed in Eleven v4 (PR #555), for Atlas call TTS only.
+const ATLAS_SANNA_CONVERSATIONAL_ID = '4xkUqaR9MYOJHoaC1Nak'
+
+export async function streamPinnedAtlasSanna(
+  ctx: Parameters<typeof streamAtlasSwedishVoice>[0], text: string, signal: AbortSignal,
+): Promise<Response> {
+  return streamAtlasSwedishVoice(ctx, text, ATLAS_SANNA_CONVERSATIONAL_ID, signal, { modelId: ATLAS_NOVA_ELEVEN_MODEL })
+}
+
 export async function streamSwedishSpeech(
   ctx: Parameters<typeof streamAtlasSwedishVoice>[0], text: string, voice: AtlasSwedishVoice, signal: AbortSignal,
 ): Promise<Response> {

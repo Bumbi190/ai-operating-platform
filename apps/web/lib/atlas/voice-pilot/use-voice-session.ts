@@ -7,7 +7,7 @@ import { forgetLocalVoiceIdentity } from '@/lib/atlas/voice-pilot/browser-voice-
 import { BrowserVoicePair, loopbackVoicePermission, serverSpeech } from '@/lib/atlas/voice-pilot/browser-voice-pair'
 import { createPcmSpeechPlayer } from '@/lib/atlas/voice-pilot/player'
 import { takeSpeechChunk } from '@/lib/atlas/voice-pilot/reply'
-import { isAtlasSwedishVoice, preferredAtlasVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
+import { isAtlasPinnedPlaybackVoice, isAtlasSwedishVoice, preferredAtlasVoice, type AtlasPinnedPlaybackVoice, type AtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 import { createMicSignalStore, type MicSignalStore } from '@/lib/atlas/voice-pilot/mic-diagnostics'
 import type { StreamEvent } from '@/lib/os/chat-shared'
 import { createClient } from '@/lib/supabase/client'
@@ -30,6 +30,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.snapshot, conversation.snapshot)
   const [voices, setVoices] = useState<{ key: AtlasSwedishVoice; label: string }[]>([])
   const [voice, setVoice] = useState<AtlasSwedishVoice>('anders')
+  const [pinnedVoice, setPinnedVoice] = useState<AtlasPinnedPlaybackVoice | null>(null)
   const [localOnly, setLocalOnly] = useState(false)
   const localOnlyRef = useRef(false)
   const [pairingRequired,setPairingRequired] = useState(false)
@@ -114,7 +115,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   function disconnectLocalVoice() {
     pairingAttempt.current++; pairingBusy.current=false; stopAll()
     const old = pairRef.current; pairRef.current=null
-    if (mounted.current && pairingRequiredRef.current) { setPaired(false); setPairing(false); setVoice('cillian') }
+    if (mounted.current && pairingRequiredRef.current) { setPaired(false); setPairing(false) }
     if (old) void old.disconnect()
   }
   async function connectLocalVoice():Promise<boolean> {
@@ -132,14 +133,14 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
       const client=new BrowserVoicePair((input,init)=>fetch(input,init), ready => {
         if (!mounted.current || attempt!==pairingAttempt.current) return
         setPaired(ready)
-        if (!ready && wasPaired) { stopAll(); setVoice('cillian'); setNotice('Den lokala rösten är frånkopplad. Ingen betald reservröst används.') }
+        if (!ready && wasPaired) { stopAll(); setNotice('Anslutningen till Hultgren tappades. Det valda röstläget ändras inte.') }
         wasPaired=ready
       })
       pairRef.current=client
       setNotice('Ansluter till Hultgren. Godkänn den lokala dialogen om den visas.')
       await client.connectAutomatic()
       if (!mounted.current || attempt!==pairingAttempt.current) { void client.disconnect(); return false }
-      setVoice('cillian');setNotice('')
+      setNotice('')
       return true
     } catch {
       if (mounted.current && attempt===pairingAttempt.current) {
@@ -184,7 +185,10 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
         if (data.localReady !== true) setNotice(pairingRequiredRef.current ? 'Tryck på Prata med Atlas för att ansluta till Hultgren.' : 'Den lokala rösten är inte startad. Ingen betald reservröst används.')
       }
       setVoices(found)
-      if (found.length) setVoice(preferredAtlasVoice(found))
+      const pinned = isAtlasPinnedPlaybackVoice(data.pinnedVoice) ? data.pinnedVoice : null
+      setPinnedVoice(pinned)
+      if (pinned) setVoice(pinned)
+      else if (found.length) setVoice(preferredAtlasVoice(found))
       else if (!localOnlyRef.current) setNotice('Uppläsning är inte tillgänglig. Du kan prata med Atlas och läsa svaret i chatten.')
       // The authorized catalogue may be empty while transcription still works.
       return true
@@ -399,7 +403,7 @@ export function useAtlasVoiceSession({ enabled = true, streamingAvailable = fals
   submitRef.current = submit
 
   const phase = speaking ? 'speaking' as const : sending || transcribing ? 'thinking' as const : listening ? 'listening' as const : 'idle' as const
-  return { snapshot, voices, voice, setVoice, localOnly, pairingRequired, paired, pairing, connectLocalVoice, disconnectLocalVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
+  return { snapshot, voices, voice, setVoice, pinnedVoice, localOnly, pairingRequired, paired, pairing, connectLocalVoice, disconnectLocalVoice, inputMode, setInputMode, measurements, pauseMs, setPauseMs, playbackMode, setPlaybackMode,
     outputBusy, listening, transcribing, timing, mic, micProblem, micSignalStore: micSignalStoreRef.current,
     micDevices, micDeviceId, opening, speaking, draft, reply, notice, sending, phase,
     active: mic || opening || outputBusy, sample,

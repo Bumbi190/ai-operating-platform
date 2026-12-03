@@ -9,7 +9,7 @@ vi.mock('@/lib/governance/execution-stop',()=>({GLOBAL_ONLY:{kind:'GLOBAL_ONLY'}
 import { POST } from '@/app/api/chat/tts/route'
 import { atlasLocalVoiceRequired,atlasVoiceLiveEnabled,atlasVoiceConversationEnabled } from '@/lib/atlas/voice-pilot/deployment'
 import { browserVoicePilotEnabled } from '@/lib/atlas/voice-pilot/local-voice'
-const request=()=>new Request('https://omniraos.se/api/chat/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Hej Atlas'})})
+const request=()=>new Request('https://app.omniraos.se/api/chat/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Hej Atlas'})})
 beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('ATLAS_LOCAL_VOICE_MODE','');vi.stubEnv('ATLAS_VOICE_STREAM_MODE','');vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('NODE_ENV','production');vi.stubEnv('VERCEL','1');vi.stubEnv('OPENAI_API_KEY','fixture-test-key');mock.auth.mockResolvedValue({ok:true,userId:'fixture'});mock.speech.mockResolvedValue(new Response(new Uint8Array([0,64]),{headers:{'Content-Type':'audio/mpeg'}}))})
 afterEach(()=>vi.unstubAllEnvs())
 describe('server-owned local voice release',()=>{
@@ -19,7 +19,7 @@ describe('server-owned local voice release',()=>{
     expect(atlasVoiceLiveEnabled()).toBe(true)
     expect(atlasVoiceConversationEnabled()).toBe(true)
     expect(browserVoicePilotEnabled(request())).toBe(true)
-    expect(browserVoicePilotEnabled(new Request('https://app.omniraos.se/api/chat/tts'))).toBe(false)
+    expect(browserVoicePilotEnabled(new Request('https://omniraos.se/api/chat/tts'))).toBe(false)
     expect(process.env.ATLAS_VOICE_STREAM_MODE).toBe('')
   })
   it('unknown mode fails closed even when old live flag is set',()=>{

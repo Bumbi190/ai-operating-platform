@@ -1,5 +1,7 @@
 'use client'
 
+import { AtlasSharedViewButton } from '@/components/platform/AtlasSharedViewButton'
+import type { AtlasChatImage } from '@/lib/atlas/shared-view'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
@@ -111,7 +113,7 @@ export function ChatClient({
     return {role:entry.kind==='user'?'user':'assistant',type:'text',content:entry.text} as TextMessage
   }):initialMessages
   const [input, setInput] = useState('')
-  const [image,setImage]=useState<{mediaType:'image/png'|'image/jpeg'|'image/webp';data:string;preview:string}|null>(null)
+  const [image,setImage]=useState<(AtlasChatImage & {preview:string})|null>(null)
   const [imageError,setImageError]=useState('')
   const attachImage=(file:File)=>{
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>4_000_000){setImageError('Använd PNG, JPG eller WebP under 4 MB.');return}
@@ -134,7 +136,7 @@ export function ChatClient({
     const text=(overrideText??input).trim()
     if((!text&&!image)||loading||!conversationId||!historyReadable)return
     setInput('')
-    const result=await controller.sendTurn({conversationId,text:text||'Beskriv bilden.',image:image?{mediaType:image.mediaType,data:image.data}:undefined,inputSource:'text',onEvent:event=>{
+    const result=await controller.sendTurn({conversationId,text:text||(image?.source==='shared_view'?'Vad ser du i vyn?':'Beskriv bilden.'),image:image?{mediaType:image.mediaType,data:image.data,source:image.source}:undefined,inputSource:'text',onEvent:event=>{
       if(event.event==='navigate'&&typeof event.href==='string'&&event.href.split('?')[0]!==pathname)router.push(event.href)
       if(event.event==='done'&&controller.snapshot().history.filter(m=>m.role==='user').length===1)router.refresh()
       if(event.event==='timing')setMode(event.reqType==='fast_path'?'fast_path':'atlas')
@@ -317,9 +319,10 @@ export function ChatClient({
       {/* Input */}
       <div className="shrink-0 px-4 pb-6 pt-2">
         <form onSubmit={handleSubmit}>
-          {image&&<div className="mb-2 flex items-center gap-2"><img src={image.preview} alt="Bifogad skärmbild" className="max-h-28 rounded border"/><button type="button" onClick={()=>setImage(null)}>Ta bort bild</button></div>}
+          {image&&<div className="mb-2 flex items-center gap-2"><img src={image.preview} alt="Bifogad bild" className="max-h-28 rounded border"/>{image.source==='shared_view'&&<span className="text-xs text-muted-foreground">Vald vy · skickas när du trycker på Skicka</span>}<button type="button" onClick={()=>setImage(null)}>Ta bort bild</button></div>}
           {imageError&&<p role="alert" className="text-xs text-red-400">{imageError}</p>}
           <label className="mb-2 inline-block cursor-pointer text-xs text-indigo-300">Bifoga bild <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e=>{const file=e.target.files?.[0];if(file)attachImage(file);e.target.value=''}}/></label>
+          <AtlasSharedViewButton key={conversationId} className="mb-2 ml-3 text-xs text-indigo-300 disabled:opacity-50" disabled={loading||!conversationId||!historyReadable} onCapture={setImage} onError={setImageError} />
           <div className="flex items-end gap-2 rounded-2xl border border-border bg-card px-4 py-3 focus-within:border-indigo-500/40 transition-colors">
             <textarea
               ref={inputRef}

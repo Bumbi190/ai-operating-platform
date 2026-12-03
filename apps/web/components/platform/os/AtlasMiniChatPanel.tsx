@@ -11,6 +11,8 @@ import Link from 'next/link'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { OMNIRA_MARK_POINTS } from '@/components/platform/OmniraLogo'
+import { AtlasSharedViewButton } from '@/components/platform/AtlasSharedViewButton'
+import type { AtlasChatImage } from '@/lib/atlas/shared-view'
 import { useAtlasConversation } from '@/lib/atlas/conversation/provider'
 import { useAtlas } from '@/lib/atlas/runtime'
 import {
@@ -67,7 +69,7 @@ export function AtlasMiniChatPanel({
     follow = useRef(true),
     draftRef = useRef(draft)
   draftRef.current = draft
-  const [image,setImage]=useState<{mediaType:'image/png'|'image/jpeg'|'image/webp';data:string;preview:string}|null>(null)
+  const [image,setImage]=useState<(AtlasChatImage & {preview:string})|null>(null)
   const attachImage=(file:File)=>{
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>4_000_000){setNotice('Bilden måste vara PNG, JPG eller WebP, högst 4 MB.');return}
     const reader=new FileReader()
@@ -161,7 +163,7 @@ export function AtlasMiniChatPanel({
   }, [frame.mobile])
   async function submit() {
     if ((!draft.trim()&&!image) || sending.current || snapshot.pending) return
-    const text = draft.trim()||'Beskriv bilden.',
+    const text = draft.trim()||(image?.source==='shared_view'?'Vad ser du i vyn?':'Beskriv bilden.'),
       id = snapshot.id,
       submittedImage = image,
       token = ++requestSeq.current
@@ -169,7 +171,7 @@ export function AtlasMiniChatPanel({
     setBusy(true)
     setNotice('')
     onDraftChange('')
-    const result = await controller.sendCompactText({ text, initialProjectId, image:submittedImage?{mediaType:submittedImage.mediaType,data:submittedImage.data}:undefined })
+    const result = await controller.sendCompactText({ text, initialProjectId, image:submittedImage?{mediaType:submittedImage.mediaType,data:submittedImage.data,source:submittedImage.source}:undefined })
     // Creating the first conversation changes snapshot.id and invalidates the
     // request token. A successful image send still needs to clear that exact
     // attachment, without clearing a different image attached meanwhile.
@@ -334,7 +336,7 @@ export function AtlasMiniChatPanel({
               alt="Bifogad bild"
               className={styles.attachmentThumb}
             />
-            <span className={styles.attachmentName}>Bild bifogad</span>
+            <span className={styles.attachmentName}>{image.source==='shared_view'?'Vald vy · skickas när du trycker på Skicka':'Bild bifogad'}</span>
             <button
               type="button"
               className={styles.removeImage}
@@ -369,6 +371,7 @@ export function AtlasMiniChatPanel({
           >
             <ImagePlus size={19} aria-hidden="true" />
           </button>
+          {!frame.mobile && <AtlasSharedViewButton className={styles.attachButton} iconOnly disabled={busy || snapshot.pending} onCapture={setImage} onError={setNotice} />}
           <textarea
             ref={editor}
             aria-label="Skriv till Atlas"

@@ -1,3 +1,4 @@
+import type { AtlasChatImage } from '../shared-view';
 import {decodeCalendarEffect,type CalendarChangedEffect} from '@/lib/calendar/stream-effect';
 import { buildChatRequestBody } from "@/lib/atlas/view-client";
 import {
@@ -68,7 +69,7 @@ type Turn = {
   conversationId: string;
   text: string;
   inputSource: "text" | "voice";
-  image?: {mediaType:"image/png"|"image/jpeg"|"image/webp";data:string};
+  image?: AtlasChatImage;
   visiblePlan?: PlanRevisionRef | null;
   buildContext?: BuildContext | null;
   onEvent?: (event: StreamEvent) => void;
@@ -132,7 +133,7 @@ export class AtlasConversationController {
     }
   }
 
-  async sendCompactText(input: {text: string; initialProjectId: string | null; image?: {mediaType:'image/png'|'image/jpeg'|'image/webp';data:string}}): Promise<TurnResult> {
+  async sendCompactText(input: {text: string; initialProjectId: string | null; image?: AtlasChatImage}): Promise<TurnResult> {
     const text = input.text.trim();
     if (!text || this.compactPending || this.active.pending) return {ok: false};
     const token = Symbol();

@@ -67,6 +67,10 @@ window.fetch = async (input, init) => {
   if (url === '/api/atlas/voice-pilot/speech' && !init?.method) {
     if (initialParams.has('slow-voices')) await new Promise(resolve => setTimeout(resolve, 1500))
     ;(window as any).voiceLookupsCompleted++; update()
+    if (initialParams.has('pinned-anders')) return Response.json({
+      localOnly: true, localReady: true, pairingRequired: false, pinnedVoice: 'premium-anders', premiumCapSek: 25,
+      voices: [{ key: 'premium-anders', label: 'Premium Anders (ElevenLabs)' }],
+    })
     return Response.json({ voices: [
     { key: 'anders', label: 'Anders · varm rikssvenska' }, { key: 'peter', label: 'Peter · naturlig skånska' },
   ] }) }
@@ -93,6 +97,7 @@ window.fetch = async (input, init) => {
       init.signal?.throwIfAborted()
       return Response.json({ text })
     }
+    ;(window as any).fixtureLatestSpeechVoice = JSON.parse(String(init.body)).voice
     speechRequests++; update()
     const bytes = new Uint8Array(24_000 * 2 * 3), view = new DataView(bytes.buffer)
     for (let i = 0; i < bytes.length / 2; i++) view.setInt16(i * 2, Math.sin(i * 2 * Math.PI * 440 / 24_000) * 600, true)

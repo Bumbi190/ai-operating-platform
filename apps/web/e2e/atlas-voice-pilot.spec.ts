@@ -673,7 +673,7 @@ test('a spoken view request attaches the current shared frame and never needs Se
       return stream
     } })
   })
-  await page.goto('/atlas/rosttest?shell=1&live=1')
+  await page.goto('/atlas/rosttest?shell=1&live=1&pinned-anders=1')
   await page.getByRole('button', { name: 'Håll chattsvar: på' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).voiceLookupsCompleted)).toBeGreaterThan(0)
   await page.getByRole('button', { name: 'Starta globalt samtal' }).click()
@@ -703,6 +703,7 @@ test('a spoken view request attaches the current shared frame and never needs Se
   expect(submitted.color[0]).toBeGreaterThan(170)
   expect(submitted.color[2]).toBeLessThan(60)
   await expect(page.getByRole('status').filter({ hasText: 'Talbegäranden: 1' })).toBeVisible({ timeout: 10000 })
+  expect(await page.evaluate(() => (window as any).fixtureLatestSpeechVoice)).toBe('premium-anders')
   await page.getByRole('button', { name: 'Avsluta globalt samtal' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).fakeVoiceView.stopped)).toBe(1)
 })

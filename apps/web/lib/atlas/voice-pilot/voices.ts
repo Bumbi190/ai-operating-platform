@@ -15,7 +15,19 @@ export const ATLAS_LOCAL_VOICES = {
 export function isLocalAtlasVoice(value: unknown): value is keyof typeof ATLAS_LOCAL_VOICES {
   return typeof value === 'string' && Object.hasOwn(ATLAS_LOCAL_VOICES, value)
 }
+export const ATLAS_PINNED_SANNA_PLAYBACK = 'premium-sanna' as const
+export const ATLAS_PINNED_ANDERS_PLAYBACK = 'premium-anders' as const
+export type AtlasPinnedPlaybackVoice = typeof ATLAS_PINNED_SANNA_PLAYBACK | typeof ATLAS_PINNED_ANDERS_PLAYBACK
+
+export function isAtlasPinnedPlaybackVoice(value: unknown): value is AtlasPinnedPlaybackVoice {
+  return value === ATLAS_PINNED_SANNA_PLAYBACK || value === ATLAS_PINNED_ANDERS_PLAYBACK
+}
+
+export function atlasPinnedPlaybackName(voice: AtlasPinnedPlaybackVoice) {
+  return voice === ATLAS_PINNED_ANDERS_PLAYBACK ? 'Anders' : 'Sanna'
+}
 export const ATLAS_PREMIUM_VOICES = {
+  [ATLAS_PINNED_SANNA_PLAYBACK]: { base: 'nova', label: 'Sanna · svensk (ElevenLabs)' },
   'premium-anders': { base: 'anders', label: 'Premium · Anders (ElevenLabs)' },
   'premium-peter': { base: 'peter', label: 'Premium · Peter (ElevenLabs)' },
 } as const
@@ -33,7 +45,8 @@ export function atlasVoiceLabel(voice: AtlasSwedishVoice): string {
 }
 /** Adult Nova is the preferred operator voice only when the server actually authorises it. */
 export function preferredAtlasVoice<T extends { key: AtlasSwedishVoice }>(available: readonly T[]): AtlasSwedishVoice {
-  return available.some(v => v.key === 'cillian') ? 'cillian'
+  return available.some(v => v.key === ATLAS_PINNED_SANNA_PLAYBACK) ? ATLAS_PINNED_SANNA_PLAYBACK
+    : available.some(v => v.key === 'cillian') ? 'cillian'
     : available.some(v => v.key === 'silent') ? 'silent'
     : available.some(v => v.key === 'nova') ? 'nova'
     : available.some(v => v.key === 'anders') ? 'anders'

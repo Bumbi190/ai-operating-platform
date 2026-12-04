@@ -20,6 +20,7 @@ const FAMILJE_SLUG  = 'familje-stunden'
 const GAINPILOT_SLUG = 'gainpilot'
 
 export interface PromptOps {
+  projectAvailable: boolean
   publishedToday: number
   waitingRender: number   // voiceover klar, render ej startad
   rendering: number       // render pågår
@@ -178,6 +179,7 @@ export async function getOperations(db: AnyDb, allowedProjectIds: string[]): Pro
     .sort((a, b) => new Date(b.published_at ?? 0).getTime() - new Date(a.published_at ?? 0).getTime())[0] ?? null
 
   const prompt: PromptOps = {
+    projectAvailable: !!promptId,
     publishedToday: promptScripts.filter(s => isPublished(s) && isToday(s.published_at)).length,
     waitingRender:  promptScripts.filter(s => String(s.voice_status) === 'ready' && ['none', 'generating_images'].includes(String(s.video_status)) && !isPublished(s)).length,
     rendering:      promptScripts.filter(s => String(s.video_status) === 'rendering').length,

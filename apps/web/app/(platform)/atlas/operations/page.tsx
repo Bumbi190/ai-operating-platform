@@ -11,6 +11,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAllowedProjectIds } from '@/lib/atlas/isolation'
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 import { OSPage, OSLayer } from '@/components/platform/os'
 import { getOperations } from '@/lib/atlas/operations'
 import { readInstagramGrowthPanels } from '@/lib/content-growth/instagram-read'
@@ -79,6 +80,11 @@ export default async function AtlasOperations() {
           <Metric icon={Eye} color="text-red-400"   label="YouTube-visningar"   value={nf(o.prompt.views.youtube)} />
           <Metric icon={Eye} color="text-blue-400"  label="Facebook-visningar"  value={nf(o.prompt.views.facebook)} />
         </div>
+        {o.prompt.projectAvailable && (
+          <Link href="/atlas/operations/the-prompt" prefetch={false} className="inline-block text-sm font-medium underline">
+            Kanalstatistik för The Prompt
+          </Link>
+        )}
         <InstagramGrowthCard panel={instagramGrowth['the-prompt']} />
         {o.prompt.latestPublished && (
           <div className="rounded-xl border border-border bg-card p-4 flex items-start gap-3">

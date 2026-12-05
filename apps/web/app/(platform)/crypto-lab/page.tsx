@@ -6,29 +6,16 @@
  */
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { readFile } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
-import os from 'node:os'
-import path from 'node:path'
+import { notFound } from 'next/navigation'
 import { OSPage } from '@/components/platform/os/OSPage'
-import { readOwnerPaperSnapshot } from '@/lib/crypto-lab/owner-snapshot'
+import { CryptoLiveGraph } from '@/components/platform/crypto-lab/CryptoLiveGraph'
+import { isPlatformOperatorEmail } from '@/lib/auth/platform-operator'
+import { createClient } from '@/lib/supabase/server'
+import { readAuthorizedPaperSnapshot } from '@/lib/crypto-lab/paper-snapshot'
+import { isTradeSnapshotFresh } from '@/lib/crypto-lab/live-view'
 
 export const metadata: Metadata = { title: 'Crypto Lab · Paper Trading · Omnira' }
 export const dynamic = 'force-dynamic'
-type Opinion = { name: string; verdict: string; strength?: number; evidence?: Record<string, number> }
-type AgentReport = { signal: string; observedAt: string; agents: Opinion[] }
-type PaperPosition = { id: string; symbol: string; qty: number; entryPrice: number; stopPrice: number; targetPrice: number; openedAt: string }
-type PaperTrade = { id: string; symbol: string; pnlUsd: number; reason: string; closedAt: string; feesUsd: number }
-type PaperEvent = { seq: number; type: string; at: string; payload: { symbol?: string; reason?: string }; previousHash?: string; hash?: string }
-type PaperState = {
-  mode: 'PAPER_ONLY'; strategy: string; updatedAt: string; cashUsd: number; startingEquityUsd: number
-  halted: boolean; haltReason: string | null; runs: number; lastError: string | null
-  positions: Record<string, PaperPosition>; trades: PaperTrade[]; journal: PaperEvent[]
-  latestQuotes: Record<string, { bid: number; ask: number }>; agents: Record<string, AgentReport>
-  closedTradesTotal?: number
-  equitySamples?: Array<{at:string;equityUsd:number}>
-  report?: {elapsedDays:number;coveragePct:number;returnPct:number|null;maxObservedDrawdownPct:number;modeledClosedFeesUsd:number;comparable:boolean}
-}
 const usd = (n: number) => new Intl.NumberFormat('sv-SE', { style:'currency',currency:'USD',maximumFractionDigits:2 }).format(n)
 const number = (n: number) => new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 8 }).format(n)
 const localTime = (value: string) => new Date(value).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm'})
@@ -61,35 +48,16 @@ function PaperEquityChart({samples}:{samples:Array<{at:string;equityUsd:number}>
   </div>
 }
 
-async function snapshot(): Promise<PaperState | null> {
-  // The pilot has zero credentials and intentionally refuses cloud filesystem reads.
-  if (process.env.VERCEL || process.env.OMNIRA_CRYPTO_READ_CLOUD==='true') {
-    return await readOwnerPaperSnapshot()
-  }
-  const dir=process.env.OMNIRA_CRYPTO_LAB_DIR ||
-    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'.local','share'),'Omnira','CryptoLab')
-  try{
-    const input=JSON.parse(await readFile(path.join(dir,'paper-state-v1.json'),'utf8')) as PaperState
-    if (input?.mode!=='PAPER_ONLY' || !Array.isArray(input?.journal)) return null
-    let previousHash='GENESIS'
-    for (let i=0;i<input.journal.length;i++) {
-      const event=input.journal[i]
-      const {hash,...body}=event
-      if (event.seq!==i+1 || event.previousHash!==previousHash ||
-        createHash('sha256').update(JSON.stringify(body)).digest('hex')!==hash) return null
-      previousHash=hash
-    }
-    return input
-  }catch{return null}
-}
 export default async function CryptoLabPage() {
-  const state=await snapshot()
+  const db = await createClient()
+  const { data: { user }, error } = await db.auth.getUser()
+  if (error || !user || !isPlatformOperatorEmail(user.email)) notFound()
+  const state = await readAuthorizedPaperSnapshot(db, user.id)
   const equity=state ? state.cashUsd+Object.values(state.positions).reduce(
     (sum,p)=>sum+p.qty*(state.latestQuotes[p.symbol]?.bid ?? 0),0) : 0
   const pnl=state?equity-state.startingEquityUsd:0
   const recent=state?.journal.slice(-8).reverse() || []
-  const freshnessMs=state?Date.now()-new Date(state.updatedAt).getTime():Infinity
-  const stale=state && (!Number.isFinite(freshnessMs)||freshnessMs>150*60*1000)
+  const stale = state && !isTradeSnapshotFresh(state.updatedAt)
   return <OSPage density="comfortable">
     <div className="flex flex-wrap justify-between gap-4 items-start">
       <div>
@@ -102,6 +70,7 @@ export default async function CryptoLabPage() {
         <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-200">PAPER ONLY</span>
       </div>
     </div>
+    <CryptoLiveGraph />
     {!state ? <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-6">
       <h2 className="font-semibold text-lg text-amber-200">Ingen verifierad demostatistik tillgänglig</h2>
       <p className="text-sm text-slate-300 mt-2">Crypto Lab väntar på en bekräftad privat synkronisering eller lokal demojournal. Ingen riktig handel är ansluten. Det visas aldrig påhittade resultat.</p>
@@ -156,7 +125,7 @@ export default async function CryptoLabPage() {
         </div>
       </section>
       <section className="space-y-3">
-        <h2 className="text-xl font-semibold text-white">Öppna demopositioner</h2>
+        <h2 className="text-xl font-semibold text-white">{stale ? 'Senast bekräftade öppna demopositioner' : 'Öppna demopositioner'}</h2>
         {Object.keys(state.positions).length===0?<p className="text-sm text-slate-400">Inga positioner. Systemet öppnar bara när reglerna ger klartecken.</p>:
           <div className="grid md:grid-cols-2 gap-4">{Object.values(state.positions).map(p=><div key={p.id} className="rounded-xl border border-white/10 p-5 space-y-2 text-sm">
             <p className="font-semibold text-lg text-white">{p.symbol}</p>

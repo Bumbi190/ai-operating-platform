@@ -16,6 +16,7 @@ import {
   Sparkles,
   PanelsTopLeft,
   TrendingUp,
+  ChartCandlestick,
   type LucideIcon,
 } from 'lucide-react'
 import type { DestinationId } from '@/lib/nav/registry'
@@ -55,7 +56,7 @@ export type VNextNavGroupId = 'atlas' | 'arbete' | 'intelligens' | 'system'
 
 export interface VNextNavItem {
   /** Stable identity, and the registry destination where one exists. */
-  id: DestinationId | 'system' | 'planning' | 'projects' | 'office'
+  id: DestinationId | 'system' | 'planning' | 'projects' | 'office' | 'crypto_lab'
   label: string
   href: string
   icon: LucideIcon
@@ -76,6 +77,16 @@ export interface VNextNavGroup {
   label: string
   items: readonly VNextNavItem[]
 }
+
+/** Private demo workspace, shown only when the server opts in the operator. */
+export const CRYPTO_LAB_NAV_ITEM = {
+  id: 'crypto_lab', label: 'Crypto Lab', href: '/crypto-lab', icon: ChartCandlestick, desktop: true, mobile: true,
+} as const satisfies VNextNavItem
+
+/** Top-level shortcuts, shared by the desktop and mobile menus. */
+export const VNEXT_QUICK_NAV_HREFS: readonly string[] = [
+  '/dashboard', '/projects', '/atlas/office', '/calendar', CRYPTO_LAB_NAV_ITEM.href,
+]
 
 export const VNEXT_NAV: readonly VNextNavGroup[] = [
   {
@@ -139,13 +150,16 @@ export function vnextNavItems(): VNextNavItem[] {
 }
 
 /** Items for one surface. Layout filtering only — never an access decision. */
-export function vnextNavItemsFor(surface: 'desktop' | 'mobile'): VNextNavItem[] {
-  return vnextNavItems().filter((item) => item[surface])
+export function vnextNavItemsFor(surface: 'desktop' | 'mobile', showCryptoLab = false): VNextNavItem[] {
+  return vnextNavGroupsFor(surface, showCryptoLab).flatMap((group) => group.items)
 }
 
 /** Groups for one surface, with empty groups dropped. */
-export function vnextNavGroupsFor(surface: 'desktop' | 'mobile'): VNextNavGroup[] {
+export function vnextNavGroupsFor(surface: 'desktop' | 'mobile', showCryptoLab = false): VNextNavGroup[] {
   return VNEXT_NAV
-    .map((group) => ({ ...group, items: group.items.filter((item) => item[surface]) }))
+    .map((group) => {
+      const items = showCryptoLab && group.id === 'arbete' ? [...group.items, CRYPTO_LAB_NAV_ITEM] : group.items
+      return { ...group, items: items.filter((item) => item[surface]) }
+    })
     .filter((group) => group.items.length > 0)
 }

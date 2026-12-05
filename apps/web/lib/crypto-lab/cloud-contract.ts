@@ -1,6 +1,8 @@
 // Crypto Lab is PAPER-ONLY. A signed-in user may READ their own snapshot.
 // Only a dedicated device bearer token may submit a summary to the admin RPC.
 // Keep this validation separate from the trading engine.
+import { validPrice } from './live-view'
+
 export const CLOUD_SNAPSHOT_SCHEMA = 1 as const
 export const CLOUD_STRATEGY = 'crypto-consensus-v1.0' as const
 
@@ -23,7 +25,7 @@ export interface CloudSnapshot {
   lastError: string | null
   latestSource: string | null
   latestQuotes: Record<string, { bid: number; ask: number }>
-  agents: Record<string, { signal: string; observedAt: string; agents: CloudAgent[] }>
+  agents: Record<string, { signal: string; observedAt: string; breakoutWatchPrice?: number; agents: CloudAgent[] }>
   positions: Record<string, { id: string; symbol: string; qty: number; entryPrice: number; stopPrice: number; targetPrice: number; openedAt: string }>
   closedTradesTotal: number
   trades: Array<{ id: string; symbol: string; closedAt: string; pnlUsd: number; feesUsd: number; reason: string }>
@@ -91,6 +93,7 @@ export function validateCloudSubmission(
   for(const [symbol,entry] of Object.entries(p.agents)){
     if(!allowedSymbols.has(symbol)||!object(entry)||!Array.isArray(entry.agents)||
       entry.agents.length>5||!validIso(entry.observedAt)||
+      (entry.breakoutWatchPrice !== undefined && !validPrice(entry.breakoutWatchPrice)) ||
       !['WAIT','ENTER_LONG'].includes(String(entry.signal)))
       throw new Error('INVALID_PAPER_AGENT')
     for(const a of entry.agents){
@@ -106,8 +109,9 @@ export function validateCloudSubmission(
   }
   for(const [symbol,entry] of Object.entries(p.positions)){
     if(!allowedSymbols.has(symbol)||!object(entry)||entry.symbol!==symbol||
-      !finite(entry.qty)||entry.qty<=0||!finite(entry.entryPrice)||
-      !finite(entry.stopPrice)||!finite(entry.targetPrice)||
+      !finite(entry.qty)||entry.qty<=0||!validPrice(entry.entryPrice)||
+      !validPrice(entry.stopPrice)||!validPrice(entry.targetPrice)||
+      entry.stopPrice>=entry.entryPrice||entry.entryPrice>=entry.targetPrice||
       !validIso(entry.openedAt))
       throw new Error('INVALID_PAPER_POSITION')
   }

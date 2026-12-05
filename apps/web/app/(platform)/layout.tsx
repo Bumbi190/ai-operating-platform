@@ -16,6 +16,7 @@ import { atlasLocalVoiceRequired } from '@/lib/atlas/voice-pilot/deployment'
 import { atlasVoiceConversationEntryEnabled } from '@/lib/atlas/voice-pilot/entry'
 import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
 import { resolveOrganizationReadScope } from '@/lib/auth/organization-project-read'
+import { isPlatformOperatorEmail } from '@/lib/auth/platform-operator'
 import { OPERATOR_DISPLAY_NAME } from '@/lib/atlas/identity'
 import { AtlasProjectReturnShortcut } from '@/components/platform/vnext/AtlasProjectReturnShortcut'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
@@ -71,6 +72,7 @@ export default async function PlatformLayout({
     : null
   const isCollaborator = organizationScope?.role.active
     && organizationScope.role.role === 'collaborator'
+  const showCryptoLab = !isCollaborator && isPlatformOperatorEmail(user.email)
   const displayProjectIds = isCollaborator ? [...organizationScope.projectIds] : ownedProjectIds
   const scopedProjectIds = scopeProjectFilter(displayProjectIds)
   const allowedProjects = new Set(displayProjectIds)
@@ -297,6 +299,7 @@ export default async function PlatformLayout({
           recentConversations={conversations}
           uiGeneration={uiGeneration}
           readOnly={Boolean(isCollaborator)}
+          showCryptoLab={showCryptoLab}
         />
 
         {/* ─── Column 2 · Operating Canvas (fluid 1fr) ──────────────────── */}
@@ -357,7 +360,7 @@ export default async function PlatformLayout({
               sits in normal flow, so nothing is overlapped or obscured, and CSS
               alone hides it from 1024px up. */}
           <ShellMobileNav uiGeneration={uiGeneration}>
-            <AtlasMobileNav />
+            <AtlasMobileNav showCryptoLab={showCryptoLab} />
           </ShellMobileNav>
 
           {/* ─── Breadcrumbs ───────────────────────────────────────────────

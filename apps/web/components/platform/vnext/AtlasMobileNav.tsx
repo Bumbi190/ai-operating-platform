@@ -4,7 +4,7 @@ import { AtlasInboxNotice } from './AtlasInboxNotice'
 import { MobileMenuLink } from './MobileMenuLink'
 import { Menu } from 'lucide-react'
 import { OmniraMark } from '@/components/platform/OmniraLogo'
-import { vnextNavItemsFor } from '@/lib/nav/vnext-nav'
+import { VNEXT_QUICK_NAV_HREFS, vnextNavItemsFor } from '@/lib/nav/vnext-nav'
 import styles from './AtlasHomeVNext.module.css'
 
 /**
@@ -22,9 +22,10 @@ import styles from './AtlasHomeVNext.module.css'
  * but never lists individual projects. ProjectRail and ProjectCoverGallery remain the
  * canonical project selection surfaces; no private destination list is added.
  */
-const PRIMARY_LINKS = vnextNavItemsFor('mobile')
-
-export function AtlasMobileNav() {
+export function AtlasMobileNav({ showCryptoLab = false }: { showCryptoLab?: boolean }) {
+  const links = vnextNavItemsFor('mobile', showCryptoLab)
+  const quickLinks = links.filter(item => VNEXT_QUICK_NAV_HREFS.includes(item.href))
+  const moreLinks = links.filter(item => !VNEXT_QUICK_NAV_HREFS.includes(item.href))
   return (
     <header data-shell-mobile-nav className={styles.mobileHeader}>
       <Link href="/dashboard?ui=vnext" className={styles.mobileBrand} aria-label="Omnira hem">
@@ -39,10 +40,10 @@ export function AtlasMobileNav() {
           <span>Meny</span>
         </summary>
         <nav aria-label="Huvudnavigation">
-          {PRIMARY_LINKS.filter(item => ['overview','projects','office','calendar'].includes(item.id)).map(item =>
+          {quickLinks.map(item =>
             item.id==='office' ? <OfficeShortcut key={item.id}>{item.label}</OfficeShortcut> :
             <MobileMenuLink key={item.id} href={item.href}>{item.label}</MobileMenuLink>)}
-          <details><summary>Mer</summary>{PRIMARY_LINKS.filter(item => !['overview','projects','office','calendar'].includes(item.id)).map(item =>
+          <details><summary>Mer</summary>{moreLinks.map(item =>
             <MobileMenuLink key={item.id} href={item.href}>{item.label}</MobileMenuLink>)}</details>
         </nav>
       </details>

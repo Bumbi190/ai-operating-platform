@@ -35,6 +35,12 @@ test('read-only upload is bounded and retains integrity evidence',()=>{
   assert.equal(payload.journal.at(-1).seq,original.journal.at(-1).seq)
   assert.ok(!JSON.stringify(payload).includes('SUPABASE_SERVICE_ROLE_KEY'))
 })
+test('exports observed breakout reference without exporting the full agent evidence',()=>{
+  const payload=serializePaperSnapshot(original)
+  const breakout=original.agents['BTC/USD'].agents.find(a=>a.name==='Breakout Agent')
+  assert.equal(payload.agents['BTC/USD'].breakoutWatchPrice,breakout.evidence.priorHigh)
+  assert.ok(payload.agents['BTC/USD'].agents.every(agent=>!('evidence' in agent)))
+})
 test('tampered source journal cannot be uploaded',()=>{
   const modified=structuredClone(original)
   modified.journal[0].type='TAMPERED'

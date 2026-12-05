@@ -29,9 +29,12 @@ export function serializePaperSnapshot(input){
   const agents={}
   for(const [symbol,entry] of Object.entries(state.agents)){
     if(!['BTC/USD','ETH/USD'].includes(symbol))throw new Error('UNKNOWN_PAPER_SYMBOL')
+    const priorHigh=entry.agents.find((a)=>a.name==='Breakout Agent')?.evidence?.priorHigh
     agents[symbol]={
       signal:String(entry.signal),
       observedAt:iso(entry.observedAt),
+      ...(Number.isFinite(priorHigh)&&priorHigh>0&&priorHigh<1_000_000_000
+        ? {breakoutWatchPrice:cleanNumber(priorHigh)} : {}),
       agents:entry.agents.map((a)=>({name:String(a.name),verdict:String(a.verdict)})),
     }
   }

@@ -49,6 +49,17 @@ describe('Crypto Lab cloud read/write boundaries',()=>{
     const bad=sample();bad.payload.pnlUsd=4000
     expect(()=>validateCloudSubmission(bad,Date.parse(now))).toThrow()
   })
+  it('accepts a measured breakout reference and rejects incorrect trade levels',()=>{
+    const candidate=sample()
+    Object.assign(candidate.payload.agents['BTC/USD'], {breakoutWatchPrice:90000})
+    Object.assign(candidate.payload.positions, {'BTC/USD':{symbol:'BTC/USD',id:'test',qty:1,openedAt:now,entryPrice:90000,stopPrice:89100,targetPrice:91800}})
+    expect(()=>validateCloudSubmission(candidate,Date.parse(now))).not.toThrow()
+    const bad=structuredClone(candidate)
+    Object.assign(bad.payload.positions, {'BTC/USD':{...((bad.payload.positions as Record<string,object>)['BTC/USD']),stopPrice:91000}})
+    expect(()=>validateCloudSubmission(bad,Date.parse(now))).toThrow('INVALID_PAPER_POSITION')
+    Object.assign(candidate.payload.agents['BTC/USD'], {breakoutWatchPrice:0})
+    expect(()=>validateCloudSubmission(candidate,Date.parse(now))).toThrow('INVALID_PAPER_AGENT')
+  })
   it('rejects oversized history, unsupported symbols and untrusted hash',()=>{
     const oversized=sample()
     oversized.payload.equitySamples=Array.from({length:721},(_,i)=>({

@@ -59,3 +59,10 @@ node scripts/crypto-lab/cloud/sync.mjs
 - Bygget innehåller de dynamiska sidorna /crypto-lab och /api/crypto-lab/ingest. Normal TypeScript-kontroll och riktade tester godkända.
 - Startpushen av den nya grenen skapade ingen preview därför att Vercel-projektets *Ignored Build Step* stoppar en preview-branch utan associerat pull request-ID. GitHub PR #668 är nu skapat som **draft**. Skyddsinställningen i Vercel har inte ändrats.
 - Release är **inte** godkänd enbart av ett lokalt bygge. Kräver faktisk preview, inloggad owner-read, riktiga fel- och säkerhetstester i målmiljön och separat godkännande av produktionsaktivering.
+
+## Meny och livegraf i preview
+
+- **Crypto Lab** ligger separat från Axels Trading i Omniras dator- och mobilmenyer för verifierad plattformsoperatör. Samma operatörskontroll gäller sidan och det nya skrivskyddade API:t. Cloudläsning är fortfarande RLS-bunden till den inloggade ägaren.
+- Grafen hämtar offentliga femminutersljus från Kraken ungefär var 30:e sekund medan fliken är synlig. Demostatistik, plan och position hämtas separat från den timvisa körningens senaste verifierade sammanfattning. Gammal demodata märks tydligt och används inte som en aktuell plan.
+- Aktiv simulering ritas med faktisk ingång, stop-loss och mål från demojournalen. En plan är en bevakningsreferens från den senaste lämpliga agentanalysen, aldrig en väntande order. Äldre snapshots utan referensen stöds men ger inte en plan.
+- Grafens automatiska läsning aktiverar inte molnuppladdningen. På Hultgren kan en lokal operatörssession läsa den verifierade lokala journalen direkt. I preview kräver aktuella positioner och bevakningsplaner nyare snapshots från en separat godkänd synk; skydd och produktionsflaggor ändras inte av grafen.

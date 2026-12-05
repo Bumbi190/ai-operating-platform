@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { vnextNavItemsFor } from '@/lib/nav/vnext-nav'
@@ -9,6 +9,9 @@ import * as React from 'react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
+import { Sidebar } from '@/components/platform/Sidebar'
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/crypto-lab', useRouter: () => ({}) }))
 
 ;(globalThis as unknown as { React: typeof React }).React = React
 
@@ -38,12 +41,12 @@ describe('mobile nav · portfolio quick jump', () => {
       .map((id) => resolveDestination(id as never)!.href)
     const current = vnextNavItemsFor('mobile').map((i) => i.href)
     expect(original.every((href) => current.includes(href))).toBe(true)
-    expect(original).toEqual(current.filter((href) => href !== '/projects' && href !== '/build' && href !== '/dashboard' && href !== '/calendar' && href !== '/settings'))
+    expect(original).toEqual(current.filter((href) => ['/atlas', '/chat', '/approvals', '/agent-activity', '/memory'].includes(href)))
   })
 
   it('includes the builder and portfolio index, never an individual project', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
+      '/dashboard', '/atlas', '/atlas/office', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
     ])
     expect(vnextNavItemsFor('mobile').map((i) => i.href).filter((href) => href.startsWith('/projects/'))).toEqual([])
   })
@@ -66,12 +69,39 @@ describe('mobile nav · portfolio quick jump', () => {
     expect(markup).toMatch(/href="\/projects"[^>]*>Projekt<\/a>/)
     expect(markup.match(/href="\/projects"/g)).toHaveLength(1)
   })
+
+  it('renders exactly one Crypto Lab shortcut above Mer for the opted-in operator', () => {
+    const operator = renderToStaticMarkup(createElement(AtlasMobileNav, { showCryptoLab: true }))
+    const other = renderToStaticMarkup(createElement(AtlasMobileNav))
+    expect(operator).toMatch(/href="\/crypto-lab"[^>]*>Crypto Lab<\/a>/)
+    expect(operator.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(operator.indexOf('href="/crypto-lab"')).toBeLessThan(operator.indexOf('<summary>Mer</summary>'))
+    expect(other).not.toContain('href="/crypto-lab"')
+  })
+})
+
+describe('Crypto Lab · desktop quick jump', () => {
+  it('renders exactly one active vNext link before Mer', () => {
+    const markup = renderToStaticMarkup(createElement(Sidebar, { projects: [], showCryptoLab: true }))
+    expect(markup.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(markup).toMatch(/aria-current="page" data-active="true" href="\/crypto-lab"/)
+    expect(markup.indexOf('href="/crypto-lab"')).toBeLessThan(markup.indexOf('>Mer</summary>'))
+  })
+
+  it('keeps the existing legacy list for everyone else and never shows the private link in read-only mode', () => {
+    const markup = renderToStaticMarkup(createElement(Sidebar, { projects: [], uiGeneration: 'legacy', showCryptoLab: true }))
+    const readOnly = renderToStaticMarkup(createElement(Sidebar, { projects: [], showCryptoLab: true, readOnly: true }))
+    const other = renderToStaticMarkup(createElement(Sidebar, { projects: [] }))
+    expect(markup.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(readOnly).not.toContain('href="/crypto-lab"')
+    expect(other).not.toContain('href="/crypto-lab"')
+  })
 })
 
 describe('mobile nav · identity is now canonical', () => {
   it('uses the desktop labels, including the portfolio quick jump', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.label)).toEqual([
-      'Översikt', 'Atlas', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
+      'Översikt', 'Atlas', 'Omnira Office', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
     ])
   })
 
@@ -127,7 +157,7 @@ describe('mobile nav · scope was not broadened', () => {
 describe('mobile nav · the component consumes the model', () => {
   it('imports the canonical model and no longer builds its own list', () => {
     expect(MOBILE).toContain("from '@/lib/nav/vnext-nav'")
-    expect(MOBILE).toContain("vnextNavItemsFor('mobile')")
+    expect(MOBILE).toContain("vnextNavItemsFor('mobile', showCryptoLab)")
     expect(MOBILE).not.toContain('resolveDestination')
   })
 

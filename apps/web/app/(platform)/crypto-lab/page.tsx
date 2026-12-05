@@ -11,26 +11,61 @@ import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { OSPage } from '@/components/platform/os/OSPage'
+import { readOwnerPaperSnapshot } from '@/lib/crypto-lab/owner-snapshot'
 
 export const metadata: Metadata = { title: 'Crypto Lab · Paper Trading · Omnira' }
 export const dynamic = 'force-dynamic'
-type Opinion = { name: string; verdict: string; strength: number; evidence: Record<string, number> }
+type Opinion = { name: string; verdict: string; strength?: number; evidence?: Record<string, number> }
 type AgentReport = { signal: string; observedAt: string; agents: Opinion[] }
 type PaperPosition = { id: string; symbol: string; qty: number; entryPrice: number; stopPrice: number; targetPrice: number; openedAt: string }
 type PaperTrade = { id: string; symbol: string; pnlUsd: number; reason: string; closedAt: string; feesUsd: number }
-type PaperEvent = { seq: number; type: string; at: string; payload: { symbol?: string; reason?: string }; previousHash: string; hash: string }
+type PaperEvent = { seq: number; type: string; at: string; payload: { symbol?: string; reason?: string }; previousHash?: string; hash?: string }
 type PaperState = {
   mode: 'PAPER_ONLY'; strategy: string; updatedAt: string; cashUsd: number; startingEquityUsd: number
   halted: boolean; haltReason: string | null; runs: number; lastError: string | null
   positions: Record<string, PaperPosition>; trades: PaperTrade[]; journal: PaperEvent[]
   latestQuotes: Record<string, { bid: number; ask: number }>; agents: Record<string, AgentReport>
+  closedTradesTotal?: number
+  equitySamples?: Array<{at:string;equityUsd:number}>
+  report?: {elapsedDays:number;coveragePct:number;returnPct:number|null;maxObservedDrawdownPct:number;modeledClosedFeesUsd:number;comparable:boolean}
 }
 const usd = (n: number) => new Intl.NumberFormat('sv-SE', { style:'currency',currency:'USD',maximumFractionDigits:2 }).format(n)
 const number = (n: number) => new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 8 }).format(n)
 const localTime = (value: string) => new Date(value).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm'})
+
+function PaperEquityChart({samples}:{samples:Array<{at:string;equityUsd:number}>}){
+  if(samples.length<2)return <p className="text-sm text-slate-400">Vi väntar på fler observerade timvärden.</p>
+  const points=samples.slice(-720).filter(s=>Number.isFinite(s.equityUsd))
+  if(points.length<2)return <p className="text-sm text-slate-400">För få godkända mätpunkter.</p>
+  const low=Math.min(...points.map(s=>s.equityUsd))
+  const high=Math.max(...points.map(s=>s.equityUsd))
+  const spread=Math.max(high-low,1)
+  const width=800,height=180
+  const path=points.map((s,i)=>{
+    const x=(i/Math.max(1,points.length-1))*width
+    const y=height-12-((s.equityUsd-low)/spread)*(height-24)
+    return (i===0?'M':'L')+x.toFixed(2)+','+y.toFixed(2)
+  }).join(' ')
+  return <div className="rounded-2xl bg-slate-900/70 border border-white/10 p-4">
+    <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-slate-400">
+      <span>{localTime(points[0].at)}</span>
+      <span>{points.length} uppmätta timvärden · Senast {localTime(points.at(-1)!.at)}</span>
+    </div>
+    <svg viewBox={`${0} ${0} ${width} ${height}`} role="img"
+      aria-label="Observerat virtuellt portföljvärde över tid" className="w-full h-auto">
+      <path d={path} fill="none" stroke="#22d3ee" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+    <div className="flex justify-between gap-2 pt-2 text-xs text-slate-400">
+      <span>Min {usd(low)}</span><span>Max {usd(high)}</span>
+    </div>
+  </div>
+}
+
 async function snapshot(): Promise<PaperState | null> {
   // The pilot has zero credentials and intentionally refuses cloud filesystem reads.
-  if (process.env.VERCEL) return null
+  if (process.env.VERCEL || process.env.OMNIRA_CRYPTO_READ_CLOUD==='true') {
+    return await readOwnerPaperSnapshot()
+  }
   const dir=process.env.OMNIRA_CRYPTO_LAB_DIR ||
     path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'.local','share'),'Omnira','CryptoLab')
   try{
@@ -68,8 +103,8 @@ export default async function CryptoLabPage() {
       </div>
     </div>
     {!state ? <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-6">
-      <h2 className="font-semibold text-lg text-amber-200">Väntar på lokal körning</h2>
-      <p className="text-sm text-slate-300 mt-2">Den här förhandsvisningen visar endast en verifierbar lokal journal. På molnserver krävs en separat privat databasintegration före aktivering. Den visar aldrig påhittade resultat.</p>
+      <h2 className="font-semibold text-lg text-amber-200">Ingen verifierad demostatistik tillgänglig</h2>
+      <p className="text-sm text-slate-300 mt-2">Crypto Lab väntar på en bekräftad privat synkronisering eller lokal demojournal. Ingen riktig handel är ansluten. Det visas aldrig påhittade resultat.</p>
       <code className="text-xs text-slate-300 block mt-4 break-all">node scripts/crypto-lab/cli.mjs tick</code>
     </div> : <>
       <div className="flex flex-wrap gap-3 text-xs">
@@ -86,11 +121,27 @@ export default async function CryptoLabPage() {
           ['Totalt virtuellt värde',usd(equity)],
           ['Resultat sedan start',usd(pnl)],
           ['Virtuella likvida medel',usd(state.cashUsd)],
-          ['Avslutade demotrades',String(state.trades.length)],
+          ['Avslutade demotrades',String(state.closedTradesTotal ?? state.trades.length)],
         ].map(([label,value])=><div key={label} className="rounded-2xl border border-white/10 bg-slate-900/70 p-5">
           <p className="text-xs text-slate-400">{label}</p><p className="text-xl md:text-2xl text-white font-semibold mt-2">{value}</p>
         </div>)}
       </div>
+      {state.report && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          ['Timtäckning',state.report.coveragePct.toFixed(2)+' %'],
+          ['Maximal observerad nedgång',state.report.maxObservedDrawdownPct.toFixed(2)+' %'],
+          ['Simulerade avslutsavgifter',usd(state.report.modeledClosedFeesUsd)],
+          ['Utvärderingsperiod',state.report.elapsedDays.toFixed(1)+' dagar'],
+        ].map(([label,value])=><div key={label} className="rounded-xl border border-white/10 p-4">
+          <p className="text-xs text-slate-400">{label}</p>
+          <p className="text-base text-white font-semibold mt-1">{value}</p>
+        </div>)}
+      </div>}
+      {!!state.equitySamples?.length && <section className="space-y-3">
+        <h2 className="text-xl font-semibold text-white">Demokontots historik</h2>
+        <PaperEquityChart samples={state.equitySamples}/>
+        <p className="text-xs text-slate-500">Historiken visar uppmätt simulerat portföljvärde, inte en avkastningsprognos.</p>
+      </section>}
       {state.haltReason && <div className="rounded-xl bg-red-950/30 border border-red-500/30 p-4 text-sm text-red-200">Kill switch: {state.haltReason}</div>}
       <section className="space-y-3">
         <h2 className="text-xl font-semibold text-white">Analysagenter</h2>

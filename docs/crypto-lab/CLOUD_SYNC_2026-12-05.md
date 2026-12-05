@@ -51,3 +51,11 @@ node scripts/crypto-lab/cloud/sync.mjs
 - Förväntad datastorlek: ~35 kB per snapshot, en överföring per timme när aktiverat, en overwritad rad per ägare.
 - Remote build/deploy kan använda redan befintlig Vercel-kvot; gör inte obevakade massbyggen eller extra abonnemang.
 - Hosted Next.js i projektet är pinnat till 14.2.29 och npm ger en säkerhetsvarning. Separat uppgradering/granskning bör ske inför bredare produktionsutökning.
+
+## 5 december – verifierad integrationsgrind
+
+- Strikt migrationsguard testad mot den faktiska produktionsledgern: **PASS**, 183 kanoniska SQL-filer / 169 enforced / 206 unika registrerade namn, inga okända eller dubbla. De 14 frysta grandfathered- och 30 legacy-reglerna är oförändrade.
+- Lokal fullständig Next.js-produktionsbyggning: **PASS** med enbart projektets publika Supabase-URL/anon-nyckel som temporära processvariabler. Ingen service-role-nyckel behövde kopieras till lokal dator eller Git.
+- Bygget innehåller de dynamiska sidorna /crypto-lab och /api/crypto-lab/ingest. Normal TypeScript-kontroll och riktade tester godkända.
+- Startpushen av den nya grenen skapade ingen preview därför att Vercel-projektets *Ignored Build Step* stoppar en preview-branch utan associerat pull request-ID. GitHub PR #668 är nu skapat som **draft**. Skyddsinställningen i Vercel har inte ändrats.
+- Release är **inte** godkänd enbart av ett lokalt bygge. Kräver faktisk preview, inloggad owner-read, riktiga fel- och säkerhetstester i målmiljön och separat godkännande av produktionsaktivering.

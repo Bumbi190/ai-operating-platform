@@ -131,17 +131,19 @@ describe('vnext nav · surface filtering is layout, not authorization', () => {
     for (const item of vnextNavItemsFor('mobile')) expect(desktop.has(item.href)).toBe(true)
   })
 
-  it('only adds Crypto Lab to both quick menus when the shell opts in', () => {
+  it('adds two distinct trading links to both quick menus only when the shell opts in', () => {
     for (const surface of ['desktop', 'mobile'] as const) {
       const base = vnextNavItemsFor(surface)
       const optedIn = vnextNavItemsFor(surface, true)
       const lab = optedIn.filter((item) => item.href === '/crypto-lab')
       expect(lab).toHaveLength(1)
       expect(lab[0].label).toBe('Crypto Lab')
-      expect(base).toEqual(optedIn.filter((item) => item.href !== '/crypto-lab'))
-      expect(optedIn.some((item) => item.href === '/trading')).toBe(false)
+      const axel = optedIn.filter((item) => item.href === '/trading')
+      expect(axel).toHaveLength(1)
+      expect(axel[0].label).toBe('Axels Trading')
+      expect(base).toEqual(optedIn.filter((item) => !['/trading', '/crypto-lab'].includes(item.href)))
     }
-    expect(VNEXT_QUICK_NAV_HREFS).toContain('/crypto-lab')
+    expect(VNEXT_QUICK_NAV_HREFS).toEqual(expect.arrayContaining(['/trading', '/crypto-lab']))
   })
 
   it('models no permissions, roles or scopes', () => {

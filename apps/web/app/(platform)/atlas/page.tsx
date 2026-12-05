@@ -56,7 +56,7 @@ export default async function AtlasHome({ searchParams }: AtlasHomeProps) {
   if (isVNext(generation)) {
     const model = await loadAtlasHomeViewModel()
     if (!model) redirect('/login')
-    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showCryptoLab={isPlatformOperatorEmail(user.email)} />
+    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showTradingLinks={isPlatformOperatorEmail(user.email)} />
   }
 
 

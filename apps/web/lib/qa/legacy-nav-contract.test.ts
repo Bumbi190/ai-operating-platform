@@ -158,7 +158,7 @@ describe('legacy nav · shell still renders the pieces that are not data', () =>
     // C5 renders sections. Legacy is exactly one section, still fed by the
     // frozen definition and still headed "Operationer" — no groups for legacy.
     expect(SIDEBAR).toMatch(
-      /\[\{\s*id:\s*'operations',\s*label:\s*'Operationer',\s*items:\s*includeCryptoLab \? \[\.\.\.globalNav, CRYPTO_LAB_NAV_ITEM\] : globalNav\s*\}\]/,
+      /\[\{\s*id:\s*'operations',\s*label:\s*'Operationer',\s*items:\s*includeTradingLinks \? \[\.\.\.globalNav, \.\.\.TRADING_NAV_ITEMS\] : globalNav\s*\}\]/,
     )
     expect(SIDEBAR).not.toMatch(/const\s+globalNav\s*=\s*\[/)
   })

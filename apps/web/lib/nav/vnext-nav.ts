@@ -69,6 +69,7 @@ export interface VNextNavItem {
   mobile: boolean
   /** Marks the single home destination, styled distinctly by the shell. */
   primary?: boolean
+  detail?: string
 }
 
 export interface VNextNavGroup {
@@ -78,14 +79,23 @@ export interface VNextNavGroup {
   items: readonly VNextNavItem[]
 }
 
+/** Independent trading surfaces. Shell visibility is not route authorization. */
+export const AXEL_TRADING_NAV_ITEM = {
+  id: 'trading', label: 'Axels Trading', href: '/trading', icon: TrendingUp, desktop: true, mobile: true,
+  detail: 'Axels strategi · futures',
+} as const satisfies VNextNavItem
+
 /** Private demo workspace, shown only when the server opts in the operator. */
 export const CRYPTO_LAB_NAV_ITEM = {
   id: 'crypto_lab', label: 'Crypto Lab', href: '/crypto-lab', icon: ChartCandlestick, desktop: true, mobile: true,
+  detail: 'Demo · BTC och ETH',
 } as const satisfies VNextNavItem
+
+export const TRADING_NAV_ITEMS = [AXEL_TRADING_NAV_ITEM, CRYPTO_LAB_NAV_ITEM] as const
 
 /** Top-level shortcuts, shared by the desktop and mobile menus. */
 export const VNEXT_QUICK_NAV_HREFS: readonly string[] = [
-  '/dashboard', '/projects', '/atlas/office', '/calendar', CRYPTO_LAB_NAV_ITEM.href,
+  '/dashboard', '/projects', '/atlas/office', '/calendar', ...TRADING_NAV_ITEMS.map(item => item.href),
 ]
 
 export const VNEXT_NAV: readonly VNextNavGroup[] = [
@@ -150,15 +160,15 @@ export function vnextNavItems(): VNextNavItem[] {
 }
 
 /** Items for one surface. Layout filtering only — never an access decision. */
-export function vnextNavItemsFor(surface: 'desktop' | 'mobile', showCryptoLab = false): VNextNavItem[] {
-  return vnextNavGroupsFor(surface, showCryptoLab).flatMap((group) => group.items)
+export function vnextNavItemsFor(surface: 'desktop' | 'mobile', showTradingLinks = false): VNextNavItem[] {
+  return vnextNavGroupsFor(surface, showTradingLinks).flatMap((group) => group.items)
 }
 
 /** Groups for one surface, with empty groups dropped. */
-export function vnextNavGroupsFor(surface: 'desktop' | 'mobile', showCryptoLab = false): VNextNavGroup[] {
+export function vnextNavGroupsFor(surface: 'desktop' | 'mobile', showTradingLinks = false): VNextNavGroup[] {
   return VNEXT_NAV
     .map((group) => {
-      const items = showCryptoLab && group.id === 'arbete' ? [...group.items, CRYPTO_LAB_NAV_ITEM] : group.items
+      const items = showTradingLinks && group.id === 'arbete' ? [...group.items, ...TRADING_NAV_ITEMS] : group.items
       return { ...group, items: items.filter((item) => item[surface]) }
     })
     .filter((group) => group.items.length > 0)

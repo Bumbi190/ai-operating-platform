@@ -72,7 +72,7 @@ export default async function PlatformLayout({
     : null
   const isCollaborator = organizationScope?.role.active
     && organizationScope.role.role === 'collaborator'
-  const showCryptoLab = !isCollaborator && isPlatformOperatorEmail(user.email)
+  const showTradingLinks = !isCollaborator && isPlatformOperatorEmail(user.email)
   const displayProjectIds = isCollaborator ? [...organizationScope.projectIds] : ownedProjectIds
   const scopedProjectIds = scopeProjectFilter(displayProjectIds)
   const allowedProjects = new Set(displayProjectIds)
@@ -299,7 +299,7 @@ export default async function PlatformLayout({
           recentConversations={conversations}
           uiGeneration={uiGeneration}
           readOnly={Boolean(isCollaborator)}
-          showCryptoLab={showCryptoLab}
+          showTradingLinks={showTradingLinks}
         />
 
         {/* ─── Column 2 · Operating Canvas (fluid 1fr) ──────────────────── */}
@@ -360,7 +360,7 @@ export default async function PlatformLayout({
               sits in normal flow, so nothing is overlapped or obscured, and CSS
               alone hides it from 1024px up. */}
           <ShellMobileNav uiGeneration={uiGeneration}>
-            <AtlasMobileNav showCryptoLab={showCryptoLab} />
+            <AtlasMobileNav showTradingLinks={showTradingLinks} />
           </ShellMobileNav>
 
           {/* ─── Breadcrumbs ───────────────────────────────────────────────

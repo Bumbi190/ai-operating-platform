@@ -29,7 +29,7 @@ import {
   shouldRenderSettingsFooter,
   sidebarProjectsFor,
 } from '@/lib/nav/sidebar-visibility'
-import { CRYPTO_LAB_NAV_ITEM, VNEXT_QUICK_NAV_HREFS, vnextNavGroupsFor } from '@/lib/nav/vnext-nav'
+import { TRADING_NAV_ITEMS, VNEXT_QUICK_NAV_HREFS, vnextNavGroupsFor } from '@/lib/nav/vnext-nav'
 
 interface Project {
   id: string
@@ -53,8 +53,8 @@ interface SidebarProps {
   uiGeneration?: OmniraUiGeneration
   /** Presentation only: route viewer to audited organization read pages. */
   readOnly?: boolean
-  /** Private demo shortcut, resolved server-side from the operator session. */
-  showCryptoLab?: boolean
+  /** Trading workspace shortcuts, enabled by the verified operator session. */
+  showTradingLinks?: boolean
 }
 
 
@@ -65,7 +65,7 @@ export function Sidebar({
   recentConversations = [],
   uiGeneration = DEFAULT_UI_GENERATION,
   readOnly = false,
-  showCryptoLab = false,
+  showTradingLinks = false,
 }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -79,14 +79,14 @@ export function Sidebar({
   // already inside is not duplication and stays.
   // vNext reads the canonical model — approved IA, approved order, and the
   // source both surfaces will share. Legacy stays pinned to its frozen list.
-  const includeCryptoLab = showCryptoLab && !readOnly
+  const includeTradingLinks = showTradingLinks && !readOnly
   const navSections: ReadonlyArray<{
     id: string
     label: string
     items: ReadonlyArray<{ href: string; label: string; icon: LucideIcon; primary?: boolean }>
   }> = isVNextShell
-    ? vnextNavGroupsFor('desktop', includeCryptoLab)
-    : [{ id: 'operations', label: 'Operationer', items: includeCryptoLab ? [...globalNav, CRYPTO_LAB_NAV_ITEM] : globalNav }]
+    ? vnextNavGroupsFor('desktop', includeTradingLinks)
+    : [{ id: 'operations', label: 'Operationer', items: includeTradingLinks ? [...globalNav, ...TRADING_NAV_ITEMS] : globalNav }]
   const compact = isVNextShell && !readOnly
   const quickItems = VNEXT_QUICK_NAV_HREFS.flatMap(path => navSections.flatMap(group => group.items).filter(item => item.href === path))
   const showSettingsFooter = shouldRenderSettingsFooter(uiGeneration)

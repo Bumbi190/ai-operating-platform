@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 
 /** Close the native menu before Next.js starts client-side navigation. */
@@ -17,8 +18,9 @@ export function closeMobileMenuOnNavigation(link: HTMLAnchorElement): void {
  * consume the canonical navigation model. This also closes on a same-page tap.
  */
 export function MobileMenuLink({ href, children }: { href: string; children: ReactNode }) {
+  const active = usePathname() === href
   return (
-    <Link href={href} onClick={(event) => closeMobileMenuOnNavigation(event.currentTarget)}>
+    <Link href={href} aria-current={active ? 'page' : undefined} onClick={(event) => closeMobileMenuOnNavigation(event.currentTarget)}>
       {children}
     </Link>
   )

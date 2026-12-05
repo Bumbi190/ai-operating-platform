@@ -19,13 +19,13 @@ import styles from './AtlasHomeVNext.module.css'
  * proportions from a laptop to a 49" ultrawide. The backdrop fills whatever is
  * left around it.
  */
-export function AtlasHomeVNext({ model, collaboratorReadOnly = false, voiceHref, showCryptoLab = false }: { model: AtlasHomeViewModel; collaboratorReadOnly?: boolean; voiceHref?: string; showCryptoLab?: boolean }) {
+export function AtlasHomeVNext({ model, collaboratorReadOnly = false, voiceHref, showTradingLinks = false }: { model: AtlasHomeViewModel; collaboratorReadOnly?: boolean; voiceHref?: string; showTradingLinks?: boolean }) {
   return (
     <div className={styles.page}>
       <div className={styles.backdropNebula} aria-hidden="true" />
       <AtlasStarfield className={styles.backdropStars} />
       <div className={styles.backdropVignette} aria-hidden="true" />
-      <AtlasMobileNav showCryptoLab={showCryptoLab && !collaboratorReadOnly} />
+      <AtlasMobileNav showTradingLinks={showTradingLinks && !collaboratorReadOnly} />
       <div className={styles.stageFrame}>
         <div className={styles.stage}>
           <AtlasCommandCore readOnly={collaboratorReadOnly} voiceHref={voiceHref} />

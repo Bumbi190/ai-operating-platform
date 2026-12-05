@@ -107,8 +107,11 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // no bypass, no migration ledger mutation, no data changes.
 // Calendar run linking is additive and enforced; the target ledger must contain calendar_run_link.
 // Atlas Sanna speech adds one required migration. No bypass or grandfathering.
-export const EXPECTED_CANONICAL_SQL_COUNT = 182
-export const EXPECTED_ENFORCED_COUNT = 168
+// Crypto Lab owner-only paper snapshot: one additional enforced canonical migration,
+// applied as ledger 20261205110950_crypto_paper_owner_snapshots_20261205.
+// Frozen grandfathered/legacy sets and SHA-256 commitments remain unchanged.
+export const EXPECTED_CANONICAL_SQL_COUNT = 183
+export const EXPECTED_ENFORCED_COUNT = 169
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

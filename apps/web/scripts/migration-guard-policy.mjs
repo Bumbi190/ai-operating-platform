@@ -83,8 +83,35 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Handlarbörsen SCB lead-review table applied 2026-10-28 as
 // ledger 20261028072659_handlarborsen_scb_review_only_candidates.
 // Both the newly merged calendar migration and this SCB migration are enforced.
-export const EXPECTED_CANONICAL_SQL_COUNT = 163
-export const EXPECTED_ENFORCED_COUNT = 149
+// Owner-only, RLS-guarded HB research archive applied 2026-10-29
+// (ledger version 20261029065156, canonical file committed in PR #584).
+// An additive enforced migration: 163/149 -> 164/150. No bypass or grandfathering.
+// Owner cross-chat context APPLIED 20261031145817. Source-only reconciliation of
+// two parallel Harvey migrations already APPLIED 20261031120736 / 20261031120804.
+// Their exact SQL body hashes were matched to the production ledger before inclusion.
+// Source-only reconciliation, 2026-11-13: WebBuilder prospects SQL was ALREADY
+// applied in production as ledger 20261109111500_webbuilder_prospects. The exact
+// canonical source (file 20261108094559_) has SHA-256
+// 03dfd37e3749030523094dbdbca20b86a54b410b7be4acfa79f2ed6592b6014c
+// matching the CRLF-normalized applied statement. No SQL replay, history edit,
+// legacy allowlist expansion, emergency override, or frozen baseline adjustment.
+// Office visit sessions is applied as ledger 20261113122811; canonical filename unchanged.
+// Office step activity adds one enforced migration; local only until separately approved apply.
+// Reconciled with the already-applied Family social migration restored in PR #638.
+// Workflow reservation adds one further enforced, pending migration.
+// 2026-11-21 source-only reconciliation: atlas_bedrock_pooled_gross_cap_20261121
+// is ALREADY applied in production as ledger version 20261121090418.
+// The exact 12617-byte applied SQL was restored as canonical source with
+// SHA-256 6b2c7486824c757ee60629a55b658385478e5b066d3084ac4f30c4738a813204.
+// 179/165 -> 180/166. NO SQL replay, no legacy/grandfathered expansion,
+// no bypass, no migration ledger mutation, no data changes.
+// Calendar run linking is additive and enforced; the target ledger must contain calendar_run_link.
+// Atlas Sanna speech adds one required migration. No bypass or grandfathering.
+// Crypto Lab owner-only paper snapshot: one additional enforced canonical migration,
+// applied as ledger 20261205110950_crypto_paper_owner_snapshots_20261205.
+// Frozen grandfathered/legacy sets and SHA-256 commitments remain unchanged.
+export const EXPECTED_CANONICAL_SQL_COUNT = 183
+export const EXPECTED_ENFORCED_COUNT = 169
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([
@@ -319,3 +346,7 @@ export function evaluateAppliedMigrationLedger(appliedNames, repositoryState) {
 // The Prompt news review remains one additional enforced, unapplied migration; frozen 14/30 unchanged.
 
 // Integrated maind3f9fcc: news-review source already applied; calendar remains pending. Canonical148/enforced134; frozen14/30 unchanged.
+
+// Nov1 owner-approved Nova campaign rollout: human_story_exact_claim is source-only
+// reconciliation of live ledger20261031204433 (SHA256 a7ffd88a4b1881b3173e4dfe98af5d6d6ea1d7bb47b0c09411954cbd698a32e6).
+// social_campaign_preparation is the only new apply. Frozen14/30 lists unchanged.

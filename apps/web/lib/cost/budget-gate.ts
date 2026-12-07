@@ -82,6 +82,7 @@ export type SpendRefusal =
 export type BudgetScope =
   | 'project_daily' | 'project_weekly' | 'project_monthly'
   | 'global_daily'  | 'global_weekly'  | 'global_monthly'
+  | 'atlas_premium_voice_monthly'
 
 export interface SpendVerdict {
   /** Whether the caller may proceed, AFTER applying the enforcement flag. */

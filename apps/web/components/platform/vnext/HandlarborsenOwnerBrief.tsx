@@ -16,6 +16,11 @@ function sectionCount(section: Pick<CommandCenterSection<unknown>, 'state' | 'to
 function reportStatus(report: MarketplaceReport): { headline: string; detail: string; tone: 'ok' | 'warning' | 'neutral' } {
   if (report.state === 'ok' && report.latest) {
     const latest = report.latest
+    if (latest.dataScope !== 'production_excluding_quarantined_test') return {
+      headline: 'Historisk statistik inkluderar testdata',
+      detail: 'Rapporten kan inte verifiera antal riktiga bilhandlare. Öppna revisionsunderlaget för råvärden.',
+      tone: 'warning',
+    }
     return {
       headline: latest.freshness === 'stale' ? `Rapporten är äldre än ${STALE_AFTER_HOURS} timmar` : 'Senaste rapporten är sparad',
       detail: `${formatStockholm(latest.observedAt)} · ${COMPLETENESS_LABELS[latest.completeness].toLowerCase()} datakvalitet`,
@@ -67,7 +72,10 @@ export function HandlarborsenOwnerBrief({ model, report }: { model: BriefModel; 
         </div>
         <span className={styles.readOnly}>Underlag för dina beslut</span>
       </div>
-      <a className={styles.link} href="/projects/handlarborsen/competitors">Öppna Konkurrentspanaren</a>
+      <div className={styles.links}>
+        <Link className={styles.link} href="/projects/handlarborsen/lead-finder">Öppna Lead Finder <ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link className={styles.link} href="/projects/handlarborsen/competitors">Öppna Konkurrentspanaren <ArrowUpRight size={15} aria-hidden="true" /></Link>
+      </div>
 
       <div className={styles.cards}>
         <article className={styles.card}>

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { OfficeShortcut } from './overview/OfficeShortcut'
 import { collaboratorNavHref } from '@/lib/auth/collaborator-navigation'
 import { usePathname, useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
@@ -28,7 +29,7 @@ import {
   shouldRenderSettingsFooter,
   sidebarProjectsFor,
 } from '@/lib/nav/sidebar-visibility'
-import { vnextNavGroupsFor } from '@/lib/nav/vnext-nav'
+import { TRADING_NAV_ITEMS, VNEXT_QUICK_NAV_HREFS, vnextNavGroupsFor } from '@/lib/nav/vnext-nav'
 
 interface Project {
   id: string
@@ -52,6 +53,8 @@ interface SidebarProps {
   uiGeneration?: OmniraUiGeneration
   /** Presentation only: route viewer to audited organization read pages. */
   readOnly?: boolean
+  /** Trading workspace shortcuts, enabled by the verified operator session. */
+  showTradingLinks?: boolean
 }
 
 
@@ -62,6 +65,7 @@ export function Sidebar({
   recentConversations = [],
   uiGeneration = DEFAULT_UI_GENERATION,
   readOnly = false,
+  showTradingLinks = false,
 }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -75,13 +79,16 @@ export function Sidebar({
   // already inside is not duplication and stays.
   // vNext reads the canonical model — approved IA, approved order, and the
   // source both surfaces will share. Legacy stays pinned to its frozen list.
+  const includeTradingLinks = showTradingLinks && !readOnly
   const navSections: ReadonlyArray<{
     id: string
     label: string
     items: ReadonlyArray<{ href: string; label: string; icon: LucideIcon; primary?: boolean }>
   }> = isVNextShell
-    ? vnextNavGroupsFor('desktop')
-    : [{ id: 'operations', label: 'Operationer', items: globalNav }]
+    ? vnextNavGroupsFor('desktop', includeTradingLinks)
+    : [{ id: 'operations', label: 'Operationer', items: includeTradingLinks ? [...globalNav, ...TRADING_NAV_ITEMS] : globalNav }]
+  const compact = isVNextShell && !readOnly
+  const quickItems = VNEXT_QUICK_NAV_HREFS.flatMap(path => navSections.flatMap(group => group.items).filter(item => item.href === path))
   const showSettingsFooter = shouldRenderSettingsFooter(uiGeneration)
   const showGlobalProjectList = shouldRenderGlobalProjectList(uiGeneration)
   const sidebarProjects = sidebarProjectsFor(uiGeneration, projects, activeSlug)
@@ -174,7 +181,19 @@ export function Sidebar({
 
         {/* Operations */}
         <div className="space-y-5">
-          {navSections.map((section) => (
+          {compact && quickItems.map(item => {
+            const Icon = item.icon
+            const content = <><Icon size={17} aria-hidden="true" />{item.label}</>
+            const classes = cn('nav-pill ease-os',vnextStyles.navItem)
+            return item.href === '/atlas/office' ? <OfficeShortcut key={item.href} className={classes}>{content}</OfficeShortcut>
+              : <Link key={item.href} className={classes} aria-current={pathname === item.href ? 'page' : undefined} data-active={pathname === item.href}
+                  href={item.primary ? item.href+'?ui=vnext' : item.href}>{content}</Link>
+          })}
+          {compact && <details className="px-3"><summary className="cursor-pointer py-2">Mer</summary><div className="grid gap-1">
+            {navSections.flatMap(group=>group.items).filter(item=>!VNEXT_QUICK_NAV_HREFS.includes(item.href)).map(item=>
+              <Link key={item.href} className={cn('nav-pill',vnextStyles.navItem)} href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.label}</Link>)}
+          </div></details>}
+          {!compact && navSections.map((section) => (
           <div key={section.id}>
           <p className="px-3 mb-3 eyebrow !text-[9px] !text-faint">
             {section.label}

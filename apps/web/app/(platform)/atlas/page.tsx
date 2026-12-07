@@ -23,7 +23,7 @@ import { atlasVoiceConversationEntryEnabled } from '@/lib/atlas/voice-pilot/entr
 import { NightlyFindings } from '@/components/platform/os/NightlyFindings'
 import { AgenticButton } from '@/components/platform/os'
 import { getMorningBugDigest } from '@/lib/bugs/digest'
-import { resolvePlatformOperator } from '@/lib/auth/platform-operator'
+import { isPlatformOperatorEmail, resolvePlatformOperator } from '@/lib/auth/platform-operator'
 import { AlertTriangle, ArrowRight, Clock } from 'lucide-react'
 import { loadAtlasHomeViewModel } from '@/lib/atlas/home-view-model'
 import { AtlasHomeVNext } from '@/components/platform/vnext/AtlasHomeVNext'
@@ -56,7 +56,7 @@ export default async function AtlasHome({ searchParams }: AtlasHomeProps) {
   if (isVNext(generation)) {
     const model = await loadAtlasHomeViewModel()
     if (!model) redirect('/login')
-    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} />
+    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showTradingLinks={isPlatformOperatorEmail(user.email)} />
   }
 
 

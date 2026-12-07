@@ -1,9 +1,11 @@
 'use client'
 
+import { atlasPinnedPlaybackName } from '@/lib/atlas/voice-pilot/voices'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { MessageCircle, Mic, MicOff, Minus, PhoneOff, Send } from 'lucide-react'
 import type { AtlasVoiceSession } from '@/lib/atlas/voice-pilot/use-voice-session'
+import { LocalVoicePairingControls } from './LocalVoicePairingControls'
 import { isAtlasSwedishVoice } from '@/lib/atlas/voice-pilot/voices'
 import { createMicSignalStore, type MicSignalStore } from '@/lib/atlas/voice-pilot/mic-diagnostics'
 import styles from './AtlasVoicePanel.module.css'
@@ -47,7 +49,9 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
 
   const micOn = s.mic || s.opening
   const muteLabel = micOn ? 'Muta mikrofonen' : s.micProblem ? 'Återanslut mikrofonen' : 'Slå på mikrofonen'
-  const voiceLabel = s.voice === 'nova' ? 'Nova' : s.voices.find(v => v.key === s.voice)?.label ?? 'Atlas'
+  const assistantName = s.localOnly ? 'Atlas' : 'Nova'
+  const pinnedName = s.pinnedVoice ? atlasPinnedPlaybackName(s.pinnedVoice) : null
+  const voiceLabel = pinnedName ? 'Atlas · ' + pinnedName : s.localOnly ? 'Atlas' : s.voice === 'nova' ? 'Nova' : s.voices.find(v => v.key === s.voice)?.label ?? 'Atlas'
   const status = s.transcribing ? 'Tolkar det du sa' : s.speaking ? 'Pratar' : s.sending ? 'Arbetar'
     : s.opening ? 'Startar mikrofonen' : s.listening ? 'Lyssnar' : micOn ? 'Redo att lyssna'
     : s.micProblem ? 'Återanslut mikrofon' : 'Mikrofonen är mutad'
@@ -86,28 +90,29 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
     </header>
     {runtimeNotice && <p className={styles.notice} role="alert">{runtimeNotice}</p>}
     {s.notice && <p className={styles.notice} role="alert">{s.notice}</p>}
+    {s.pinnedVoice && !s.voices.some(v => v.key === s.pinnedVoice) && <p className={styles.notice}>{pinnedName} kan inte läsa upp svaret just nu. Du får det i text, utan byte av röst.</p>}
     {s.micProblem && s.micProblem !== s.notice && <p className={styles.notice} role="alert">{s.micProblem}</p>}
     <div ref={messages} className={styles.messages} aria-live="polite">
-      {!s.snapshot.history.length && !s.snapshot.pending && <p className={styles.empty}>Säg något till Nova, eller skriv här. Samtalet fortsätter när du minimerar chatten och navigerar i Omnira.</p>}
+      {!s.snapshot.history.length && !s.snapshot.pending && <p className={styles.empty}>Säg något till {assistantName}, eller skriv här. Samtalet fortsätter när du minimerar chatten och navigerar i Omnira.</p>}
       {s.snapshot.history.map((message, i) => <div key={i} className={message.role === 'user' ? styles.userMessage : styles.atlasMessage}>
         <small>{message.role === 'user' ? 'Du' : voiceLabel}</small>
         <p>{message.content}</p>
       </div>)}
-      {s.snapshot.pending && <p className={styles.pending}>{s.reply || 'Nova arbetar…'}</p>}
+      {s.snapshot.pending && <p className={styles.pending}>{s.reply || assistantName + ' arbetar…'}</p>}
       {s.snapshot.testDataReviews.length > 0 && s.snapshot.id && <p className={styles.review}>
         {s.snapshot.testDataReviews.length} granskning(ar) väntar. <Link href={'/chat/' + s.snapshot.id}>Öppna i hela chatten</Link>
       </p>}
     </div>
     <form className={styles.composer} onSubmit={e => { e.preventDefault(); void s.submitDraft() }}>
-      <label className={styles.visuallyHidden} htmlFor="atlas-shared-voice-draft">Skriv till Nova</label>
+      <label className={styles.visuallyHidden} htmlFor="atlas-shared-voice-draft">Skriv till {assistantName}</label>
       <textarea id="atlas-shared-voice-draft" value={s.draft}
-        onChange={e => s.editDraft(e.target.value)} rows={2} placeholder="Skriv till Nova…" />
+        onChange={e => s.editDraft(e.target.value)} rows={2} placeholder={`Skriv till ${assistantName}…`} />
       <button type="submit" aria-label="Skicka meddelande" title="Skicka meddelande"
         disabled={s.sending || s.snapshot.pending || !s.draft.trim()}><Send size={18} /></button>
     </form>
     <details className={styles.voiceSettings}>
       <summary>Mikrofontest</summary>
-      <p>Prata normalt. Staplarna vid Nova ska röra sig när mikrofonen får ljud. Om de inte gör det, prova en annan mikrofon här.</p>
+      <p>Prata normalt. Staplarna vid {assistantName} ska röra sig när mikrofonen får ljud. Om de inte gör det, prova en annan mikrofon här.</p>
       <label htmlFor="atlas-shared-mic-device">Välj mikrofon</label>
       <select id="atlas-shared-mic-device" value={s.micDeviceId}
         onChange={e => s.selectMicDevice(e.currentTarget.value)}>
@@ -119,16 +124,19 @@ export function AtlasVoicePanel({ session: s, minimized, onMinimize, onShow, onC
         <input type="checkbox" id="atlas-headphones-barge-in"
           checked={s.playbackMode === 'headphones'}
           onChange={e => s.setCallAudioMode(e.currentTarget.checked ? 'headphones' : 'speakers')} />
-        Jag använder hörlurar – låt mig avbryta Nova genom att börja prata
+        Jag använder hörlurar – låt mig avbryta {assistantName} genom att börja prata
       </label>
-      <p>Med högtalare blockeras tal under Novas svar för att hon inte ska lyssna på sin egen röst.</p>
+      <p>Med högtalare blockeras tal under {assistantName}s svar för att undvika återkoppling.</p>
     </details>
+    <LocalVoicePairingControls session={s} />
     <details className={styles.voiceSettings}>
       <summary>Byt röst</summary>
+      {s.localOnly && !s.pinnedVoice && <p>Ekonomi: lokalt utan röst-API-avgifter. Premium är ett aktivt val, med högst 50 kr/månad när det är aktiverat. Taligenkänningen förblir lokal.</p>}
+      {s.pinnedVoice && <p>{pinnedName} (ElevenLabs) är fast uppläsningsröst. Mikrofonen tolkas lokalt.</p>}
       <label htmlFor="atlas-shared-voice-select">Röst</label>
       <select id="atlas-shared-voice-select"
         value={s.voices.some(v => v.key === s.voice) ? s.voice : ''}
-        disabled={!s.voices.length || s.sending || s.snapshot.pending}
+        disabled={Boolean(s.pinnedVoice) || !s.voices.length || s.sending || s.snapshot.pending}
         onChange={e => {
           const selected = e.currentTarget.value
           if (!isAtlasSwedishVoice(selected) || !s.voices.some(v => v.key === selected)) return

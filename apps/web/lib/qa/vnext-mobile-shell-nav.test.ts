@@ -79,7 +79,7 @@ describe('CASE A — Atlas Home has exactly one, not two', () => {
   })
 
   it('because Atlas Home renders its own', () => {
-    expect(ATLAS_HOME).toContain('<AtlasMobileNav />')
+    expect(ATLAS_HOME).toContain('<AtlasMobileNav showTradingLinks={showTradingLinks && !collaboratorReadOnly} />')
     expect((ATLAS_HOME.match(/<AtlasMobileNav\b/g) ?? []).length).toBe(1)
   })
 
@@ -169,7 +169,7 @@ describe('NAVIGATION CONTRACT — the canonical model is the only source', () =>
   const mobile = vnextNavItemsFor('mobile')
 
   it('the nav renders the canonical mobile model, not a private list', () => {
-    expect(MOBILE_NAV).toContain("vnextNavItemsFor('mobile')")
+    expect(MOBILE_NAV).toContain("vnextNavItemsFor('mobile', showTradingLinks)")
     expect(MOBILE_NAV).toContain("from '@/lib/nav/vnext-nav'")
   })
 
@@ -192,7 +192,7 @@ describe('NAVIGATION CONTRACT — the canonical model is the only source', () =>
     // portfolio destination, not a list of user-specific projects. Other
     // desktop-only destinations like /revenue and /planning stay hidden.
     expect(mobile.map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
+      '/dashboard', '/atlas', '/atlas/office', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
     ])
     expect(mobile.map((i) => i.href)).not.toContain('/revenue')
     expect(mobile.map((i) => i.href)).not.toContain('/planning')
@@ -204,13 +204,14 @@ describe('NAVIGATION CONTRACT — the canonical model is the only source', () =>
   })
 
   it('keeps its accessible labels and a real tap target', () => {
-    expect(MOBILE_NAV).toContain('aria-label="Öppna huvudnavigation"')
+    expect(MOBILE_NAV).toContain('aria-label="Huvudmeny"')
     expect(MOBILE_NAV).toContain('aria-label="Huvudnavigation"')
     expect(MOBILE_NAV).toContain('aria-label="Omnira hem"')
     // <details>/<summary> is keyboard- and touch-operable without JS, which
     // matters because this is the surface for people who have neither ⌘K nor a
     // sidebar.
-    expect(MOBILE_NAV).toContain('<details')
+    expect(MOBILE_NAV).toContain('<MobileMenuDisclosure')
+    expect(read('components/platform/vnext/MobileMenuDisclosure.tsx')).toContain('<details')
     expect(MOBILE_NAV).toContain('<summary')
   })
 })
@@ -218,7 +219,8 @@ describe('NAVIGATION CONTRACT — the canonical model is the only source', () =>
 describe('WIRING — the shell mounts it once, with the resolved generation', () => {
   it('the layout mounts the wrapper exactly once', () => {
     expect((LAYOUT.match(/<ShellMobileNav\b/g) ?? []).length).toBe(1)
-    expect((LAYOUT.match(/<AtlasMobileNav\s*\/>/g) ?? []).length).toBe(1)
+    expect((LAYOUT.match(/<AtlasMobileNav\b/g) ?? []).length).toBe(1)
+    expect(LAYOUT).toContain('<AtlasMobileNav showTradingLinks={showTradingLinks} />')
   })
 
   it('hands it the same resolved generation the rest of the shell gets', () => {

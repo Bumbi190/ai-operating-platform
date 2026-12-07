@@ -1,3 +1,4 @@
+import { atlasLocalVoiceRequired } from '@/lib/atlas/voice-pilot/deployment'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
@@ -155,6 +156,7 @@ export default async function MissionControlPage() {
     totalCostStr:        formatCost(totalCost),
     conversationId,
     initialChatMessages,
+    legacyVoiceDisabled: atlasLocalVoiceRequired(),
   }
 
   return <MissionControlClient {...props} />

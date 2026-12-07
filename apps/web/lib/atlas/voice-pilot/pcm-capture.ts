@@ -18,7 +18,7 @@ function microphoneStartNotice(error: unknown): string {
 }
 
 type Options = {
-  pauseMs: number; playbackMode?: 'speakers' | 'headphones'
+  pauseMs: number; playbackMode?: 'speakers' | 'headphones'; maxPcmBytes?: number
   receive(text: string): void; draft(text: string): void; interrupt(): void
   notice(message: string): void; active(value: boolean): void
   listening?(value: boolean): void; processing?(value: boolean): void; endpoint?(quietMs: number): void
@@ -35,7 +35,7 @@ type Dependencies = {
 
 /** Bounded audio turns. Native SpeechRecognition is deliberately not involved. */
 export function createPcmVoiceCapture(options: Options, deps: Dependencies = browserDependencies()) {
-  const pause = Math.max(1200, Math.min(5000, options.pauseMs)), maxSamples = PCM_MAX_BYTES / 2
+  const pause = Math.max(1200, Math.min(5000, options.pauseMs)), maxSamples = Math.floor(Math.max(3200, Math.min(PCM_MAX_BYTES, options.maxPcmBytes ?? PCM_MAX_BYTES)) / 2)
   const now = deps.now ?? (() => performance.now())
   const signalMeter = createMicSignalMeter(reading => options.onSignal?.(reading), now)
   let live = false, generation = 0, revision = 0, source: Source | null = null

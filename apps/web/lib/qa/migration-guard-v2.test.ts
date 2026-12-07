@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { runMigrationGuard } from '../../scripts/check-migrations.mjs'
@@ -45,6 +46,14 @@ const P1B_MIGRATION = 'handlarborsen_marketplace_snapshots'
 const P1E_MIGRATION = 'handlarborsen_guarded_snapshot_store'
 const MANUAL_PUBLICATION_MIGRATION = 'calendar_manual_publication_reports'
 const SCB_LEAD_MIGRATION = 'handlarborsen_scb_review_only_candidates'
+const HB_ARCHIVE_MIGRATION = 'handlarborsen_owner_review_archive_20261029'
+const CROSSCHAT_MIGRATION = 'social_owner_crosschat_context' // Applied 20261031145817 after owner approval.
+const APPLIED_PARALLEL_SALES = ['sales_b2b_offers','sales_discovery_candidates']
+const POSTHOG_RELEASE_MIGRATIONS = ['posthog_approved_read','handlarborsen_scb_live_preview_candidates','project_total_allowance','sales_editorial_only_drafts','sales_initial_sending']
+const NOVA_ACTIVATION_MIGRATIONS = ['human_story_exact_claim','social_campaign_preparation']
+const WEBBUILDER_PROSPECTS_MIGRATION = 'webbuilder_prospects'
+const WEBBUILDER_PROSPECTS_SQL = '20261108094559_webbuilder_prospects.sql'
+const WEBBUILDER_PROSPECTS_SHA256 = '03dfd37e3749030523094dbdbca20b86a54b410b7be4acfa79f2ed6592b6014c'
 
 // The verified production history once P1E is applied: 135 rows = every enforced migration (all
 // applied) plus the grandfathered and legacy-only names. Perturbation tests start from it.
@@ -101,14 +110,14 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
   // NOTE ON 3B1A: these two counts describe the CANONICAL CORPUS, so they move as soon
   // as the file exists. The production APPLY is a separate fact, and it has NOT happened
   // for 3B1A — see the ledger assertion below, which is deliberately left RED.
-  it('pins policy v2 and the current 163/149/14/30 counts', () => {
+  it('pins policy v2 and the current 183/169/14/30 counts', () => {
     expect(MIGRATION_GUARD_POLICY_VERSION).toBe(2)
-    expect(EXPECTED_CANONICAL_SQL_COUNT).toBe(163)
-    expect(EXPECTED_ENFORCED_COUNT).toBe(149)
+    expect(EXPECTED_CANONICAL_SQL_COUNT).toBe(183)
+    expect(EXPECTED_ENFORCED_COUNT).toBe(169)
     expect(GRANDFATHERED_MIGRATION_NAMES).toHaveLength(14)
     expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).toHaveLength(30)
-    expect(repositoryState.sqlFiles).toHaveLength(163)
-    expect(repositoryState.enforcedNames).toHaveLength(149)
+    expect(repositoryState.sqlFiles).toHaveLength(183)
+    expect(repositoryState.enforcedNames).toHaveLength(169)
   })
 
   it('proves the Higgsfield code and database change require one coordinated release', () => {
@@ -120,12 +129,12 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
       repositoryNames: repositoryState.repositoryNames.filter(name => name !== migration),
       enforcedNames: repositoryState.enforcedNames.filter(name => name !== migration),
     }
-    expect(previous.sqlFiles).toHaveLength(162)
-    expect(previous.enforcedNames).toHaveLength(148)
+    expect(previous.sqlFiles).toHaveLength(182)
+    expect(previous.enforcedNames).toHaveLength(168)
     const beforeApply = [...previous.enforcedNames, ...GRANDFATHERED_PRESENT_IN_VERIFIED_LEDGER, ...LEGACY_ONLY_PRODUCTION_LEDGER_NAMES]
     const afterApply = [...beforeApply, migration]
-    expect(beforeApply).toHaveLength(185)
-    expect(afterApply).toHaveLength(186)
+    expect(beforeApply).toHaveLength(205)
+    expect(afterApply).toHaveLength(206)
     expect(() => evaluateAppliedMigrationLedger(beforeApply, previous)).not.toThrow()
     expect(() => evaluateAppliedMigrationLedger(beforeApply, repositoryState)).toThrow(/higgsfield_mcp_readonly/)
     expect(() => evaluateAppliedMigrationLedger(afterApply, previous)).toThrow(/unknown migration name/)
@@ -290,7 +299,7 @@ describe('Migration Guard v2 — production ledger set integrity', () => {
     // P1E (`handlarborsen_guarded_snapshot_store`, file 20261010130000) takes the enforced set
     // from 97 to 98 and this fixture from 134 to 135. Not applied yet: this line records the
     // post-apply state and is true only after the operator-approved apply.
-    expect(result.appliedLedgerCount).toBe(186)
+    expect(result.appliedLedgerCount).toBe(206)
     expect(result.unknownLedgerNames).toEqual([])
     expect(result.duplicateLedgerNames).toEqual([])
   })
@@ -428,9 +437,9 @@ describe('Migration Guard v2 — Vercel fail-closed runtime', () => {
     expect(result).toMatchObject({
       skipped: false,
       policyVersion: 2,
-      canonicalSqlCount: 163,
-      enforcedCount: 149,
-      appliedLedgerCount: 186,
+      canonicalSqlCount: 183,
+      enforcedCount: 169,
+      appliedLedgerCount: 206,
     })
   })
 })
@@ -467,7 +476,7 @@ it("rejects a synthetic ledger missing the reconciled sales migration",()=>{expe
 
 it('refuses the pre-apply ledger while Atlas metrics definition migration is pending',()=>{
   const preApply=hypotheticalPostApplyLedger.filter(n=>!TEST_DATA_RELEASE_MIGRATIONS.includes(n))
-  expect(preApply).toHaveLength(183)
+  expect(preApply).toHaveLength(hypotheticalPostApplyLedger.length - TEST_DATA_RELEASE_MIGRATIONS.length)
   expect(()=>evaluateAppliedMigrationLedger(preApply,repositoryState)).toThrow(/handlarborsen_metrics_definition/)
 })
 
@@ -485,7 +494,7 @@ it('captured October18 ledger remains blocked until the separate news review mig
  expect(()=>evaluateAppliedMigrationLedger([...afterHypotheticalNewsApply,'user_calendar_v1','user_calendar_recurrence','sales_contact_timing','sales_email_copy_versions'],repositoryState)).toThrow(/higgsfield_mcp_readonly/)
  const historicalWithoutAllowance=[...afterHypotheticalNewsApply,'user_calendar_v1','user_calendar_recurrence','sales_contact_timing','sales_email_copy_versions','higgsfield_mcp_readonly']
  expect(()=>evaluateAppliedMigrationLedger(historicalWithoutAllowance,repositoryState)).toThrow(/atlas_fallback_reservation_ceiling/)
- expect(()=>evaluateAppliedMigrationLedger([...historicalWithoutAllowance,...ATLAS_RESERVE_MIGRATIONS,...CALENDAR_RELEASE_MIGRATIONS,'family_social_repeat_guard','instagram_receipt_reconciliation','social_schedule_cancelled_reservations','family_weekly_preparation',MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION],repositoryState)).not.toThrow()
+ expect(()=>evaluateAppliedMigrationLedger([...historicalWithoutAllowance,...ATLAS_RESERVE_MIGRATIONS,...CALENDAR_RELEASE_MIGRATIONS,'family_social_repeat_guard','instagram_receipt_reconciliation','social_schedule_cancelled_reservations','family_weekly_preparation',MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION,HB_ARCHIVE_MIGRATION,CROSSCHAT_MIGRATION,...APPLIED_PARALLEL_SALES,...NOVA_ACTIVATION_MIGRATIONS,...POSTHOG_RELEASE_MIGRATIONS, WEBBUILDER_PROSPECTS_MIGRATION],repositoryState)).toThrow(/office_visit_sessions/)
  expect(()=>evaluateAppliedMigrationLedger(beforeOwnApply,repositoryState)).toThrow(/handlarborsen_metrics_definition/)
  expect(()=>evaluateAppliedMigrationLedger(afterOwnApply.filter(n=>n!=='sales_strato_inbox'),repositoryState)).toThrow(/sales_strato_inbox/)
  expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain('sales_strato_inbox')
@@ -526,9 +535,20 @@ it('accepts the actual news-review post-apply ledger without weakening the missi
  expect(()=>evaluateAppliedMigrationLedger(afterHypotheticalCalendarApply,repositoryState)).toThrow(/higgsfield_mcp_readonly/)
  const afterHypotheticalHiggsfieldApply=[...afterHypotheticalCalendarApply,'higgsfield_mcp_readonly']
  expect(()=>evaluateAppliedMigrationLedger(afterHypotheticalHiggsfieldApply,repositoryState)).toThrow(/atlas_fallback_reservation_ceiling/)
- const afterAllowanceApply=[...afterHypotheticalHiggsfieldApply,...ATLAS_RESERVE_MIGRATIONS,...CALENDAR_RELEASE_MIGRATIONS,'family_social_repeat_guard','instagram_receipt_reconciliation','social_schedule_cancelled_reservations','family_weekly_preparation',MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION]
- expect(()=>evaluateAppliedMigrationLedger(afterAllowanceApply,repositoryState)).not.toThrow()
+ const afterAllowanceApply=[...afterHypotheticalHiggsfieldApply,...ATLAS_RESERVE_MIGRATIONS,...CALENDAR_RELEASE_MIGRATIONS,'family_social_repeat_guard','instagram_receipt_reconciliation','social_schedule_cancelled_reservations','family_weekly_preparation',MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION,HB_ARCHIVE_MIGRATION,CROSSCHAT_MIGRATION,...APPLIED_PARALLEL_SALES,...NOVA_ACTIVATION_MIGRATIONS,...POSTHOG_RELEASE_MIGRATIONS, WEBBUILDER_PROSPECTS_MIGRATION]
+ expect(()=>evaluateAppliedMigrationLedger(afterAllowanceApply,repositoryState)).toThrow(/office_visit_sessions/)
  expect(()=>evaluateAppliedMigrationLedger(afterHypotheticalHiggsfieldApply.filter(name=>name!=='media_news_review_evidence'),repositoryState)).toThrow(/media_news_review_evidence/)
+})
+
+it('enforces the newly applied owner-only Handlarbörsen archive migration exactly once', () => {
+ expect(repositoryState.enforcedNames).toContain(HB_ARCHIVE_MIGRATION)
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(HB_ARCHIVE_MIGRATION)
+ expect(() => evaluateAppliedMigrationLedger(
+   hypotheticalPostApplyLedger.filter(n => n !== HB_ARCHIVE_MIGRATION), repositoryState
+ )).toThrow(/handlarborsen_owner_review_archive_20261029/)
+ expect(() => evaluateAppliedMigrationLedger(
+   [...hypotheticalPostApplyLedger, HB_ARCHIVE_MIGRATION], repositoryState
+ )).toThrow(/duplicate/)
 })
 
 it('requires the applied SCB lead-review table migration exactly once', () => {
@@ -568,5 +588,150 @@ it("keeps the captured production ledger blocked until repeat protection is appl
  expect(()=>evaluateAppliedMigrationLedger([...ledger,"family_social_repeat_guard"],repositoryState)).toThrow(/instagram_receipt_reconciliation/);
  expect(()=>evaluateAppliedMigrationLedger([...ledger,"family_social_repeat_guard","instagram_receipt_reconciliation"],repositoryState)).toThrow(/social_schedule_cancelled_reservations/);
  expect(()=>evaluateAppliedMigrationLedger([...ledger,"family_social_repeat_guard","instagram_receipt_reconciliation","social_schedule_cancelled_reservations"],repositoryState)).toThrow(/family_weekly_preparation/);
- expect(()=>evaluateAppliedMigrationLedger([...ledger,"family_social_repeat_guard","instagram_receipt_reconciliation","social_schedule_cancelled_reservations","family_weekly_preparation",MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION],repositoryState)).not.toThrow();
+ expect(()=>evaluateAppliedMigrationLedger([...ledger,"family_social_repeat_guard","instagram_receipt_reconciliation","social_schedule_cancelled_reservations","family_weekly_preparation",MANUAL_PUBLICATION_MIGRATION,SCB_LEAD_MIGRATION,HB_ARCHIVE_MIGRATION,CROSSCHAT_MIGRATION,...APPLIED_PARALLEL_SALES,...NOVA_ACTIVATION_MIGRATIONS,...POSTHOG_RELEASE_MIGRATIONS, WEBBUILDER_PROSPECTS_MIGRATION],repositoryState)).toThrow(/office_visit_sessions/);
 });
+
+it('cross-chat scope is enforced exactly once and never grandfathered before release',()=>{
+ expect(repositoryState.enforcedNames).toContain(CROSSCHAT_MIGRATION)
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(CROSSCHAT_MIGRATION)
+ expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger.filter(n=>n!==CROSSCHAT_MIGRATION),repositoryState)).toThrow(/social_owner_crosschat_context/)
+ expect(()=>evaluateAppliedMigrationLedger([...hypotheticalPostApplyLedger,CROSSCHAT_MIGRATION],repositoryState)).toThrow(/duplicate/)
+})
+
+
+it('requires the campaign rollout and reconciled native claim migration without exceptions',()=>{
+ for(const name of NOVA_ACTIVATION_MIGRATIONS){
+  expect(repositoryState.enforcedNames).toContain(name)
+  expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+  expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+  expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger.filter(n=>n!==name),repositoryState)).toThrow(new RegExp(name))
+  expect(()=>evaluateAppliedMigrationLedger([...hypotheticalPostApplyLedger,name],repositoryState)).toThrow(/duplicate/)
+ }
+ for(const [file,hash] of [['20261031204433_human_story_exact_claim.sql','a7ffd88a4b1881b3173e4dfe98af5d6d6ea1d7bb47b0c09411954cbd698a32e6'],['20261101062259_social_campaign_preparation.sql','1c2606bbb98cb3192b4a240b017fc6452a005e93d81183ae8373e11c97367aa1']]){
+  expect(createHash('sha256').update(readFileSync(resolve(CANONICAL_DIR,file),'utf8').replace(/\r\n/g,'\n')).digest('hex')).toBe(hash)
+ }
+})
+
+it('matches the actual Nov1 post-apply ledger while refusing the genuine pre-apply set',async()=>{
+ const {default:evidence}=await import('../../../../docs/validation/nova-campaign-schema-20261101.json')
+ expect(evidence.ledger_names).toHaveLength(192)
+ expect(evidence.migration.version).toBe('20261101062748')
+ expect(()=>evaluateAppliedMigrationLedger(evidence.ledger_names,repositoryState)).toThrow(/posthog_approved_read/)
+ expect(()=>evaluateAppliedMigrationLedger([...evidence.ledger_names,...POSTHOG_RELEASE_MIGRATIONS, WEBBUILDER_PROSPECTS_MIGRATION],repositoryState)).toThrow(/office_visit_sessions/)
+ expect(()=>evaluateAppliedMigrationLedger(evidence.ledger_names.filter(n=>n!=='social_campaign_preparation'),repositoryState)).toThrow(/social_campaign_preparation/)
+})
+
+it('enforces PostHog and the four source-reconciled applied migrations',()=>{
+ for(const name of ['posthog_approved_read','handlarborsen_scb_live_preview_candidates','project_total_allowance','sales_editorial_only_drafts','sales_initial_sending']){
+  expect(repositoryState.enforcedNames).toContain(name)
+  expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+  expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger.filter(n=>n!==name),repositoryState)).toThrow(new RegExp(name))
+ }
+})
+
+
+it('recognizes the read-only Nov13 ledger observation and preserves fail-closed checks', () => {
+ const observation = JSON.parse(readFileSync(resolve(__dirname, '../../../../docs/verification/office/2026-11-13-applied-migration-dependency.json'), 'utf8'))
+ const name = 'webbuilder_prospects'
+ expect(observation.readOnly).toBe(true)
+ expect(observation.databaseMutationsPerformed).toBe(false)
+ expect(observation.rowCount).toBe(198)
+ expect(observation.distinctNames).toBe(198)
+ expect(observation.migration.ledgerVersion).toBe('20261109111500')
+ expect(observation.migration.repositoryFile).toBe('apps/web/supabase/migrations/20261108094559_webbuilder_prospects.sql')
+ expect(observation.migrationNames).toHaveLength(198)
+ expect(new Set(observation.migrationNames).size).toBe(198)
+ expect(createHash('sha256').update([...observation.migrationNames].sort().join('\n')).digest('hex')).toBe('4d1b0e84f3c2329cb2183780e4f60cf995c08b26c64bd2ae5508a8f618d4f4ae')
+ expect(observation.sortedNameSetSha256).toBe('4d1b0e84f3c2329cb2183780e4f60cf995c08b26c64bd2ae5508a8f618d4f4ae')
+ const sql = readFileSync(resolve(CANONICAL_DIR, '20261108094559_webbuilder_prospects.sql'), 'utf8').replace(/\r\n/g, '\n')
+ expect(Buffer.byteLength(sql, 'utf8')).toBe(15784)
+ expect(createHash('sha256').update(sql).digest('hex')).toBe('03dfd37e3749030523094dbdbca20b86a54b410b7be4acfa79f2ed6592b6014c')
+ // Captured Nov13 evidence predates Office scopes, calendar run link, Family capacity,
+ // the Dec3 voice migration and the Dec5 Crypto Lab paper snapshot schema.
+ const officeNames = ['office_visit_sessions', 'office_step_activity', 'office_workflow_state', 'calendar_run_link', 'atlas_sanna_premium_speech_budget', 'crypto_paper_owner_snapshots_20261205']
+ const beforeOffice = { ...repositoryState, sqlFiles: repositoryState.sqlFiles.filter((f: string) => !officeNames.some(n => f.endsWith('_' + n + '.sql'))), repositoryNames: repositoryState.repositoryNames.filter((n: string) => !officeNames.includes(n)), enforcedNames: repositoryState.enforcedNames.filter((n: string) => !officeNames.includes(n)) }
+ expect(() => evaluateAppliedMigrationLedger(observation.migrationNames, repositoryState)).toThrow(/office_visit_sessions/)
+ const beforeOfficeAndFamily = { ...beforeOffice, sqlFiles: beforeOffice.sqlFiles.filter((f: string) => !f.endsWith('_family_daily_social_capacity_20261114.sql')), repositoryNames: beforeOffice.repositoryNames.filter((n: string) => n !== 'family_daily_social_capacity_20261114'), enforcedNames: beforeOffice.enforcedNames.filter((n: string) => n !== 'family_daily_social_capacity_20261114') }
+ // Nov13 evidence also predates the Bedrock pooled gross cap applied 21 Nov.
+ const poolName='atlas_bedrock_pooled_gross_cap_20261121'
+ const beforeOfficeFamilyBedrock = {
+   ...beforeOfficeAndFamily,
+   sqlFiles:beforeOfficeAndFamily.sqlFiles.filter((f:string)=>!f.endsWith('_'+poolName+'.sql')),
+   repositoryNames:beforeOfficeAndFamily.repositoryNames.filter((n:string)=>n!==poolName),
+   enforcedNames:beforeOfficeAndFamily.enforcedNames.filter((n:string)=>n!==poolName),
+ }
+ expect(() => evaluateAppliedMigrationLedger(observation.migrationNames, beforeOffice)).toThrow(/family_daily_social_capacity_20261114/)
+ expect(evaluateAppliedMigrationLedger(observation.migrationNames, beforeOfficeFamilyBedrock)).toMatchObject({
+   canonicalSqlCount: 175, enforcedCount: 161, appliedLedgerCount: 198, unknownLedgerNames: [], duplicateLedgerNames: [],
+ })
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+ expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+ expect(() => evaluateAppliedMigrationLedger(observation.migrationNames.filter((n: string) => n !== name), repositoryState)).toThrow(/webbuilder_prospects/)
+ expect(() => evaluateAppliedMigrationLedger([...observation.migrationNames, name], repositoryState)).toThrow(/duplicate migration name/)
+ expect(() => evaluateAppliedMigrationLedger([...observation.migrationNames, 'office_unknown_dependency'], beforeOfficeFamilyBedrock)).toThrow(/unknown migration name/)
+ const unreconciled = {
+   ...beforeOfficeFamilyBedrock,
+   repositoryNames: beforeOfficeFamilyBedrock.repositoryNames.filter((n: string) => n !== name),
+   enforcedNames: beforeOfficeFamilyBedrock.enforcedNames.filter((n: string) => n !== name),
+ }
+ expect(() => evaluateAppliedMigrationLedger(observation.migrationNames, unreconciled)).toThrow(/unknown migration name/)
+})
+
+it('enforces the verified WebBuilder prospects source without bypassing Migration Guard', () => {
+  expect(repositoryState.enforcedNames).toContain(WEBBUILDER_PROSPECTS_MIGRATION)
+  expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(WEBBUILDER_PROSPECTS_MIGRATION)
+  expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(WEBBUILDER_PROSPECTS_MIGRATION)
+  expect(createHash('sha256').update(readFileSync(resolve(CANONICAL_DIR,WEBBUILDER_PROSPECTS_SQL),'utf8').replace(/\r\n/g,'\n')).digest('hex')).toBe(WEBBUILDER_PROSPECTS_SHA256)
+  expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger.filter(n=>n!==WEBBUILDER_PROSPECTS_MIGRATION),repositoryState)).toThrow(/webbuilder_prospects/)
+  expect(()=>evaluateAppliedMigrationLedger([...hypotheticalPostApplyLedger,WEBBUILDER_PROSPECTS_MIGRATION],repositoryState)).toThrow(/duplicate/)
+  expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger,repositoryState)).not.toThrow()
+})
+
+
+it('reconciles exact already-applied Bedrock pooled cap SQL without bypassing migration guard',()=>{
+ const name='atlas_bedrock_pooled_gross_cap_20261121'
+ const file='20261121090418_'+name+'.sql'
+ const bytes=readFileSync(resolve(CANONICAL_DIR,file))
+ expect(bytes.byteLength).toBe(12617)
+ expect(createHash('sha256').update(bytes).digest('hex'))
+  .toBe('6b2c7486824c757ee60629a55b658385478e5b066d3084ac4f30c4738a813204')
+ expect(repositoryState.enforcedNames).toContain(name)
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+ expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+ expect(()=>evaluateAppliedMigrationLedger(
+  hypotheticalPostApplyLedger.filter(n=>n!==name),repositoryState,
+ )).toThrow(new RegExp(name))
+ expect(()=>evaluateAppliedMigrationLedger(
+  [...hypotheticalPostApplyLedger,name],repositoryState,
+ )).toThrow(/duplicate migration name/)
+ expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger,repositoryState)).not.toThrow()
+})
+
+it('requires the calendar run-link migration before deploying the application', () => {
+  const name = 'calendar_run_link'
+  expect(repositoryState.enforcedNames).toContain(name)
+  const preApply = hypotheticalPostApplyLedger.filter(row => row !== name)
+  expect(() => evaluateAppliedMigrationLedger(preApply, repositoryState)).toThrow(/calendar_run_link/)
+  expect(() => evaluateAppliedMigrationLedger([...preApply, name], repositoryState)).not.toThrow()
+})
+
+it('requires the Atlas speech budget migration before deploying', () => {
+  const name = 'atlas_sanna_premium_speech_budget'
+  expect(repositoryState.enforcedNames).toContain(name)
+  const before = hypotheticalPostApplyLedger.filter(n => n !== name)
+  expect(() => evaluateAppliedMigrationLedger(before, repositoryState)).toThrow(/atlas_sanna_premium_speech_budget/)
+  expect(() => evaluateAppliedMigrationLedger([...before, name], repositoryState)).not.toThrow()
+})
+
+it('requires the owner-only Crypto Lab PAPER snapshot migration without any legacy bypass', () => {
+  const name = 'crypto_paper_owner_snapshots_20261205'
+  expect(repositoryState.enforcedNames).toContain(name)
+  expect(repositoryState.grandfatheredNames).not.toContain(name)
+  expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+  expect(() => evaluateAppliedMigrationLedger(
+    hypotheticalPostApplyLedger.filter(n => n !== name), repositoryState,
+  )).toThrow(new RegExp(name))
+  expect(() => evaluateAppliedMigrationLedger(
+    hypotheticalPostApplyLedger, repositoryState,
+  )).not.toThrow()
+})

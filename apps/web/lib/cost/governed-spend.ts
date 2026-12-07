@@ -55,6 +55,7 @@
 import 'server-only'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { atlasPremiumVoiceBudget, isAtlasPremiumSpend } from './atlas-premium-voice'
 import { recordAdvisoryOverride } from './advisory-override'
 import { randomUUID } from 'node:crypto'
 import {
@@ -285,6 +286,11 @@ export async function withGovernedSpend<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const { provider, operation } = input
+  const premium = isAtlasPremiumSpend(provider, operation)
+  // Never use advisory mode or a pre-migration database for this optional paid path.
+  if (premium && await atlasPremiumVoiceBudget() === null) {
+    throw new SpendRefusedError({ reason: 'no_budget_configured', provider, operation })
+  }
 
   if (!Number.isFinite(input.estimatedSek) || input.estimatedSek < 0) {
     throw new SpendRefusedError({
@@ -352,7 +358,7 @@ export async function withGovernedSpend<T>(
     verdict,
   })
 
-  if (!verdict.allowed) {
+  if (!verdict.allowed || (premium && (!verdict.wouldAllow || verdict.advisoryOverride || !verdict.reservationId))) {
     // The reservation row, if any, is already 'released' by budget_reserve when
     // it refuses. A REPLAY refusal names a reservation this call did not create
     // — possibly another caller's live spend — so it is never released here

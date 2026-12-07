@@ -7,6 +7,7 @@ import {
 } from '@/lib/atlas/project-analytics/analysis-review-contract'
 import { hashAnalysisSource } from '@/lib/atlas/project-analytics/analysis-source-binding'
 import { HANDLARBORSEN_INSIGHT_RULE_VERSION } from '@/lib/atlas/project-analytics/handlarborsen-insights'
+import Link from 'next/link'
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
@@ -17,6 +18,7 @@ import {
   type ProjectCommandCenterModel,
 } from '@/lib/os/project-command-center'
 import { loadHandlarborsenMarketplaceReport } from '@/lib/atlas/project-analytics/handlarborsen-marketplace-read'
+import { readRealDealerMetricsV3 } from '@/lib/atlas/project-analytics/handlarborsen-real-dealer-v3'
 import { loadHandlarborsenTraffic } from '@/lib/atlas/project-analytics/handlarborsen-posthog-traffic'
 import { HandlarborsenOverview } from '@/components/platform/vnext/HandlarborsenOverview'
 import { candidateMemoryEnabled, loadCandidateMemory } from '@/lib/atlas/project-analytics/handlarborsen-competitor-memory-service'
@@ -53,6 +55,7 @@ export default async function ProjectPage({ params }: { params: { slug: string }
 
   return (
     <Suspense fallback={<ProjectCommandCenterLoading name={project.name} color={project.color} />}>
+      <Link className="inline-flex m-4 px-4 py-2 rounded-full border border-cyan-300/30 text-cyan-200" href={'/projects/'+encodeURIComponent(slug)+'/statistics'}>Projektstatistik ↗</Link>
       <LoadedProjectCommandCenter project={project} />
     </Suspense>
   )
@@ -105,8 +108,12 @@ async function LoadedHandlarborsenCommandCenter({
         analysisSelectors[ruleId] = selector
     }
   }
-  const traffic =
-    result.status === 'ok' ? await loadHandlarborsenTraffic(project, { allowedProjectIds: [project.id] }) : null
+  const [traffic, realDealerMetrics] = result.status === 'ok'
+    ? await Promise.all([
+        loadHandlarborsenTraffic(project, { allowedProjectIds: [project.id] }),
+        readRealDealerMetricsV3([project.id], now),
+      ])
+    : [null, null]
   const candidateMemoryFlag = candidateMemoryEnabled()
   const candidateMemory = result.status === 'ok' && candidateMemoryFlag ? await loadCandidateMemory() : null
   const reviewFlag = candidateReviewEnabled()
@@ -117,6 +124,7 @@ async function LoadedHandlarborsenCommandCenter({
         report={result.report}
         reportHref={model.links.marketplace}
         traffic={traffic}
+        realDealerMetrics={realDealerMetrics}
         now={now}
         projectSlug={project.slug}
         analysisSelectors={analysisSelectors}

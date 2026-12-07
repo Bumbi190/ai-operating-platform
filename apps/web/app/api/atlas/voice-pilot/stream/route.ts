@@ -2,12 +2,14 @@ import { upgradeWebSocket } from '@vercel/functions'
 import type { RawData, WebSocket } from 'ws'
 import { guardAtlasVoiceAccess, resolveAtlasVoiceAccess } from '@/lib/atlas/voice-pilot/access'
 import { atlasVoiceLiveEnabled, atlasVoicePreviewEnabled } from '@/lib/atlas/voice-pilot/deployment'
+import { localVoicePilotRequested } from '@/lib/atlas/voice-pilot/local-voice'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 150
 
 /** Preview-only transport probe, governed provider verification, or explicit pilot. */
 export async function GET(request: Request): Promise<Response> {
+  if (localVoicePilotRequested()) return new Response(null, { status: 404 })
   const entered = Date.now(), mode = process.env.ATLAS_VOICE_STREAM_MODE
   if (!atlasVoiceLiveEnabled() && (!atlasVoicePreviewEnabled() || (mode !== 'probe' && mode !== 'verify' && mode !== 'pilot'))) return new Response(null, { status: 404 })
   if (request.headers.get('origin') !== new URL(request.url).origin)

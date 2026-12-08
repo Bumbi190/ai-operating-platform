@@ -17,10 +17,10 @@ const makeEntry = (page = PAGE, extra: Record<string,unknown> = {}, field = 'fee
   id: page, changes: [{ field, value: {item:'comment',verb:'add',comment_id:'post_comment_1',post_id:'post_1',message:'Syntetisk kommentar',from:{id:'another-person',name:'Testperson'},...extra}}],
 })
 const payload = (...entry: unknown[]) => ({object:'page',entry})
-function post(body: unknown, signed=true) {
+function post(body: unknown, signed=true, witness=SIGN) {
   const raw=JSON.stringify(body)
   return POST(new Request('https://test.invalid/api/webhooks/facebook-the-prompt',{method:'POST',
-    headers:signed?{'x-hub-signature-256':'sha256='+createHmac('sha256',SIGN).update(raw).digest('hex')}:undefined, body:raw}))
+    headers:signed?{'x-hub-signature-256':'sha256='+createHmac('sha256',witness).update(raw).digest('hex')}:undefined, body:raw}))
 }
 function get(verify: string) {
   const u = new URL('https://test.invalid/api/webhooks/facebook-the-prompt')
@@ -30,7 +30,7 @@ function get(verify: string) {
 
 describe('isolated The Prompt Facebook review receiver',()=>{
   beforeEach(()=>{
-    vi.stubEnv('META_APP_SECRET',SIGN)
+    vi.stubEnv('META_THE_PROMPT_WEBHOOK_APP_SECRET',SIGN)
     vi.stubEnv('META_THE_PROMPT_WEBHOOK_VERIFY_TOKEN',CHALLENGE)
     vi.resetAllMocks()
     mock.admin.mockReturnValue({from: (name:string)=>{expect(name).toBe('comment_replies'); return {upsert:mock.upsert}}})
@@ -43,13 +43,28 @@ describe('isolated The Prompt Facebook review receiver',()=>{
     expect(await (await get(CHALLENGE)).text()).toBe('789')
     expect(mock.admin).not.toHaveBeenCalled()
   })
-  it('uses the existing app verification secret if no dedicated override is configured', async () => {
+  it('never falls back to the publishing app verification secret', async () => {
     vi.stubEnv('WEBHOOK_VERIFY_TOKEN','fixture-original-verify')
     expect((await get('fixture-original-verify')).status).toBe(403)
     vi.stubEnv('META_THE_PROMPT_WEBHOOK_VERIFY_TOKEN',undefined)
-    expect(await (await get('fixture-original-verify')).text()).toBe('789')
-    vi.stubEnv('WEBHOOK_VERIFY_TOKEN',undefined)
     expect((await get('fixture-original-verify')).status).toBe(403)
+    expect(mock.admin).not.toHaveBeenCalled()
+  })
+
+  it('rejects publishing-app signatures even when both app secrets exist', async () => {
+    const publishingFixture = 'fixture-original-publisher-not-a-real-credential'
+    vi.stubEnv('META_APP_SECRET',publishingFixture)
+    expect((await post(payload(makeEntry()),true,publishingFixture)).status).toBe(401)
+    expect(mock.admin).not.toHaveBeenCalled()
+    expect((await post(payload(makeEntry()))).status).toBe(200)
+    expect(mock.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails closed if the dedicated app signing secret is missing', async () => {
+    vi.stubEnv('META_APP_SECRET',SIGN)
+    vi.stubEnv('META_THE_PROMPT_WEBHOOK_APP_SECRET',undefined)
+    expect((await post(payload(makeEntry()))).status).toBe(503)
+    expect(mock.admin).not.toHaveBeenCalled()
   })
   it('rejects unsigned events without observing a binding or queue',async()=>{
     expect((await post(payload(makeEntry()),false)).status).toBe(401)

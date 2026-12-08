@@ -5,6 +5,7 @@ import { getAnthropic } from '@/lib/ai/anthropic'
 import { openAIChatCompletion, type OpenAIGovernanceContext } from '@/lib/ai/openai-client'
 import { openAITextOptions } from '@/lib/ai/atlas-model-policy'
 import { reserveAtlasFallback, type AtlasReserveKind } from './atlas-fallback-budget'
+import { promptScriptJsonSchema } from './prompt-script-format'
 import {
   classifyAnthropicNoGeneration, canRouteTextFailure,
   isAutomaticTextFailoverAllowed, type FailoverReason,
@@ -23,6 +24,17 @@ type MediaTextContext = Omit<OpenAIGovernanceContext, 'onFlight'> & {
   verifiedProjectSlug?: string
 }
 type MediaTextResponse = Pick<Anthropic.Message, 'content'> & { stop_reason?: Anthropic.Message['stop_reason'] }
+type MediaTextFormat = 'prompt_script_v1'
+
+function canUsePromptScriptFormat(ctx: MediaTextContext, input: MediaTextRequest): boolean {
+  const scope = ctx.execution.scope
+  return ctx.execution.context === 'AUTONOMOUS' &&
+    'projectSlug' in ctx.project && ctx.project.projectSlug === 'ai-media-automation' &&
+    scope.kind === 'PROJECT' && 'projectSlug' in scope.project && scope.project.projectSlug === ctx.project.projectSlug &&
+    ((ctx.agent === 'Script Writer' && ctx.operation === 'Generate Script') ||
+      (ctx.agent === 'Script Writer' && ctx.operation === 'Rewrite Script')) &&
+    input.model === 'claude-sonnet-4-6'
+}
 
 /**
  * A narrow legacy The Prompt opt-in. Preserved for already reviewed operations.
@@ -39,7 +51,7 @@ function mayUseNewsAuthReserve(ctx: MediaTextContext, error: unknown): boolean {
 }
 
 async function secondaryText(
-  ctx: MediaTextContext, input: MediaTextRequest, reason: FailoverReason,
+  ctx: MediaTextContext, input: MediaTextRequest, reason: FailoverReason, format?: MediaTextFormat,
 ): Promise<MediaTextResponse> {
   // The budget applies to every reserve (including legacy media credit recovery)
   // once the operator opts into the new router. This is BEFORE OpenAI dispatch.
@@ -65,7 +77,10 @@ async function secondaryText(
   // The existing cost boundary checks project ownership, stops and budget before
   // an OpenAI API request. SDK retries are disabled there.
   const response = await openAIChatCompletion(ctx, {
-    ...(requireThePromptQaJson ? {response_format:{type:'json_object' as const}} : {}),
+    ...(format === 'prompt_script_v1'
+      ? { response_format: { type: 'json_schema' as const,
+          json_schema: { name: 'prompt_script_v1', strict: true, schema: promptScriptJsonSchema } } }
+      : requireThePromptQaJson ? { response_format: { type: 'json_object' as const } } : {}),
     model: 'gpt-5.4-mini',
     ...openAITextOptions('gpt-5.4-mini', input.max_tokens, 0.7),
     messages: [
@@ -92,14 +107,22 @@ async function secondaryText(
 export function getMediaTextClient(ctx: MediaTextContext) {
   return {
     messages: {
-      async create(input: MediaTextRequest): Promise<MediaTextResponse> {
+      async create(input: MediaTextRequest, format?: MediaTextFormat): Promise<MediaTextResponse> {
+        if (format && (format !== 'prompt_script_v1' || !canUsePromptScriptFormat(ctx, input))) {
+          throw new Error('MEDIA_TEXT_FORMAT_NOT_ALLOWED')
+        }
         // A definitely missing key cannot dispatch; only an explicitly enabled,
         // task-allowlisted router may skip the primary in that case.
         if (isAutomaticTextFailoverAllowed(ctx) && !process.env.ANTHROPIC_API_KEY?.trim()) {
-          return secondaryText(ctx, input, 'missing_anthropic_key')
+          return secondaryText(ctx, input, 'missing_anthropic_key', format)
         }
         try {
-          return await getAnthropic(ctx).messages.create(input)
+          // The installed SDK passes the request body through unchanged. This
+          // remains a token-bounded Messages call in the same governed adapter.
+          const primaryInput = format === 'prompt_script_v1'
+            ? { ...input, output_config: { format: { type: 'json_schema', schema: promptScriptJsonSchema } } }
+            : input
+          return await getAnthropic(ctx).messages.create(primaryInput)
         } catch (error) {
           const reason = canRouteTextFailure(ctx, error)
           // Preserve the legacy media-pipeline credit reserve without
@@ -111,7 +134,7 @@ export function getMediaTextClient(ctx: MediaTextContext) {
           if ((!reason && !previouslyAllowedCredit && !previouslyAllowedKey) ||
             !process.env.OPENAI_API_KEY?.trim()) throw error
           return secondaryText(ctx, input, reason ??
-            (previouslyAllowedCredit ? 'anthropic_credits_unavailable' : 'invalid_anthropic_key'))
+            (previouslyAllowedCredit ? 'anthropic_credits_unavailable' : 'invalid_anthropic_key'), format)
         }
       },
     },

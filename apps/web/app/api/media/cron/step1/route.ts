@@ -23,7 +23,8 @@ import { callHermesScrape, callHermesRead, callHermesCompetitors, isHermesConfig
 import { Anthropic } from '@anthropic-ai/sdk'
 import { logRun } from '@/lib/media/run-log'
 import { logLlmCost } from '@/lib/cost/track'
-import type { NewsHunterOutput, ScriptWriterOutput } from '@/lib/media/types'
+import type { NewsHunterOutput } from '@/lib/media/types'
+import { readPromptScript } from '@/lib/media/prompt-script-format'
 import { classifyTopic } from '@/lib/atlas/content-tags'
 import { NEWS_SYSTEM, buildScriptSystem } from '@/lib/media/script-prompt'
 import { toJson } from '@/lib/supabase/json'
@@ -438,21 +439,20 @@ export async function GET(request: Request) {
   const scriptRes = await withTimeout(withRetry(() => scriptWriter.messages.create({
     model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
     messages: [{ role: 'user', content: `Write a short-form video script:\n${scriptContext}` }],
-  })).catch(err => {
+  }, 'prompt_script_v1')).catch(err => {
     console.error('[cron/step1] Script writer failed:', err instanceof Error ? err.message : String(err))
     return null
   }), Math.min(14_000, writerBudgetMs), null)
   if (!scriptRes) {
     return NextResponse.json({ status: 'script_deferred', reason: 'Script writer exceeded the time budget' }, { status: 503 })
   }
-  let script: ScriptWriterOutput
-  try {
-    script = JSON.parse((scriptRes.content[0].type === 'text' ? scriptRes.content[0].text : '').replace(/^\x60{3}(?:json)?\n?/, '').replace(/\n?\x60{3}$/, '').trim()) as ScriptWriterOutput
-  } catch {
-    // A safety warning or explanatory text is not valid script data.
-    console.warn('[cron/step1] Script writer returned non-JSON; refusing to treat it as a script')
-    return NextResponse.json({ status: 'script_invalid_format', reason: 'Script writer did not return structured data' }, { status: 502 })
+  const written = readPromptScript(scriptRes)
+  if (!written.ok) {
+    // No raw provider text in logs; no QA or paid retry on an invalid reply.
+    console.warn('[cron/step1] Script writer response rejected:', written.reason)
+    return NextResponse.json({ status: 'script_invalid_format', reason: written.reason }, { status: 502 })
   }
+  let script = written.script
 
   // Quality gate. Invalid or timed-out QA must NEVER approve content.
   // Reserve time for persistence inside Vercel's 60-second cron window.
@@ -474,13 +474,17 @@ export async function GET(request: Request) {
     const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
       messages: [{ role: 'user', content: `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.` }],
-    })).catch(err => {
+    }, 'prompt_script_v1')).catch(err => {
       console.error('[cron/step1] Rewrite failed; keeping original for review:', err instanceof Error ? err.message : String(err))
       return null
     }), 12_000, null)
     if (rewriteRes) {
-      try {
-        script = JSON.parse((rewriteRes.content[0].type === 'text' ? rewriteRes.content[0].text : '').replace(/^\x60{3}(?:json)?\n?/, '').replace(/\n?\x60{3}$/, '').trim()) as ScriptWriterOutput
+      const rewritten = readPromptScript(rewriteRes)
+      if (!rewritten.ok) {
+        console.warn('[cron/step1] Rewrite response rejected:', rewritten.reason)
+        qualityScore = failedQualityScore('Rewrite response invalid — manual review required.')
+      } else {
+        script = rewritten.script
         qualityScore = await withTimeout(
           scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext).catch(err => {
           console.error('[cron/step1] Editorial QA request failed:', err instanceof Error ? err.message : String(err))
@@ -489,8 +493,6 @@ export async function GET(request: Request) {
           8_000,
           failedQualityScore('Rewritten script was not re-scored in time — manual review required.'),
         )
-      } catch {
-        qualityScore = failedQualityScore('Rewrite response invalid or quality check failed — manual review required.')
       }
     }
   }

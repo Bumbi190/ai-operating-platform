@@ -26,6 +26,8 @@
 
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { getLambdaRenderProgress, startLambdaRender } from '@/lib/media/lambda-render'
 import { createReelContainer, buildInstagramCaption } from '@/lib/media/instagram'
 import { resolveInstagramCredential } from '@/lib/media/social-credentials'
@@ -65,6 +67,7 @@ export async function GET(request: Request) {
     .select(`
       id,
       project_id,
+      news_item_id,
       hook,
       cta,
       hashtags,
@@ -274,6 +277,7 @@ export async function GET(request: Request) {
     ? script.media_news_items[0]
     : script.media_news_items
 
+  const articleAdditions = await readPublishingArticleAdditions(db, script)
   const caption = buildInstagramCaption({
     hook:       script.hook ?? '',
     cta:        script.cta ?? undefined,
@@ -307,7 +311,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    const creationId = await createReelContainer(instagram.credential, videoUrl, caption)
+    const creationId = await createReelContainer(
+      instagram.credential, videoUrl, appendPublishingArticleCaption(caption, articleAdditions.instagram),
+    )
     // Tidsstämpeln krävs för att publish-cronen ska kunna avgöra om containern
     // hunnit bli för gammal (Meta håller den i ~24h) innan den återanvänds.
     await db.from('media_scripts')

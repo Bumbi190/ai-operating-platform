@@ -31,6 +31,8 @@
 
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { checkDailyRenderLimit } from '@/lib/media/safeguards'
 import { resolveExecutionEligibility } from '@/lib/governance/execution-preflight'
 import { assertExecutionDispatchAllowed, isExecutionStopped } from '@/lib/governance/execution-dispatch'
@@ -541,13 +543,16 @@ Write a significantly stronger version. Fix every weak spot. The hook must score
   log('publish', 'Publishing to Instagram...')
 
   const newsItemRow = Array.isArray(newsItem) ? newsItem[0] : newsItem
-  const caption = buildInstagramCaption({
+  const articleAdditions = await readPublishingArticleAdditions(db, { project_id: project.id, news_item_id: newsItem?.id ?? null })
+  const baseCaption = buildInstagramCaption({
     hook:       script.hook,
     cta:        script.cta ?? undefined,
     hashtags:   Array.isArray(script.hashtags) ? script.hashtags as string[] : [],
     sourceUrl:  top.story.url ?? undefined,
     sourceName: top.story.sourceLabel ?? undefined,
   })
+  const caption = appendPublishingArticleCaption(baseCaption, articleAdditions.instagram)
+  const facebookCaption = appendPublishingArticleCaption(baseCaption, articleAdditions.facebook, 5_000)
 
   let igResult: { mediaId: string; permalink?: string }
   try {
@@ -600,7 +605,7 @@ Write a significantly stronger version. Fix every weak spot. The hook must score
         { context: 'AUTONOMOUS', scope: projectScope({ projectId: project.id }) },
         { system: 'facebook', operation: 'post_reel' },
       )
-      fbResult = await postReelToFacebook(facebook.credential, videoUrl, caption)
+      fbResult = await postReelToFacebook(facebook.credential, videoUrl, facebookCaption)
       log('publish', `Facebook OK: ${fbResult.url}`)
     } catch (fbErr) {
       if (isExecutionStopped(fbErr)) {

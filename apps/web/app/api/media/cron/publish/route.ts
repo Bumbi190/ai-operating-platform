@@ -56,6 +56,8 @@
 
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { handlePublishFailure } from '@/lib/media/safeguards'
 import {
   projectScope, type ExecutionContract, type StopRefusalReason,
@@ -248,6 +250,7 @@ export async function GET(request: Request) {
     .select(`
       id,
       project_id,
+      news_item_id,
       hook,
       script,
       cta,
@@ -338,13 +341,16 @@ export async function GET(request: Request) {
     ? script.media_news_items[0]
     : script.media_news_items
 
-  const caption = buildInstagramCaption({
+  const articleAdditions = await readPublishingArticleAdditions(db, script)
+  const baseCaption = buildInstagramCaption({
     hook:       script.hook ?? '',
     cta:        script.cta ?? undefined,
     hashtags:   Array.isArray(script.hashtags) ? script.hashtags as string[] : [],
     sourceUrl:  newsItem?.url ?? undefined,
     sourceName: newsItem?.source_name ?? undefined,
   })
+  const caption = appendPublishingArticleCaption(baseCaption, articleAdditions.instagram)
+  const facebookCaption = appendPublishingArticleCaption(baseCaption, articleAdditions.facebook, 5_000)
 
   const channelState: Record<string, unknown> = {}
 
@@ -696,7 +702,7 @@ export async function GET(request: Request) {
       const result = await withRetry(async () => {
         await assertExecutionDispatchAllowed(
           execution, { system: 'facebook', operation: 'post_reel' })
-        return postReelToFacebook(fb, script.video_url!, caption)
+        return postReelToFacebook(fb, script.video_url!, facebookCaption)
       }, {
         attempts:    3,
         baseMs:      1_500,

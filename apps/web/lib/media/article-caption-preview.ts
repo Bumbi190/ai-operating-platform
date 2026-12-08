@@ -50,6 +50,17 @@ function canonicalArticleUrl(raw: unknown, slug: string): string | null {
   return 'https://www.theprompt.nu/articles/' + slug
 }
 
+function eligibleArticleRows(script: ArticleScriptIdentity, rows: readonly ArticleCaptionRow[], timestamp: number) {
+  return rows.filter(row => {
+    const released = Date.parse(row.published_at ?? '')
+    return row.project_id === script.project_id &&
+      row.news_item_id === script.news_item_id &&
+      row.destination_key === 'the-prompt' &&
+      row.status === 'published' &&
+      Number.isFinite(released) && released <= timestamp
+  })
+}
+
 export function previewCompanionCaptions(
   script: ArticleScriptIdentity,
   rows: readonly ArticleCaptionRow[],
@@ -58,14 +69,7 @@ export function previewCompanionCaptions(
 ): CompanionCaptionPreview {
   if (!script.news_item_id) return { ok: false, reason: 'no_news_id', articleUrl: null }
   const timestamp = now.getTime()
-  const matching = rows.filter(row => {
-    const released = Date.parse(row.published_at ?? '')
-    return row.project_id === script.project_id &&
-      row.news_item_id === script.news_item_id &&
-      row.destination_key === 'the-prompt' &&
-      row.status === 'published' &&
-      Number.isFinite(released) && released <= timestamp
-  })
+  const matching = eligibleArticleRows(script, rows, timestamp)
   if (!matching.length) return { ok: false, reason: 'no_published_match', articleUrl: null }
   if (matching.length !== 1) return { ok: false, reason: 'multiple_published_matches', articleUrl: null }
   const article = matching[0]!
@@ -128,14 +132,37 @@ export async function resolvePublishingArticleAdditions(
     enabled: boolean
     now: Date
     readArticles: (scope: ArticleScriptIdentity) => Promise<readonly ArticleCaptionRow[]>
+    verifyPublicArticle?: (row: ArticleCaptionRow) => Promise<boolean>
     readProfileAccounts: (projectId: string) => Promise<{ instagram?: string; youtube_shorts?: string }>
   },
 ): Promise<ArticleCaptionAdditions> {
   const empty = { facebook: null, instagram: null, youtube_shorts: null }
   if (!options.enabled || !script.news_item_id) return empty
   try {
-    const rows = await options.readArticles(script)
-    const preview = previewCompanionCaptions(script, rows, options.now)
+    let rows = await options.readArticles(script)
+    let preview = previewCompanionCaptions(script, rows, options.now)
+    // Only the single exact published match can trigger a read of the
+    // public article. No proof is written to the database here.
+    if (!preview.ok && preview.reason === 'article_address_unverified' && options.verifyPublicArticle) {
+      const row = eligibleArticleRows(script, rows, options.now.getTime())[0]!
+      const canonical = canonicalArticleUrl(row.destination_url, row.slug ?? '')
+      if (!canonical || !await options.verifyPublicArticle(row)) return empty
+      const old = record(record(row.meta).companion_video)
+      rows = [{
+        ...row,
+        meta: {
+          ...record(row.meta),
+          companion_video: {
+            ...(old.news_item_id === script.news_item_id ? old : {}),
+            news_item_id: script.news_item_id,
+            article_link_status: 'verified_public_article',
+            verified_public_url: canonical,
+            article_url_verified_at: options.now.toISOString(),
+          },
+        },
+      }]
+      preview = previewCompanionCaptions(script, rows, options.now)
+    }
     if (!preview.ok) return empty
     const row = rows.find(candidate => candidate.id === preview.articleId)
     if (!row || !record(record(row.meta).companion_video).profile_routes) return preview.captions
@@ -161,4 +188,72 @@ export function appendPublishingArticleCaption(base: string, addition: string | 
   if (link && base.includes(link)) return base
   const proposed = base ? base + '\n\n' + addition : addition
   return new TextEncoder().encode(proposed).byteLength <= maxUtf8Bytes ? proposed : base
+}
+
+const MAX_ARTICLE_MARKUP_BYTES = 192 * 1024
+const LINK_PREVIEW_AGENT = 'OmniraArticleVerification/1.0 (Slackbot-compatible link preview)'
+
+/** Verify the public link-preview HTML, not a 200 response for the router shell. */
+export function matchesPublicArticleMarkup(html: string, row: ArticleCaptionRow): boolean {
+  const expected = canonicalArticleUrl(row.destination_url, row.slug ?? '')
+  if (!expected || !row.title || !row.published_at) return false
+  const head = html.match(/<head(?:\s[^>]*)?>([\s\S]*?)<\/head>/i)?.[1]
+  const article = html.match(/<article(?:\s[^>]*)?>([\s\S]*?)<\/article>/i)?.[1]
+  if (!head || !article) return false
+  const hasText = [...article.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/gi)]
+    .some(([, paragraph]) => paragraph!.replace(/<[^>]*>|&nbsp;|&#160;|&#x0*a0;/gi, '').trim().length > 0)
+  if (!hasText) return false
+  const canonical = head.match(/<link\s+rel="canonical"\s+href="([^"]+)"\s*\/?>/i)?.[1]
+  if (canonicalArticleUrl(canonical, row.slug ?? '') !== expected) return false
+  const blocks = [...head.matchAll(/<script\s+type="application\/ld\+json"\s*>([\s\S]*?)<\/script>/gi)]
+  if (blocks.length !== 1) return false
+  try {
+    const ld = record(JSON.parse(blocks[0]![1]!))
+    return ld['@type'] === 'NewsArticle' &&
+      canonicalArticleUrl(ld.mainEntityOfPage, row.slug ?? '') === expected &&
+      typeof ld.headline === 'string' && ld.headline.normalize('NFC') === row.title.normalize('NFC') &&
+      typeof ld.datePublished === 'string' && Date.parse(ld.datePublished) === Date.parse(row.published_at)
+  } catch {
+    return false
+  }
+}
+
+/** Fixed public domain, no credentials, no redirects and no database writes. */
+export async function verifyPublicArticleForCaption(row: ArticleCaptionRow, read: typeof fetch = fetch): Promise<boolean> {
+  const url = canonicalArticleUrl(row.destination_url, row.slug ?? '')
+  if (!url || row.destination_key !== 'the-prompt' || row.status !== 'published' || !row.title || !row.published_at) return false
+  try {
+    const res = await read(url, {
+      method: 'GET',
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1_800),
+      headers: { accept: 'text/html', 'user-agent': LINK_PREVIEW_AGENT },
+    })
+    if (!res.ok || res.redirected || (res.url && res.url !== url) ||
+        !res.headers.get('content-type')?.toLowerCase().startsWith('text/html') ||
+        Number(res.headers.get('content-length') ?? '0') > MAX_ARTICLE_MARKUP_BYTES || !res.body) return false
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let bytes = 0
+    let html = ''
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        bytes += value.byteLength
+        if (bytes > MAX_ARTICLE_MARKUP_BYTES) {
+          void reader.cancel().catch(() => undefined)
+          return false
+        }
+        html += decoder.decode(value, { stream: true })
+      }
+      return matchesPublicArticleMarkup(html + decoder.decode(), row)
+    } finally {
+      reader.releaseLock()
+    }
+  } catch {
+    return false
+  }
 }

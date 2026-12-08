@@ -1,6 +1,6 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { PLATFORM_SOCIAL_PROJECT_SLUG } from './social-destination'
-import { resolvePublishingArticleAdditions, type ArticleScriptIdentity } from './article-caption-preview'
+import { resolvePublishingArticleAdditions, verifyPublicArticleForCaption, type ArticleScriptIdentity } from './article-caption-preview'
 
 /** Article captions are an optional, read-only addition to the existing publishers. */
 export async function readPublishingArticleAdditions(
@@ -11,6 +11,7 @@ export async function readPublishingArticleAdditions(
   return resolvePublishingArticleAdditions(script, {
     enabled: process.env.THE_PROMPT_COMPANION_CAPTIONS_ENABLED === 'true',
     now,
+    verifyPublicArticle: verifyPublicArticleForCaption,
     readArticles: async scope => {
       if (!scope.news_item_id) return []
       const { data, error } = await db.from('website_content')

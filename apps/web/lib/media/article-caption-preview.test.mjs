@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previewCompanionCaptions } from './article-caption-preview.ts'
+import { matchesPublicArticleMarkup, previewCompanionCaptions, verifyPublicArticleForCaption } from './article-caption-preview.ts'
 
 const articleUrl = 'https://www.theprompt.nu/articles/example-story'
 const now = new Date('2026-12-08T14:00:00Z')
@@ -158,4 +158,93 @@ test('every configured route has its own caption before the existing dispatch bo
   assert.match(all[1], /facebook\.credential,\s*videoUrl,\s*facebookCaption,/)
   assert.match(all[2], /createReelContainer\(\s*instagram\.credential, videoUrl, appendPublishingArticleCaption\(caption, articleAdditions.instagram\)/)
   assert.match(all[3], /description: appendPublishingArticleCaption\(description, articleAdditions.youtube_shorts,/)
+})
+
+
+const articleMarkup = (overrides = {}) => {
+  const shape = {
+    '@type': 'NewsArticle', mainEntityOfPage: articleUrl, headline: article.title,
+    datePublished: article.published_at, ...overrides,
+  }
+  return '<html><head><link rel="canonical" href="' + articleUrl + '"/><script type="application/ld+json">' +
+    JSON.stringify(shape) + '</script></head><body><article><p>Full story.</p></article></body></html>'
+}
+test('checks visible public article and authoritative JSON-LD, not a 200 application shell', () => {
+  assert.equal(matchesPublicArticleMarkup(articleMarkup(), article), true)
+  assert.equal(matchesPublicArticleMarkup('<html><head></head><body><div id="root"></div></body></html>', article), false)
+  assert.equal(matchesPublicArticleMarkup(articleMarkup().replace('<p>Full story.</p>', ''), article), false)
+  assert.equal(matchesPublicArticleMarkup(articleMarkup().replace('Full story.', '<em>&nbsp;</em>'), article), false)
+  assert.equal(matchesPublicArticleMarkup(articleMarkup().replace('rel="canonical"', 'rel="other"'), article), false)
+})
+test('rejects a different headline, canonical path, publication or markup type', () => {
+  for (const change of [
+    { headline: 'Another story' }, { mainEntityOfPage: 'https://theprompt.nu/articles/different' },
+    { datePublished: '2026-12-07T11:00:00Z' }, { '@type': 'WebSite' },
+  ]) assert.equal(matchesPublicArticleMarkup(articleMarkup(change), article), false)
+})
+test('requests only the pinned public article with no credentials or redirects', async () => {
+  const outside = { ...article, destination_url: 'https://unrelated.test/articles/example-story' }
+  let reads = 0
+  const get = async (url, opts) => {
+    reads++
+    assert.equal(url, articleUrl)
+    assert.equal(opts.redirect, 'error')
+    assert.equal(opts.credentials, 'omit')
+    assert.equal(opts.cache, 'no-store')
+    assert.equal(opts.headers.authorization, undefined)
+    return new Response(articleMarkup(), { headers: { 'content-type': 'text/html; charset=utf-8' } })
+  }
+  assert.equal(await verifyPublicArticleForCaption(outside, get), false)
+  assert.equal(reads, 0)
+  assert.equal(await verifyPublicArticleForCaption(article, get), true)
+  assert.equal(reads, 1)
+})
+test('a failed, wrong-type or oversized public response never produces evidence', async () => {
+  const respond = (body, options) => async () => new Response(body, options)
+  assert.equal(await verifyPublicArticleForCaption(article, respond('No', { status: 404 })), false)
+  assert.equal(await verifyPublicArticleForCaption(article, respond(articleMarkup(), { headers: { 'content-type': 'text/plain' } })), false)
+  assert.equal(await verifyPublicArticleForCaption(article, respond(articleMarkup() + 'X'.repeat(200_000), { headers: { 'content-type': 'text/html' } })), false)
+  assert.equal(await verifyPublicArticleForCaption(article, async () => { throw new Error('timeout') }), false)
+})
+test('a new published article can use transient public proof without modifying its metadata', async () => {
+  const fresh = { ...article, meta: {} }
+  let checks = 0
+  const result = await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [fresh],
+    verifyPublicArticle: async row => { checks++; assert.equal(row, fresh); return true },
+  }))
+  assert.equal(checks, 1)
+  assert.equal(result.facebook, 'Read the full article: ' + articleUrl)
+  assert.equal(result.instagram, null)
+  assert.equal(result.youtube_shorts, null)
+  assert.deepEqual(fresh.meta, {})
+})
+test('the fallback never checks drafts, wrong stories, ambiguous rows or the disabled feature', async () => {
+  const fresh = { ...article, meta: {} }
+  for (const [rows, enabled] of [
+    [[{ ...fresh, status: 'pending_review' }], true],
+    [[{ ...fresh, news_item_id: 'wrong-news' }], true],
+    [[fresh, { ...fresh, id: 'a2' }], true],
+    [[fresh], false],
+  ]) {
+    let checked = false
+    const result = await resolvePublishingArticleAdditions(script, opts({
+      enabled, readArticles: async () => rows, verifyPublicArticle: async () => { checked = true; return true },
+    }))
+    assert.equal(checked, false)
+    assert.deepEqual(result, empty)
+  }
+})
+test('a public read error preserves original behavior and existing verified proof needs no read', async () => {
+  const fresh = { ...article, meta: {} }
+  assert.deepEqual(await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [fresh], verifyPublicArticle: async () => false,
+  })), empty)
+  assert.deepEqual(await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [fresh], verifyPublicArticle: async () => { throw new Error('unreachable') },
+  })), empty)
+  let checks = 0
+  const x = await resolvePublishingArticleAdditions(script, opts({ verifyPublicArticle: async () => { checks++; return false } }))
+  assert.ok(x.facebook)
+  assert.equal(checks, 0)
 })

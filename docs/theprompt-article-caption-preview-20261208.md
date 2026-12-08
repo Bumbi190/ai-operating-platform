@@ -16,3 +16,9 @@ Set THE_PROMPT_COMPANION_CAPTIONS_ENABLED=true only in an explicitly approved re
 Scheduled Meta, manual Meta, Instagram container preparation, legacy autonomous creation, and YouTube now consume channel-specific additions; the existing checks for authority, stop, queue eligibility, credentials, and publication idempotency are unchanged. An older prepared container retains the caption it was created with. It is not replaced or republished to retrofit article text. Existing source attributions remain.
 
 Facebook can append the verified deep link without a profile route. Instagram and YouTube require machine-readable companion_video.profile_routes entries for that exact article and the active channel account. Each entry holds external_account_id, article_url, reachable, and checked_at from a public click-through verification. Since a story on a homepage can move, profile checks are used for up to 24 hours; do not infer them from prose notes. Missing or older profile proof means no profile CTA, not a failed post. This candidate does not generate or update that evidence.
+
+## On-demand public article proof (local follow-up)
+
+When a new published article has an exact project/news match and a valid ThePrompt.nu publication receipt, but lacks saved verification, the caption reader can check the public article itself. It requests the website's public link-preview HTML, with a pinned host, no redirects or credentials, a time limit and a body cap. A generic HTTP 200 SPA shell is insufficient: canonical path, NewsArticle JSON-LD, headline, publication time and visible article text must match. If the check fails, the original caption stays unchanged.
+
+This is transient read-only proof. It adds no stored metadata, schema change, schedule change or media provider call. Profile links remain independent: Facebook can use a verified new article; Instagram and YouTube will still omit profile CTAs until the exact profile-to-article route is verified.

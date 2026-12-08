@@ -70,3 +70,92 @@ test('must have matching public verification for this release', () => {
 test('unverified fresh articles stay ordinary posts without an article CTA', () => {
   no({ ...article, meta: null }, 'article_address_unverified')
 })
+
+import { resolvePublishingArticleAdditions, appendPublishingArticleCaption } from './article-caption-preview.ts'
+import { readFile } from 'node:fs/promises'
+
+const empty = { facebook: null, instagram: null, youtube_shorts: null }
+const opts = (overrides = {}) => ({
+  enabled: true, now,
+  readArticles: async () => [article],
+  readProfileAccounts: async () => ({ instagram: 'ig-1', youtube_shorts: 'yt-1' }),
+  ...overrides,
+})
+const route = (account, overrides = {}) => ({
+  external_account_id: account, article_url: articleUrl, reachable: true,
+  checked_at: '2026-12-08T13:00:00Z', ...overrides,
+})
+const withProfiles = (instagram, youtube) => ({
+  ...article, meta: { companion_video: { ...proof, profile_routes: { instagram, youtube_shorts: youtube } } },
+})
+test('feature off or missing news ID makes no reads', async () => {
+  const forbidRead = () => { throw new Error('must never read') }
+  let reads = 0
+  const readArticles = () => { reads++; return forbidRead() }
+  const readProfileAccounts = () => { reads++; return forbidRead() }
+  assert.deepEqual(await resolvePublishingArticleAdditions(script, opts({ enabled: false, readArticles, readProfileAccounts })), empty)
+  assert.deepEqual(await resolvePublishingArticleAdditions({ ...script, news_item_id: null }, opts({ readArticles, readProfileAccounts })), empty)
+  assert.equal(reads, 0)
+})
+test('uses the exact script scope and authoritative profile account IDs', async () => {
+  const x = await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async scope => {
+      assert.deepEqual(scope, script)
+      return [withProfiles(route('ig-1'), route('yt-1'))]
+    },
+    readProfileAccounts: async projectId => {
+      assert.equal(projectId, script.project_id)
+      return { instagram: 'ig-1', youtube_shorts: 'yt-1' }
+    },
+  }))
+  assert.equal(x.facebook, 'Read the full article: ' + articleUrl)
+  assert.match(x.instagram, /in our bio/)
+  assert.match(x.youtube_shorts, /channel profile/)
+})
+test('wrong channel, stale or wrong article proof does not make a profile promise', async () => {
+  const x = await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [withProfiles(route('ig-other'), route('yt-1', { checked_at: '2026-12-07T12:00:00Z' }))],
+  }))
+  assert.equal(x.instagram, null)
+  assert.equal(x.youtube_shorts, null)
+  assert.ok(x.facebook)
+  const y = await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [withProfiles(route('ig-1', { article_url: 'https://theprompt.nu/articles/other' }), route('yt-1', { checked_at: '2026-12-09T12:00:00Z' }))],
+  }))
+  assert.equal(y.instagram, null)
+  assert.equal(y.youtube_shorts, null)
+})
+test('read errors leave original text usable, with no promise of a profile route', async () => {
+  const fail = async () => { throw new Error('timeout') }
+  assert.deepEqual(await resolvePublishingArticleAdditions(script, opts({ readArticles: fail })), empty)
+  const x = await resolvePublishingArticleAdditions(script, opts({
+    readArticles: async () => [withProfiles(route('ig-1'), route('yt-1'))], readProfileAccounts: fail,
+  }))
+  assert.ok(x.facebook)
+  assert.equal(x.instagram, null)
+  assert.equal(x.youtube_shorts, null)
+})
+test('caption adding preserves the source text and does not exceed the outbound limit or duplicate a link', () => {
+  const source = 'Hook\n\nKälla: example.com'
+  const addition = 'Read the full article: ' + articleUrl
+  assert.equal(appendPublishingArticleCaption(source, null), source)
+  assert.equal(appendPublishingArticleCaption(source, addition), source + '\n\n' + addition)
+  assert.equal(appendPublishingArticleCaption(source + '\n' + articleUrl, addition), source + '\n' + articleUrl)
+  assert.equal(appendPublishingArticleCaption(source, addition, 50), source)
+  assert.equal(appendPublishingArticleCaption('ááá', 'abc', 10), 'ááá')
+})
+test('every configured route has its own caption before the existing dispatch boundary', async () => {
+  const prefix = '../../app/api/media/'
+  const paths = ['cron/publish', 'publish/instagram', 'cron/step4', 'cron/youtube', 'cron/autonomous']
+  const all = await Promise.all(paths.map(p => readFile(new URL(prefix + p + '/route.ts', import.meta.url), 'utf8')))
+  for (const [i, text] of all.entries()) {
+    assert.match(text, /readPublishingArticleAdditions\(db, /, paths[i])
+    assert.match(text, /news_item_id/, paths[i])
+    assert.match(text, /appendPublishingArticleCaption\([^;\n]+articleAdditions\./, paths[i])
+    assert.match(text, /assertExecutionDispatchAllowed\(/, paths[i])
+  }
+  assert.match(all[0], /postReelToFacebook\(fb, script.video_url!, facebookCaption\)/)
+  assert.match(all[1], /facebook\.credential,\s*videoUrl,\s*facebookCaption,/)
+  assert.match(all[2], /createReelContainer\(\s*instagram\.credential, videoUrl, appendPublishingArticleCaption\(caption, articleAdditions.instagram\)/)
+  assert.match(all[3], /description: appendPublishingArticleCaption\(description, articleAdditions.youtube_shorts,/)
+})

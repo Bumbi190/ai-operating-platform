@@ -97,3 +97,68 @@ export function previewCompanionCaptions(
     },
   }
 }
+
+export type ArticleCaptionAdditions = { facebook: string | null; instagram: string | null; youtube_shorts: string | null }
+
+function verifiedProfileRoutes(
+  row: ArticleCaptionRow,
+  now: Date,
+  expectedAccounts: { instagram?: string; youtube_shorts?: string },
+): ProfileRouteEvidence {
+  const routes = record(record(record(row.meta).companion_video).profile_routes)
+  const result: ProfileRouteEvidence = {}
+  for (const channel of ['instagram', 'youtube_shorts'] as const) {
+    const route = record(routes[channel])
+    const check = typeof route.checked_at === 'string' ? Date.parse(route.checked_at) : NaN
+    const age = now.getTime() - check
+    // A homepage route is contextual. Do not promise the article is visible
+    // from a profile when that path has not recently been checked.
+    if (
+      route.reachable === true && typeof route.article_url === 'string' &&
+      expectedAccounts[channel] && route.external_account_id === expectedAccounts[channel] &&
+      Number.isFinite(age) && age >= 0 && age <= 24 * 60 * 60 * 1000
+    ) result[channel] = { reachable: true, articleUrl: route.article_url }
+  }
+  return result
+}
+
+export async function resolvePublishingArticleAdditions(
+  script: ArticleScriptIdentity,
+  options: {
+    enabled: boolean
+    now: Date
+    readArticles: (scope: ArticleScriptIdentity) => Promise<readonly ArticleCaptionRow[]>
+    readProfileAccounts: (projectId: string) => Promise<{ instagram?: string; youtube_shorts?: string }>
+  },
+): Promise<ArticleCaptionAdditions> {
+  const empty = { facebook: null, instagram: null, youtube_shorts: null }
+  if (!options.enabled || !script.news_item_id) return empty
+  try {
+    const rows = await options.readArticles(script)
+    const preview = previewCompanionCaptions(script, rows, options.now)
+    if (!preview.ok) return empty
+    const row = rows.find(candidate => candidate.id === preview.articleId)
+    if (!row || !record(record(row.meta).companion_video).profile_routes) return preview.captions
+    let accounts: { instagram?: string; youtube_shorts?: string }
+    try {
+      accounts = await options.readProfileAccounts(script.project_id)
+    } catch {
+      return preview.captions
+    }
+    const withProfiles = previewCompanionCaptions(script, rows, options.now, verifiedProfileRoutes(row, options.now, accounts))
+    return withProfiles.ok ? withProfiles.captions : preview.captions
+  } catch {
+    // Article lookup is optional enrichment, never the source of authorization
+    // or a reason to interrupt an otherwise eligible original caption.
+    return empty
+  }
+}
+
+export function appendPublishingArticleCaption(base: string, addition: string | null, maxUtf8Bytes = 2_200): string {
+  if (!addition || base.includes(addition)) return base
+  // Do not add a second direct article link when an editor already supplied it.
+  const link = addition.match(/https:\/\/\S+$/)?.[0]
+  if (link && base.includes(link)) return base
+  const proposed = base ? base + '\n\n' + addition : addition
+  return new TextEncoder().encode(proposed).byteLength <= maxUtf8Bytes ? proposed : base
+}

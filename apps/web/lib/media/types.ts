@@ -29,7 +29,7 @@ export interface ScriptWriterOutput {
   captions: string[]
   hashtags: string[]
   cta: string
-  tone: 'educational' | 'entertaining' | 'inspiring'
+  tone: 'insider' | 'educational' | 'entertaining' | 'inspiring'
   estimated_duration: string
   difficulty: 'beginner' | 'intermediate'
 }

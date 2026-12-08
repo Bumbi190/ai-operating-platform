@@ -176,3 +176,57 @@ describe('media text credit recovery', () => {
     expect(mocks.openai).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('The Prompt scheduled writer output contract', () => {
+  it.each(['Generate Script', 'Rewrite Script'])('requests strict Anthropic JSON for %s without changing the model or the token ceiling', async operation => {
+    const reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] }
+    mocks.anthropic.mockResolvedValue(reply)
+    await expect(getMediaTextClient({ ...ctx, operation }).messages.create(input, 'prompt_script_v1')).resolves.toBe(reply)
+    expect(mocks.anthropic).toHaveBeenCalledWith({
+      ...input, output_config: { format: { type: 'json_schema', schema: expect.objectContaining({
+        required: ['hook', 'script', 'captions', 'hashtags', 'cta', 'tone', 'estimated_duration', 'difficulty'],
+        additionalProperties: false,
+      }) } },
+    })
+    expect(mocks.openai).not.toHaveBeenCalled()
+  })
+
+  it('uses the same strict schema only on the already-existing checked credit reserve', async () => {
+    mocks.anthropic.mockRejectedValue(creditError())
+    await expect(getMediaTextClient(ctx).messages.create(input, 'prompt_script_v1'))
+      .resolves.toMatchObject({ stop_reason: 'end_turn' })
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
+    const fallback = mocks.openai.mock.calls[0][1]
+    expect(fallback.response_format).toMatchObject({
+      type: 'json_schema', json_schema: {
+        name: 'prompt_script_v1', strict: true, schema: mocks.anthropic.mock.calls[0][0].output_config.format.schema,
+      },
+    })
+    expect(fallback.max_completion_tokens).toBe(2000)
+  })
+
+  it('never sends a second request if the provider refuses the schema or a response is incomplete', async () => {
+    const failure = Object.assign(new Error('unsupported schema'), {
+      status: 400, error: { type: 'error', error: { type: 'invalid_request_error', message: 'unsupported schema' }},
+    })
+    mocks.anthropic.mockRejectedValueOnce(failure).mockResolvedValueOnce({ stop_reason: 'max_tokens', content: [] })
+    const writer = getMediaTextClient(ctx).messages
+    await expect(writer.create(input, 'prompt_script_v1')).rejects.toBe(failure)
+    await expect(writer.create(input, 'prompt_script_v1')).resolves.toMatchObject({ stop_reason: 'max_tokens' })
+    expect(mocks.anthropic).toHaveBeenCalledTimes(2)
+    expect(mocks.openai).not.toHaveBeenCalled()
+  })
+
+  it('refuses format use outside the same project and scheduled script roles before any dispatch', async () => {
+    for (const outside of [
+      { ...ctx, operation: 'Analyze News' },
+      { ...ctx, project: { projectSlug: 'familje-stunden' } },
+      { ...ctx, execution: { ...ctx.execution, scope: projectScope({ projectSlug: 'familje-stunden' }) } },
+    ]) {
+      await expect(getMediaTextClient(outside).messages.create(input, 'prompt_script_v1'))
+        .rejects.toThrow('MEDIA_TEXT_FORMAT_NOT_ALLOWED')
+    }
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+    expect(mocks.openai).not.toHaveBeenCalled()
+  })
+})

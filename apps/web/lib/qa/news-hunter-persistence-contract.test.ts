@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   runNewsHunter: vi.fn(),
   logRun: vi.fn(),
   anthropicCreate: vi.fn(),
+  scoreScript: vi.fn(),
+  shouldRegenerate: vi.fn(),
   callHermesTrends: vi.fn(),
   callHermesScrape: vi.fn(),
   callHermesRead: vi.fn(),
@@ -37,9 +39,21 @@ vi.mock('@/lib/media/hermes', () => ({
   isHermesConfigured: mocks.isHermesConfigured,
 }))
 
+vi.mock('@/lib/media/text-client', () => ({
+  getMediaTextClient: (ctx: { operation: string }) => ({ messages: {
+    create: ctx.operation === 'Analyze News' ? vi.fn(async () => ({
+      content: [{ type: 'text', text: JSON.stringify({
+        title: 'Synthetic story', summary: 'Synthetic analyst summary', key_insight: 'Synthetic insight',
+        virality_score: 82, content_angle: 'educational',
+      }) }],
+    })) : mocks.anthropicCreate,
+  } }),
+}))
+vi.mock('@/lib/media/alert', () => ({ sendPipelineAlert: vi.fn(async () => undefined) }))
 vi.mock('@/lib/media/quality', () => ({
-  scoreScript: vi.fn(async () => ({ overall: 9, hook_strength: 9, passed: true, verdict: 'pass', weak_spots: [] })),
-  shouldRegenerate: vi.fn(() => false),
+  scoreScript: mocks.scoreScript,
+  shouldRegenerate: mocks.shouldRegenerate,
+  failedQualityScore: (verdict: string) => ({ overall: 0, passed: false, verdict, weak_spots: [] }),
 }))
 
 vi.mock('@/lib/media/script-prompt', () => ({
@@ -74,7 +88,7 @@ function makeCandidate(url = 'https://techcrunch.com/old-story') {
     story: {
       title: 'Old story resurfaced',
       url,
-      summary: 'A previously covered story is trending again.',
+      summary: 'A previously covered story is trending again after researchers described a new constraint and a test at a regional workshop.',
       source: 'rss_techcrunch',
       sourceLabel: 'TechCrunch AI',
       publishedAt: new Date('2026-07-06T06:00:00Z'),
@@ -163,6 +177,8 @@ describe('News Hunter persistence contract', () => {
     mocks.runNewsHunter.mockReset()
     mocks.logRun.mockReset()
     mocks.anthropicCreate.mockReset()
+    mocks.scoreScript.mockReset().mockResolvedValue({ overall: 9, hook_strength: 9, passed: true, verdict: 'pass', weak_spots: [] })
+    mocks.shouldRegenerate.mockReset().mockReturnValue(false)
     mocks.callHermesTrends.mockReset()
     mocks.callHermesScrape.mockReset()
     mocks.callHermesRead.mockReset()
@@ -214,7 +230,7 @@ describe('News Hunter persistence contract', () => {
     }))
   })
 
-  it('step1 passes its ten-second article budget to the HTTP client before any script spend', async () => {
+  it('step1 passes its six-second third-party article budget to the HTTP client before any script spend', async () => {
     vi.useFakeTimers()
     const stop = new Error('synthetic stop before paid script generation')
     const db = makeDb({ mediaNewsInsertResults: [{ data: { id: 'news-new' }, error: null }] })
@@ -229,7 +245,7 @@ describe('News Hunter persistence contract', () => {
     mocks.callHermesRead.mockRejectedValue(stop)
     try {
       await expect(step1GET(cronRequest('/api/media/cron/step1'))).rejects.toThrow(stop)
-      expect(mocks.callHermesRead).toHaveBeenCalledWith('https://techcrunch.com/old-story', 10_000)
+      expect(mocks.callHermesRead).toHaveBeenCalledWith('https://techcrunch.com/old-story', 6_000)
       expect(mocks.runNewsHunter).toHaveBeenCalledTimes(1)
       expect(mocks.anthropicCreate).not.toHaveBeenCalled()
     } finally {
@@ -256,5 +272,110 @@ describe('News Hunter persistence contract', () => {
     // Avoid optional 7-second Hermes work which cannot affect the selection.
     expect(mocks.callHermesTrends).not.toHaveBeenCalled()
     expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+  })
+
+  function sourceReadyDb() {
+    const db = makeDb({ mediaNewsInsertResults: [{ data: { id: 'news-new' }, error: null }] })
+    mocks.currentDb = db
+    return db
+  }
+
+  const validDraft = {
+    hook: 'A source-grounded synthetic news hook',
+    script: 'A synthetic narration grounded in the test source.',
+    captions: ['First caption', 'Second caption'],
+    hashtags: ['#AI', '#Tech'],
+    cta: 'What do you think?',
+    tone: 'insider',
+    estimated_duration: '~22 seconds',
+    difficulty: 'intermediate',
+  }
+  const done = (draft: unknown) => ({
+    stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(draft) }],
+  })
+
+  it('only a valid structured writer reply proceeds to editorial QA and persistence', async () => {
+    vi.useFakeTimers()
+    try {
+      const db = sourceReadyDb()
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft))
+      const res = await step1GET(cronRequest('/api/media/cron/step1'))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ status: 'step1_done', editorialStatus: 'approved' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1)
+      expect(mocks.anthropicCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'claude-sonnet-4-6', max_tokens: 2000 }), 'prompt_script_v1',
+      )
+      expect(mocks.scoreScript).toHaveBeenCalledWith(expect.anything(), validDraft.hook, validDraft.script,
+        expect.stringContaining('previously covered story'))
+      expect(db.inserts.media_scripts).toEqual([expect.objectContaining({ hook: validDraft.hook, status: 'approved' })])
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { envelope: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Not JSON' }] }, reason: 'invalid_json' },
+    { envelope: done({ hook: validDraft.hook }), reason: 'invalid_shape' },
+    { envelope: { ...done(validDraft), stop_reason: 'max_tokens' }, reason: 'truncated' },
+    { envelope: { ...done(validDraft), stop_reason: 'refusal' }, reason: 'refused' },
+  ])('does not re-run the writer, score or save an invalid writer reply ($reason)', async ({ envelope, reason }) => {
+    vi.useFakeTimers()
+    try {
+      const db = sourceReadyDb()
+      mocks.anthropicCreate.mockResolvedValueOnce(envelope)
+      const res = await step1GET(cronRequest('/api/media/cron/step1'))
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ status: 'script_invalid_format', reason })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1)
+      expect(mocks.scoreScript).not.toHaveBeenCalled()
+      expect(db.inserts.media_scripts).toBeUndefined()
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the original in manual review when rewrite is incomplete', async () => {
+    vi.useFakeTimers()
+    try {
+      const db = sourceReadyDb()
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft)).mockResolvedValueOnce({
+        ...done({ ...validDraft, hook: 'Must not be used' }), stop_reason: 'max_tokens',
+      })
+      mocks.shouldRegenerate.mockReturnValue(true)
+      mocks.scoreScript.mockResolvedValueOnce({ overall: 5, hook_strength: 5, passed: false, verdict: 'retry', weak_spots: [] })
+      const res = await step1GET(cronRequest('/api/media/cron/step1'))
+      expect(await res.json()).toMatchObject({ status: 'step1_review_required' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      expect(mocks.anthropicCreate.mock.calls.every((a: any[]) => a[1] === 'prompt_script_v1')).toBe(true)
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
+      expect(db.inserts.media_scripts).toEqual([expect.objectContaining({
+        hook: validDraft.hook, status: 'pending_review', voice_status: 'none',
+      })])
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('submits a valid rewrite to a fresh independent QA pass before saving it', async () => {
+    vi.useFakeTimers()
+    try {
+      const db = sourceReadyDb()
+      const revise = { ...validDraft, hook: 'A rewritten source-grounded synthetic news hook' }
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft)).mockResolvedValueOnce(done(revise))
+      mocks.shouldRegenerate.mockReturnValueOnce(true).mockReturnValueOnce(false)
+      mocks.scoreScript.mockResolvedValueOnce({ overall: 5, hook_strength: 5, passed: false, verdict: 'retry', weak_spots: [] })
+      const res = await step1GET(cronRequest('/api/media/cron/step1'))
+      expect(await res.json()).toMatchObject({ status: 'step1_done', editorialStatus: 'approved', hook: revise.hook })
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(2)
+      expect(mocks.scoreScript.mock.calls.map(args => args[1])).toEqual([validDraft.hook, revise.hook])
+      expect(db.inserts.media_scripts).toEqual([expect.objectContaining({ hook: revise.hook, status: 'approved' })])
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 })

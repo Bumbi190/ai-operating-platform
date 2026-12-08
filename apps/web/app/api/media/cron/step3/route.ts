@@ -11,6 +11,7 @@
  */
 
 import { dispatchedGenerationIsNotRetryable } from '@/lib/media/orchestrator/retry-authority'
+import { VOICE_CANARY_RENDER_HOLD } from '@/lib/media/voice-canary-policy'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateNewsImages } from '@/lib/media/ideogram'
@@ -81,6 +82,10 @@ export async function GET(request: Request) {
 
   if (!script) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'No script waiting for images in last 30 min' })
+  }
+
+  if (script.video_status === VOICE_CANARY_RENDER_HOLD) {
+    return NextResponse.json({ status: 'nothing_to_do', reason: 'Voice canary render hold' })
   }
 
   console.log(`[cron/step3] Generating images + starting render for script ${script.id}`)

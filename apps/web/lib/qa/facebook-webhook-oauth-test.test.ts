@@ -109,6 +109,9 @@ describe('isolated The Prompt OAuth test', () => {
     expect(begun.status).toBe(303)
     expect(begun.headers.get('referrer-policy')).toBe('no-referrer')
     expect(auth.origin).toBe('https://www.facebook.com')
+    expect(landing.headers.get('content-security-policy')).toBe(
+      `default-src 'none'; form-action 'self' ${auth.origin}; base-uri 'none'; frame-ancestors 'none'`,
+    )
     expect(auth.searchParams.get('redirect_uri')).toBe(callback)
     expect(auth.searchParams.get('config_id')).toBe(cfg)
     expect(auth.searchParams.get('auth_type')).toBe('rerequest')

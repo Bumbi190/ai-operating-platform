@@ -5,6 +5,7 @@ import { isProjectId } from '@/lib/media/social-bindings'
 export const TEST_CALLBACK = 'https://app.omniraos.se/api/media/social-accounts/facebook-webhook-test'
 export const TEST_ORIGIN = new URL(TEST_CALLBACK).origin
 export const TEST_TTL = 600
+export const TEST_CONSENT_ORIGIN = 'https://www.facebook.com'
 const GRAPH = 'https://graph.facebook.com/v25.0'
 const requiredScopes = ['pages_manage_metadata', 'pages_show_list'] as const
 const metaId = /^\d{1,32}$/
@@ -56,7 +57,7 @@ export function newTestState() {
 }
 
 export function testAuthorizationUrl(config: TestConfig, state: string) {
-  const url = new URL('https://www.facebook.com/v25.0/dialog/oauth')
+  const url = new URL('/v25.0/dialog/oauth', TEST_CONSENT_ORIGIN)
   url.search = new URLSearchParams({
     client_id: config.app, config_id: config.configuration,
     redirect_uri: TEST_CALLBACK, auth_type: 'rerequest', response_type: 'code', state,

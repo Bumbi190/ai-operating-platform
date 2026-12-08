@@ -4,7 +4,7 @@ import { resolvePlatformOperator } from '@/lib/auth/platform-operator'
 import { readActiveBinding } from '@/lib/media/social-bindings'
 import {
   getTestConfig, inspectTestCode, isTestResult, newTestState, readTestCookie, sealTestCookie,
-  TEST_CALLBACK, TEST_ORIGIN, TEST_RESULTS, TEST_TTL, testAuthorizationUrl, type TestConfig, type TestResult,
+  TEST_CALLBACK, TEST_CONSENT_ORIGIN, TEST_ORIGIN, TEST_RESULTS, TEST_TTL, testAuthorizationUrl, type TestConfig, type TestResult,
 } from '@/lib/media/facebook-webhook-oauth-test'
 
 export const dynamic = 'force-dynamic'
@@ -67,7 +67,8 @@ function landing(result: TestResult | null) {
     { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
       // A native same-origin form POST needs a non-null Origin.
       'Referrer-Policy': 'same-origin',
-      'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      // Chromium enforces form-action on the POST's 303 destination too.
+      'Content-Security-Policy': `default-src 'none'; form-action 'self' ${TEST_CONSENT_ORIGIN}; base-uri 'none'; frame-ancestors 'none'`,
       'X-Content-Type-Options': 'nosniff',
     } },
   )

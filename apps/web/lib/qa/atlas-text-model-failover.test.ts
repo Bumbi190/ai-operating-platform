@@ -139,3 +139,43 @@ describe('governed Atlas model failover, operator opt-in',()=>{
    await expect(getMediaTextClient(briefing).messages.create(input)).rejects.toThrow('MEDIA_TEXT_FALLBACK_INCOMPLETE')
  })
 })
+
+describe('The Prompt independent editorial rewrite', () => {
+  const rewriter = {
+    project: { projectSlug: 'ai-media-automation' },
+    execution: { context: 'AUTONOMOUS' as const, scope: projectScope({ projectSlug: 'ai-media-automation' }) },
+    agent: 'Script Writer', operation: 'Rewrite Script',
+  }
+  it('reserves one GPT rewrite after editorial rejection without dispatching Anthropic', async () => {
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input)
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).toHaveBeenCalledWith(rewriter, expect.objectContaining({
+      model: 'gpt-5.4-mini', response_format: expect.objectContaining({ type: 'json_schema' }),
+    }))
+  })
+  it('does not dispatch on reserve refusal', async () => {
+    mocks.reserve.mockRejectedValueOnce(new Error('reserve denied'))
+    await expect(getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')).rejects.toThrow('reserve denied')
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
+  it('preserves the original writer when the feature is disabled', async () => {
+    vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED', 'false')
+    mocks.anthropic.mockResolvedValueOnce({ content: [{ type: 'text', text: 'primary' }] })
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.anthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.reserve).not.toHaveBeenCalled()
+  })
+  it.each([
+    { ...rewriter, operation: 'Generate Script' },
+    { ...rewriter, project: { projectSlug: 'familje-stunden' } },
+    { ...rewriter, execution: { context: 'AUTONOMOUS' as const, scope: GLOBAL_ONLY } },
+  ])('rejects unauthorized editorial rewrite context %j', async ctx => {
+    await expect(getMediaTextClient(ctx).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')).rejects.toThrow()
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
+})

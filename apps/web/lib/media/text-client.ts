@@ -51,7 +51,7 @@ function mayUseNewsAuthReserve(ctx: MediaTextContext, error: unknown): boolean {
 }
 
 async function secondaryText(
-  ctx: MediaTextContext, input: MediaTextRequest, reason: FailoverReason, format?: MediaTextFormat,
+  ctx: MediaTextContext, input: MediaTextRequest, reason: FailoverReason | 'editorial_quality_rewrite', format?: MediaTextFormat,
 ): Promise<MediaTextResponse> {
   // The budget applies to every reserve (including legacy media credit recovery)
   // once the operator opts into the new router. This is BEFORE OpenAI dispatch.
@@ -107,9 +107,21 @@ async function secondaryText(
 export function getMediaTextClient(ctx: MediaTextContext) {
   return {
     messages: {
-      async create(input: MediaTextRequest, format?: MediaTextFormat): Promise<MediaTextResponse> {
+      async create(input: MediaTextRequest, format?: MediaTextFormat, purpose?: 'editorial_quality_rewrite'): Promise<MediaTextResponse> {
         if (format && (format !== 'prompt_script_v1' || !canUsePromptScriptFormat(ctx, input))) {
           throw new Error('MEDIA_TEXT_FORMAT_NOT_ALLOWED')
+        }
+        // A completed, independently rejected draft is a new editorial operation,
+        // not an ambiguous provider retry. Keep it restricted to the scheduled
+        // The Prompt rewriter, with explicit opt-in and hard reserve admission.
+        if (purpose === 'editorial_quality_rewrite') {
+          if (format !== 'prompt_script_v1' || !canUsePromptScriptFormat(ctx, input)
+            || ctx.operation !== 'Rewrite Script') {
+            throw new Error('MEDIA_TEXT_QUALITY_REWRITE_NOT_ALLOWED')
+          }
+          if (process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true' && process.env.OPENAI_API_KEY?.trim()) {
+            return secondaryText(ctx, input, 'editorial_quality_rewrite', format)
+          }
         }
         // A definitely missing key cannot dispatch; only an explicitly enabled,
         // task-allowlisted router may skip the primary in that case.

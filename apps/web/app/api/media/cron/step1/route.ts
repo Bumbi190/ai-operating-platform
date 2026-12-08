@@ -470,11 +470,11 @@ export async function GET(request: Request) {
 
   // Rewrite only when there is time for a second, independent quality check.
   // A new script must never inherit an older script's approval.
-  if (shouldRegenerate(qualityScore) && qualityScore.overall > 0 && Date.now() - t0 < 25_000) {
-    const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
+  if (shouldRegenerate(qualityScore) && qualityScore.overall > 0 && Date.now() - t0 <= 30_000) {
+    const rewriteRes = await withTimeout(scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
       messages: [{ role: 'user', content: `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.` }],
-    }, 'prompt_script_v1')).catch(err => {
+    }, 'prompt_script_v1', 'editorial_quality_rewrite').catch(err => {
       console.error('[cron/step1] Rewrite failed; keeping original for review:', err instanceof Error ? err.message : String(err))
       return null
     }), 12_000, null)

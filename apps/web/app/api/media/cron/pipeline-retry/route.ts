@@ -22,6 +22,7 @@ import { sendPipelineAlert } from '@/lib/media/alert'
 import { PLATFORM_SOCIAL_PROJECT_SLUG } from '@/lib/media/social-destination'
 import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
 import { validatedVoiceOrphanRecoveryStartAt } from '@/lib/media/voice-orphan-recovery-policy'
+import { IDEOGRAM_RETIREMENT_RENDER_FILTER, isThePromptImageProject, THE_PROMPT_IMAGE_PROJECT } from '@/lib/media/prompt-image-policy'
 
 export const dynamic     = 'force-dynamic'
 export const maxDuration = 300
@@ -73,6 +74,7 @@ export async function GET(request: Request) {
   const { data: voiceDue } = await db.from('media_scripts')
     .select('id')
     .eq('voice_status', 'failed').eq('status', 'approved')
+    .neq('project_id', THE_PROMPT_IMAGE_PROJECT)
     .lt('voice_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .or(`pipeline_next_retry_at.is.null,pipeline_next_retry_at.lte.${nowIso}`)
@@ -124,7 +126,7 @@ export async function GET(request: Request) {
           const { data: rechecked } = await db.from('media_scripts')
             .select('status').eq('id', script.id)
             .eq('project_id', voiceProject.id).maybeSingle()
-          if (rechecked?.status === 'approved') {
+          if (rechecked?.status === 'approved' && !isThePromptImageProject(voiceProject.id)) {
             // The original step2 slot may already have passed. Its CAS claim
             // prevents double audio/image spending against a concurrent cron.
             ;(results.qualityRecoveryVoice as unknown[]).push(
@@ -146,7 +148,8 @@ export async function GET(request: Request) {
       .lt('voice_attempts', MAX_ATTEMPTS)
       .gte('generated_at', sixHoursAgo)
       .lt('generated_at', tenMinAgo)
-    if (voiceRescueMayDispatch && voiceRescueCutover) {
+    const eligibleVoiceRescue = voiceRescueMayDispatch && !isThePromptImageProject(voiceProject.id)
+    if (eligibleVoiceRescue && voiceRescueCutover) {
       voiceQuery = voiceQuery.gte('generated_at', voiceRescueCutover)
     }
     const { data: voiceOrphans, error: voiceOrphanError } = await voiceQuery
@@ -154,7 +157,7 @@ export async function GET(request: Request) {
       .limit(PER_TICK)
     if (!voiceOrphanError) {
       results.voiceOrphanCandidates = voiceOrphans?.length ?? 0
-      if (voiceRescueMayDispatch) {
+      if (eligibleVoiceRescue) {
         for (const s of (voiceOrphans ?? [])) {
           log(`Rescue newly approved voice orphan (step2) för ${s.id}`)
           ;(results.voiceOrphanRescued as unknown[]).push(await callStep('/api/media/cron/step2', s.id))
@@ -167,6 +170,7 @@ export async function GET(request: Request) {
   const { data: renderDue } = await db.from('media_scripts')
     .select('id')
     .eq('video_status', 'failed').eq('voice_status', 'ready').eq('status', 'approved')
+    .or(IDEOGRAM_RETIREMENT_RENDER_FILTER)
     .lt('render_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .or(`pipeline_next_retry_at.is.null,pipeline_next_retry_at.lte.${nowIso}`)
@@ -189,6 +193,7 @@ export async function GET(request: Request) {
     .or('video_status.eq.none,video_status.is.null')
     .eq('voice_status', 'ready').eq('status', 'approved')
     .is('published_at', null)
+    .or(IDEOGRAM_RETIREMENT_RENDER_FILTER)
     .lt('render_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .lt('generated_at', tenMinAgo)

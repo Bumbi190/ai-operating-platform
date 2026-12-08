@@ -104,8 +104,10 @@ describe('isolated The Prompt OAuth test', () => {
   it('shows the test start only to an authorized operator and pins the same callback', async () => {
     const landing = await (await module()).GET(new NextRequest(callback))
     expect(await landing.text()).toContain('The Prompt')
+    expect(landing.headers.get('referrer-policy')).toBe('same-origin')
     const { begun, auth } = await consent()
     expect(begun.status).toBe(303)
+    expect(begun.headers.get('referrer-policy')).toBe('no-referrer')
     expect(auth.origin).toBe('https://www.facebook.com')
     expect(auth.searchParams.get('redirect_uri')).toBe(callback)
     expect(auth.searchParams.get('config_id')).toBe(cfg)
@@ -118,6 +120,7 @@ describe('isolated The Prompt OAuth test', () => {
 
   it('refuses a cross-origin start or a project the operator does not own', async () => {
     expect((await start('https://other.invalid')).status).toBe(403)
+    expect((await start('null')).status).toBe(403)
     owns = false
     expect((await start()).status).toBe(403)
     expect(send).not.toHaveBeenCalled()

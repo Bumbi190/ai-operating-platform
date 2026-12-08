@@ -65,6 +65,8 @@ function landing(result: TestResult | null) {
     'Avbryt om sidvalet inte visas eller om befintlig åtkomst till andra sidor skulle ändras.</p>' +
     '<form method="post"><button type="submit">Öppna Metas samtyckesruta</button></form></main></html>',
     { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
+      // A native same-origin form POST needs a non-null Origin.
+      'Referrer-Policy': 'same-origin',
       'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       'X-Content-Type-Options': 'nosniff',
     } },

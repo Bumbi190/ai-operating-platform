@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright')
+;(async()=>{
+ const b=await chromium.launch({executablePath:process.env.ATLAS_TEST_BRAVE,headless:true,args:['--disable-background-networking','--no-first-run']})
+ try{
+  const c=await b.newContext(),origin='http://127.0.0.1:59161'
+  await c.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  const p=await c.newPage()
+  const main=p.getByRole('heading',{name:'Atlas',exact:true})
+  const entry=p.getByRole('button',{name:/Gemini Live/})
+  const normal=p.getByRole('button',{name:'Starta r\u00f6stl\u00e4ge',exact:true})
+  await p.goto(origin+'/atlas?actor=owner')
+  await main.waitFor();await normal.waitFor()
+  await entry.click()
+  await p.getByText('Det privata f\u00f6rhandsprovet \u00e4r inte tillg\u00e4ngligt.',{exact:true}).waitFor()
+  await c.addCookies([{name:'fixture-role',value:'owner',url:origin}])
+  await entry.click()
+  await p.getByText(/Privat \u00e5tkomst verifierad/).waitFor()
+  await normal.waitFor()
+  await p.goto(origin+'/atlas?actor=collaborator');await main.waitFor()
+  assert.equal(await entry.count(),0)
+  await p.goto(origin+'/atlas?actor=ordinary');await main.waitFor();await normal.waitFor()
+  assert.equal(await entry.count(),0)
+  console.log('PASS: existing Atlas chat, separate owner-only preview, rejected stale session, normal voice button unchanged')
+ }finally{await b.close()}
+})().catch(err=>{console.error(err.message);process.exitCode=1})

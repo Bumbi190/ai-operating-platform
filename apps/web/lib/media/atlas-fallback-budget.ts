@@ -89,9 +89,19 @@ export async function reserveAtlasFallback(
   kind: AtlasReserveKind,
   input: Prompt,
   overrides: Partial<ReserveDependencies> = {},
+  purpose?: 'the_prompt_editorial_rewrite',
 ): Promise<void> {
-  if (process.env.ATLAS_TEXT_FAILOVER_ENABLED !== 'true' ||
-      !isSpendGateEnforced()) {
+  const scope = ctx.execution.scope
+  const allowed = purpose === 'the_prompt_editorial_rewrite'
+    ? process.env.THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED === 'true'
+      && kind === 'media'
+      && ctx.agent === 'Script Writer' && ctx.operation === 'Rewrite Script'
+      && ctx.execution.context === 'AUTONOMOUS'
+      && 'projectSlug' in ctx.project && ctx.project.projectSlug === 'ai-media-automation'
+      && scope.kind === 'PROJECT' && 'projectSlug' in scope.project
+      && scope.project.projectSlug === ctx.project.projectSlug
+    : process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true'
+  if (!allowed || !isSpendGateEnforced()) {
     throw new AtlasReserveRefused('disabled')
   }
   const deps: ReserveDependencies = {

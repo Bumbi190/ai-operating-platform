@@ -31,6 +31,7 @@ beforeEach(()=>{
   vi.clearAllMocks()
   vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED','true')
   vi.stubEnv('H1_SPEND_GATE','1')
+  vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED','true')
   vi.stubEnv('OPENAI_API_KEY','synthetic')
   vi.stubEnv('ANTHROPIC_API_KEY','synthetic-primary')
   vi.stubEnv('MEDIA_NEWS_ANTHROPIC_AUTH_FALLBACK_ENABLED','false')
@@ -148,7 +149,7 @@ describe('The Prompt independent editorial rewrite', () => {
   }
   it('reserves one GPT rewrite after editorial rejection without dispatching Anthropic', async () => {
     await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
-    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input)
+    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input, undefined, 'the_prompt_editorial_rewrite')
     expect(mocks.anthropic).not.toHaveBeenCalled()
     expect(mocks.openai).toHaveBeenCalledTimes(1)
     expect(mocks.openai).toHaveBeenCalledWith(rewriter, expect.objectContaining({
@@ -161,8 +162,24 @@ describe('The Prompt independent editorial rewrite', () => {
     expect(mocks.openai).not.toHaveBeenCalled()
     expect(mocks.anthropic).not.toHaveBeenCalled()
   })
-  it('preserves the original writer when the feature is disabled', async () => {
+  it('reserves the opted-in Prompt rewrite without enabling global model failover', async () => {
     vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED', 'false')
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input, undefined, 'the_prompt_editorial_rewrite')
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
+  it('does not use GPT for editorial rewrites when The Prompt has not opted in', async () => {
+    vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED', 'false')
+    mocks.anthropic.mockResolvedValueOnce({ content: [{ type: 'text', text: 'primary' }] })
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.anthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.reserve).not.toHaveBeenCalled()
+  })
+
+  it('preserves the original writer when the feature is disabled', async () => {
+    vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED', 'false')
     mocks.anthropic.mockResolvedValueOnce({ content: [{ type: 'text', text: 'primary' }] })
     await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
     expect(mocks.anthropic).toHaveBeenCalledTimes(1)

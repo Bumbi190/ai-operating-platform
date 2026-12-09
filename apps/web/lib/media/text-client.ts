@@ -55,7 +55,9 @@ async function secondaryText(
 ): Promise<MediaTextResponse> {
   // The budget applies to every reserve (including legacy media credit recovery)
   // once the operator opts into the new router. This is BEFORE OpenAI dispatch.
-  if (process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true') {
+  if (reason === 'editorial_quality_rewrite') {
+    await reserveAtlasFallback(ctx, 'media', input, undefined, 'the_prompt_editorial_rewrite')
+  } else if (process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true') {
     const kind: AtlasReserveKind =
       ctx.agent === 'News Hunter' && ctx.operation === 'Analyze News' ? 'news'
       : ctx.agent === 'CFO Briefing' && ctx.operation === 'Morning Briefing' ? 'briefing'
@@ -119,7 +121,7 @@ export function getMediaTextClient(ctx: MediaTextContext) {
             || ctx.operation !== 'Rewrite Script') {
             throw new Error('MEDIA_TEXT_QUALITY_REWRITE_NOT_ALLOWED')
           }
-          if (process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true' && process.env.OPENAI_API_KEY?.trim()) {
+          if (process.env.THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED === 'true' && process.env.OPENAI_API_KEY?.trim()) {
             return secondaryText(ctx, input, 'editorial_quality_rewrite', format)
           }
         }
@@ -136,6 +138,7 @@ export function getMediaTextClient(ctx: MediaTextContext) {
             : input
           return await getAnthropic(ctx).messages.create(primaryInput)
         } catch (error) {
+          if (purpose === 'editorial_quality_rewrite') throw error
           const reason = canRouteTextFailure(ctx, error)
           // Preserve the legacy media-pipeline credit reserve without
           // silently enabling Dream/CFO backup spending when the new flag is OFF.

@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "fix/monthly-pdf-output-encoding-20261202": false
+      "fix/monthly-pdf-output-encoding-20261202": false,
+      "fix/the-prompt-comment-privacy-20261209": false
     }
   },
   "crons": [

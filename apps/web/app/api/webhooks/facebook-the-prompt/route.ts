@@ -18,7 +18,7 @@ const reply = (status: number, result: string) => Response.json({ status: result
 
 export function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const expected = process.env.META_THE_PROMPT_WEBHOOK_VERIFY_TOKEN || process.env.WEBHOOK_VERIFY_TOKEN
+  const expected = process.env.META_THE_PROMPT_WEBHOOK_VERIFY_TOKEN
   const proposed = searchParams.get('hub.verify_token')
   const challenge = searchParams.get('hub.challenge')
   const digest = (s: string) => createHash('sha256').update(s).digest()
@@ -30,7 +30,7 @@ export function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const secret = process.env.META_APP_SECRET
+  const secret = process.env.META_THE_PROMPT_WEBHOOK_APP_SECRET
   if (!secret) return reply(503, 'unavailable')
   const raw = Buffer.from(await request.arrayBuffer())
   const signature = request.headers.get('x-hub-signature-256')

@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
 ;(async()=>{
- const b=await chromium.launch({executablePath:process.env.ATLAS_TEST_BRAVE,headless:true,args:['--disable-background-networking','--no-first-run']})
+ const real=Boolean(process.env.ATLAS_VOICE_TEST_WAV);const b=await chromium.launch({executablePath:process.env.ATLAS_TEST_BRAVE,headless:true,args:['--disable-background-networking','--no-first-run','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',...(real?['--use-file-for-fake-audio-capture='+process.env.ATLAS_VOICE_TEST_WAV+'%noloop']:[])]})
  try{
-  const c=await b.newContext(),origin='http://127.0.0.1:59161'
+  const c=await b.newContext({permissions:['microphone']}),origin='http://127.0.0.1:59161'
   await c.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
   const p=await c.newPage()
   const main=p.getByRole('heading',{name:'Atlas',exact:true})
@@ -17,10 +17,20 @@ const {chromium}=require('playwright')
   await entry.click()
   await p.getByText(/Privat \u00e5tkomst verifierad/).waitFor()
   await normal.waitFor()
+  await c.addCookies([{name:'fixture-grant',value:'1',url:origin}])
+  await p.reload()
+  await p.evaluate(()=>{window.atlasAudio=0;const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){window.atlasAudio++;return start.apply(this,args)}})
+  await entry.click()
+  await p.getByRole('button',{name:'Starta Gemini-r\u00f6stprovet'}).click()
+  await p.getByText('Ansluten till Charon. S\u00e4g en kort testfras.',{exact:true}).waitFor()
+  await p.waitForFunction(()=>window.atlasAudio>=1,undefined,{timeout:22000})
+  assert.equal(await normal.isEnabled(),false)
+  await p.getByRole('button',{name:'Avsluta Gemini-provet'}).click()
+  assert.equal(await normal.isEnabled(),true)
   await p.goto(origin+'/atlas?actor=collaborator');await main.waitFor()
   assert.equal(await entry.count(),0)
   await p.goto(origin+'/atlas?actor=ordinary');await main.waitFor();await normal.waitFor()
   assert.equal(await entry.count(),0)
-  console.log('PASS: existing Atlas chat, separate owner-only preview, rejected stale session, normal voice button unchanged')
+  console.log(JSON.stringify({genuineGemini:real,braveOwnerButton:true,microphonePcmRoundTrip:true,normalVoiceSeparate:true,closed:true}))
  }finally{await b.close()}
 })().catch(err=>{console.error(err.message);process.exitCode=1})

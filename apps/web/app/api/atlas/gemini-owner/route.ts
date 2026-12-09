@@ -1,5 +1,7 @@
 import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 
+import { resolveOwnerGeminiGrant } from '@/lib/atlas/voice-pilot/owner-gemini-session.mjs'
+
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
@@ -9,5 +11,5 @@ export async function GET(request: Request) {
     return new Response(null, { status: 404, headers })
   }
   if (!await resolveOwnerGeminiPreview()) return new Response(null, { status: 404, headers })
-  return Response.json({ mode: 'owner-preview', voice: 'Charon', providerConnected: false, pageAccess: false }, { headers })
+  return Response.json({ mode: 'owner-preview', voice: 'Charon', providerConnected: false, grantConfigured: Boolean(resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)), pageAccess: false }, { headers })
 }

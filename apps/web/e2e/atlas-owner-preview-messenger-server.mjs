@@ -2,7 +2,9 @@ import { createServer as httpServer } from 'node:http'
 import { resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'vite'
+import {WebSocketServer} from 'ws'
 const root = process.cwd()
+const real=process.env.ATLAS_OWNER_BROWSER_REAL==='1'&&process.env.ATLAS_ONE_SHOT_BILLING_VERIFIED==='1'&&Boolean(process.env.ATLAS_ONE_SHOT_TEST_KEY);let spent=false
 const server = httpServer()
 const vite = await createServer({
   configFile: false,
@@ -43,7 +45,7 @@ server.on('request', async (req, res) => {
   if(pathname==='/api/atlas/gemini-owner'){
    const allowed=req.headers.cookie?.split('; ').includes('fixture-role=owner')
    res.writeHead(allowed?200:404,{'content-type':'application/json','cache-control':'no-store'})
-   res.end(allowed?JSON.stringify({mode:'owner-preview',providerConnected:false}):'{}')
+   res.end(allowed?JSON.stringify({mode:'owner-preview',providerConnected:false,grantConfigured:req.headers.cookie?.split('; ').includes('fixture-grant=1')}):'{}')
    return
   }
   const assets = {
@@ -72,6 +74,16 @@ server.on('request', async (req, res) => {
 server.on('error', (error) => {
   console.error(error)
   process.exit(1)
+})
+const testSocket=new WebSocketServer({noServer:true,maxPayload:6400})
+server.on('upgrade',(req,socket,head)=>{
+ if(req.url!=='/api/atlas/gemini-owner/stream')return
+ if(req.headers.origin!=='http://127.0.0.1:59161'||!req.headers.cookie?.split('; ').includes('fixture-role=owner')||!req.headers.cookie?.split('; ').includes('fixture-grant=1')){socket.destroy();return}
+ testSocket.handleUpgrade(req,socket,head,async w=>{
+  if(real){if(spent){w.close(1008);return};spent=true;const m=await vite.ssrLoadModule('/lib/atlas/voice-pilot/owner-gemini-stream.ts');await m.serveOwnerGeminiVoice(w,process.env.ATLAS_ONE_SHOT_TEST_KEY,Date.now()+32000,new AbortController().signal);return}
+  let audio=false;w.send(JSON.stringify({type:'ready'}))
+  w.on('message',(data,binary)=>{if(binary&&!audio&&data.length>=2){audio=true;w.send(Buffer.alloc(4800),{binary:true})}})
+ })
 })
 server.listen(59161, '127.0.0.1')
 async function close() {

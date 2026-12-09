@@ -26,7 +26,7 @@ test('the actual owner-preview route is private, strict and does not start a pro
   actor.dbError=false
   const allowed=await get()
   assert.equal(allowed.status,200);assert.equal(allowed.headers.get('cache-control'),'private, no-store')
-  assert.deepEqual(await allowed.json(),{mode:'owner-preview',voice:'Charon',providerConnected:false,pageAccess:false})
+  assert.deepEqual(await allowed.json(),{mode:'owner-preview',voice:'Charon',providerConnected:false,grantConfigured:false,pageAccess:false})
   process.env.VERCEL_ENV='production';assert.equal((await get()).status,404)
  }finally{
   for(const [k,v] of Object.entries(previous))if(v===undefined)delete process.env[k];else process.env[k]=v

@@ -41,6 +41,7 @@ function AtlasAudioLevelBridge({ target, override }: { target: RefObject<HTMLEle
  */
 export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPreview = false }: { readOnly?: boolean; voiceHref?: string; geminiOwnerPreview?: boolean }) {
   const atlas = useAtlas()
+  const [geminiActive,setGeminiActive]=useState(false)
   const searchParams = useSearchParams()
   const coreRef = useRef<HTMLElement>(null)
   const [message, setMessage] = useState('')
@@ -71,6 +72,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
   const stateDescription = ATLAS_ORB_STATE_LABELS[orbState]
 
   function handleVoiceToggle() {
+    if (geminiActive) return
     if (readOnly) return
     if (atlas.voiceConversationAvailable) {
       // The phone always rings/hangs up; voice interruption has its own mute control.
@@ -178,7 +180,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
       </div>
 
       <div className={styles.dialogue} aria-live="polite">
-        {geminiOwnerPreview && !readOnly && <AtlasGeminiOwnerEntry />}
+        {geminiOwnerPreview && !readOnly && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
         {!readOnly && voicePending ? (
           <p className={styles.runtimeDetail} role="status">Väntar på mikrofonen. Tillåt mikrofonåtkomst om webbläsaren frågar, eller avbryt röststarten för att skriva.</p>
         ) : null}
@@ -223,7 +225,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
           type="button"
           className={styles.voiceButton}
           onClick={handleVoiceToggle}
-          disabled={(busy && !atlas.voiceConversationAvailable) || readOnly}
+          disabled={geminiActive || (busy && !atlas.voiceConversationAvailable) || readOnly}
           aria-label={readOnly ? 'Röstläge är avstängt för Collaborator' : voiceLabel}
           data-active={atlas.voiceConversationAvailable ? atlas.isSessionActive || undefined : (atlas.voicePhase === 'listening' || atlas.voicePhase === 'speaking' || undefined)}
         >

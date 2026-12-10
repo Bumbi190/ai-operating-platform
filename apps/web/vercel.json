@@ -4,13 +4,18 @@
       "fix/monthly-pdf-output-encoding-20261202": false,
       "fix/the-prompt-comment-privacy-20261209": false,
       "fix/the-prompt-instagram-intake-20261210": false,
-      "feat/the-prompt-manual-instagram-import-20261210": false
+      "feat/the-prompt-manual-instagram-import-20261210": false,
+      "feat/the-prompt-instagram-comment-poll-20261210": false
     }
   },
   "crons": [
     {
       "path": "/api/media/cron/heartbeat",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/media/cron/sync-the-prompt-instagram-comments",
+      "schedule": "*/15 * * * *"
     },
     {
       "path": "/api/bugscanner/scan-all",

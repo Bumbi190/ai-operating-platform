@@ -90,6 +90,15 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="3b. Public Instagram Comments">
+          <p style={bodyText}>
+            The Prompt Comment Intake receives events from Meta for public comments on The Prompt&apos;s Instagram account. It can store the public comment text, the commenter&apos;s username if provided by Meta, and identifiers for the comment and the media it was posted on. We use this information to avoid duplicate entries, show the comment in a private review queue, and prepare potential replies for human review.
+          </p>
+          <p style={bodyText}>
+            This integration does not read Instagram direct messages or publish replies. To ask about or request deletion of comment data held by The Prompt, use the contact information below. You can manage the original comment on Instagram separately.
+          </p>
+        </Section>
+
         <Section title="4. Data Storage and Security">
           <p style={bodyText}>
             All data is stored using Supabase, a secure cloud database provider. OAuth tokens and sensitive credentials are stored with encryption at rest. We use HTTPS for all data transmission. We do not store payment card information.

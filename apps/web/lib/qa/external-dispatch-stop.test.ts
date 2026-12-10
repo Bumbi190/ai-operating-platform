@@ -212,6 +212,7 @@ import { GET as step3 } from '@/app/api/media/cron/step3/route'
 import { GET as step4 } from '@/app/api/media/cron/step4/route'
 import { GET as youtube } from '@/app/api/media/cron/youtube/route'
 import { GET as replyComments } from '@/app/api/media/cron/reply-comments/route'
+import { THE_PROMPT_COMMENT_PROJECT } from '@/lib/media/manual-instagram-comments'
 
 const PROJECT_A = '11111111-1111-1111-1111-111111111111'
 const PROJECT_B = '22222222-2222-2222-2222-222222222222'
@@ -397,6 +398,31 @@ describe('reply-comments · a stop mid-queue stops the next reply', () => {
     expect(marked.some(u => u.payload.reply_status === 'failed'),
       'governance deferral is not a delivery failure').toBe(false)
     expect(marked.some(u => u.payload.reply_status === 'replied')).toBe(false)
+  })
+
+  it.each([THE_PROMPT_COMMENT_PROJECT, null])('routes a prior pending Instagram row to manual review without sending (project %s)', async (project) => {
+    vi.stubEnv('ATLAS_MANUAL_INSTAGRAM_PROJECT_IDS', THE_PROMPT_COMMENT_PROJECT)
+    try {
+      dbState.comments = [comment('1', project)]
+      dbState.lookupScript = { project_id: THE_PROMPT_COMMENT_PROJECT, hook: 'fixture' }
+      const body = await (await replyComments(req('/api/media/cron/reply-comments'))).json()
+      expect(body.results).toEqual([{ id: '1', status: 'manual_review' }])
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(dbState.updates).toContainEqual({
+        table: 'comment_replies',
+        payload: { project_id: THE_PROMPT_COMMENT_PROJECT, reply_status: 'manual_review' },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('does not send an unsupported platform through Facebook', async () => {
+    dbState.comments = [{ ...comment('1'), platform: 'youtube' }]
+    const body = await (await replyComments(req('/api/media/cron/reply-comments'))).json()
+    expect(body.results).toEqual([{ id: '1', status: 'unsupported_reply_platform' }])
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(dbState.updates).toHaveLength(0)
   })
 
   it('a comment with no establishable project is skipped, never answered', async () => {

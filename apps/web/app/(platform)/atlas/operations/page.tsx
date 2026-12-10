@@ -7,6 +7,7 @@
  * Read-only, auto-uppdaterande.
  */
 
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAllowedProjectIds } from '@/lib/atlas/isolation'
@@ -58,6 +59,7 @@ export default async function AtlasOperations() {
           <p className="eyebrow os-eyebrow-accent mb-3">Atlas · Ledningscentral</p>
           <h1 className="text-2xl 2xl:text-3xl font-bold tracking-tight">Operations Center</h1>
           <p className="text-sm text-muted-foreground mt-2">Hela verksamheten på ett ställe — vad som hänt, vad som pågår, vad som väntar och vad som behöver din uppmärksamhet. Uppdateras live.</p>
+          <Link href="/atlas/operations/support" className="mt-3 inline-block text-sm font-medium underline">Kommentargranskning</Link>
         </div>
       </OSLayer>
 

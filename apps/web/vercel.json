@@ -5,7 +5,8 @@
       "fix/the-prompt-comment-privacy-20261209": false,
       "fix/the-prompt-instagram-intake-20261210": false,
       "feat/the-prompt-manual-instagram-import-20261210": false,
-      "feat/the-prompt-instagram-comment-poll-20261210": false
+      "feat/the-prompt-instagram-comment-poll-20261210": false,
+      "fix/handlarborsen-overview-test-guards-20261210": false
     }
   },
   "crons": [

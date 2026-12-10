@@ -3,7 +3,8 @@
     "deploymentEnabled": {
       "fix/monthly-pdf-output-encoding-20261202": false,
       "fix/the-prompt-comment-privacy-20261209": false,
-      "fix/the-prompt-instagram-intake-20261210": false
+      "fix/the-prompt-instagram-intake-20261210": false,
+      "feat/the-prompt-manual-instagram-import-20261210": false
     }
   },
   "crons": [

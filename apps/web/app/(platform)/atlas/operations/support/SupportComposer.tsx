@@ -3,7 +3,9 @@
 import { useState } from 'react'
 import { composeSupportDraft, MAX_SUPPORT_TEXT, type SupportDraft, type SupportProjectSlug, type SupportSource } from '@/lib/atlas/support-draft'
 
-export type SupportComment = { id: string; platform: string; comment_text: string; reply_status: string }
+export type SupportComment = {
+  id: string; platform: string; comment_text: string; reply_status: string; sourceUrl?: string | null
+}
 
 export function SupportComposer({ project, comments }: { project: SupportProjectSlug; comments: SupportComment[] }) {
   const [text, setText] = useState('')
@@ -22,10 +24,16 @@ export function SupportComposer({ project, comments }: { project: SupportProject
               <li key={comment.id} className="rounded-lg border border-border p-3 break-words">
                 <p className="text-xs text-muted-foreground">
                   {comment.platform}
+                  {comment.sourceUrl && ' · Manuellt importerad'}
                   {comment.reply_status === 'replied' && ' · Besvarad'}
                   {comment.reply_status === 'manual_review' && ' · Behöver granskas'}
                 </p>
                 <p className="my-1 text-sm">{comment.comment_text}</p>
+                {comment.sourceUrl && (
+                  <a className="mr-3 text-sm underline" href={comment.sourceUrl} target="_blank" rel="noopener noreferrer">
+                    Öppna Instagram-inlägget
+                  </a>
+                )}
                 <button type="button" className="text-sm underline" onClick={() => {
                   reset()
                   setSource('comment')

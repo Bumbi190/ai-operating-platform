@@ -112,8 +112,9 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Frozen grandfathered/legacy sets and SHA-256 commitments remain unchanged.
 // The Prompt OpenAI image reserve monthly cap is already applied in production.
 // Gemini owner preview one-time claims, applied as 20261209072742.
-export const EXPECTED_CANONICAL_SQL_COUNT = 185
-export const EXPECTED_ENFORCED_COUNT = 171
+// Runtime Gemini free trial grants add one enforced canonical migration.
+export const EXPECTED_CANONICAL_SQL_COUNT = 187
+export const EXPECTED_ENFORCED_COUNT = 173
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

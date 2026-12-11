@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowRight, Mic, MicOff, Phone, PhoneOff, Square } from 'lucide-react'
+import { ArrowRight, AudioLines, Mic, MicOff, Phone, PhoneOff, Square } from 'lucide-react'
 import { useAtlas, useAtlasAudioLevel } from '@/lib/atlas/runtime'
 import {
   ATLAS_ORB_STATE_CHIP_LABELS,
@@ -13,6 +13,7 @@ import {
 import { OPERATOR_NAME } from '@/lib/atlas/identity'
 import { AtlasFace } from './AtlasFace'
 import { AtlasResponseMarkdown } from './AtlasResponseMarkdown'
+import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
 import styles from './AtlasHomeVNext.module.css'
 
 /**
@@ -38,8 +39,10 @@ function AtlasAudioLevelBridge({ target, override }: { target: RefObject<HTMLEle
  * reads the live runtime once, resolves it through `resolveAtlasOrbState`, and
  * hands the result down; the face and the chip only display it.
  */
-export function AtlasCommandCore({ readOnly = false, voiceHref }: { readOnly?: boolean; voiceHref?: string }) {
+export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPreview = false }: { readOnly?: boolean; voiceHref?: string; geminiOwnerPreview?: boolean }) {
   const atlas = useAtlas()
+  const [geminiActive,setGeminiActive]=useState(false)
+  const showGeminiTrial=geminiOwnerPreview && !readOnly
   const searchParams = useSearchParams()
   const coreRef = useRef<HTMLElement>(null)
   const [message, setMessage] = useState('')
@@ -70,6 +73,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref }: { readOnly?: b
   const stateDescription = ATLAS_ORB_STATE_LABELS[orbState]
 
   function handleVoiceToggle() {
+    if (geminiActive) return
     if (readOnly) return
     if (atlas.voiceConversationAvailable) {
       // The phone always rings/hangs up; voice interruption has its own mute control.
@@ -177,6 +181,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref }: { readOnly?: b
       </div>
 
       <div className={styles.dialogue} aria-live="polite">
+        {showGeminiTrial && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
         {!readOnly && voicePending ? (
           <p className={styles.runtimeDetail} role="status">Väntar på mikrofonen. Tillåt mikrofonåtkomst om webbläsaren frågar, eller avbryt röststarten för att skriva.</p>
         ) : null}
@@ -217,11 +222,14 @@ export function AtlasCommandCore({ readOnly = false, voiceHref }: { readOnly?: b
       </div>
 
       <form className={styles.composer} onSubmit={handleSubmit}>
-        <button
+        {showGeminiTrial ? (
+          <span className={styles.liveTrialComposerMarker} aria-hidden="true"><AudioLines size={20} /></span>
+        ) : (
+          <button
           type="button"
           className={styles.voiceButton}
           onClick={handleVoiceToggle}
-          disabled={(busy && !atlas.voiceConversationAvailable) || readOnly}
+          disabled={geminiActive || (busy && !atlas.voiceConversationAvailable) || readOnly}
           aria-label={readOnly ? 'Röstläge är avstängt för Collaborator' : voiceLabel}
           data-active={atlas.voiceConversationAvailable ? atlas.isSessionActive || undefined : (atlas.voicePhase === 'listening' || atlas.voicePhase === 'speaking' || undefined)}
         >
@@ -229,6 +237,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref }: { readOnly?: b
             ? (atlas.isSessionActive ? <PhoneOff size={19} /> : <Phone size={19} />)
             : atlas.voicePhase === 'listening' ? <MicOff size={19} /> : atlas.voicePhase === 'speaking' ? <Square size={16} /> : <Mic size={19} />}
         </button>
+        )}
         <textarea
           value={message}
           onChange={(event) => setMessage(event.target.value)}

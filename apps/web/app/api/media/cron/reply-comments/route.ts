@@ -31,6 +31,7 @@ import {
   type InstagramCredential,
 } from '@/lib/media/social-credentials'
 import { redactSecrets } from '@/lib/media/meta-errors'
+import { isManualInstagramProject } from '@/lib/media/manual-instagram-comments'
 
 export const dynamic     = 'force-dynamic'
 export const maxDuration = 60
@@ -174,6 +175,19 @@ export async function GET(request: Request) {
         // exactly the bypass this slice exists to remove.
         log(`Hoppar över ${comment.comment_id}: inget projekt kunde härledas — svarar inte`)
         results.push({ id: comment.id, status: 'skipped_no_project' })
+        continue
+      }
+      // Older pending rows can predate the opt-in or replay a previously
+      // stored comment. Neither path may reach credentials, the model or send.
+      if (comment.platform === 'instagram' && isManualInstagramProject(projectId)) {
+        const { error } = await db.from('comment_replies')
+          .update({ project_id: projectId, reply_status: 'manual_review' })
+          .eq('id', comment.id).eq('platform', 'instagram').eq('reply_status', 'pending')
+        results.push({ id: comment.id, status: error ? 'manual_review_write_failed' : 'manual_review' })
+        continue
+      }
+      if (comment.platform !== 'instagram' && comment.platform !== 'facebook') {
+        results.push({ id: comment.id, status: 'unsupported_reply_platform' })
         continue
       }
       const execution: ExecutionContract = {

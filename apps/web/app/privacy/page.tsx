@@ -42,7 +42,7 @@ export default function PrivacyPage() {
       <div style={{ maxWidth: 720, margin: '0 auto', padding: '72px 40px 120px' }}>
 
         <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.62)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 16 }}>
-          Last updated: May 2025
+          Last updated: December 2026
         </p>
 
         <h1 style={{ fontSize: 40, fontWeight: 700, lineHeight: 1.15, marginBottom: 40, letterSpacing: '-0.5px' }}>
@@ -78,6 +78,24 @@ export default function PrivacyPage() {
           </p>
           <p style={bodyText}>
             You may revoke our access at any time by disconnecting the integration from your account settings or directly through the social platform&apos;s security settings.
+          </p>
+        </Section>
+
+        <Section title="3a. Public Facebook Comments">
+          <p style={bodyText}>
+            The Prompt Comment Intake receives events from Meta for public comments on The Prompt&apos;s Facebook Page. The intake can store the public comment text, the commenter&apos;s display name if provided by Meta, and identifiers for the comment and post. We use these details to show the comment in a private review queue, avoid duplicate entries, and prepare potential replies for human review.
+          </p>
+          <p style={bodyText}>
+            This integration does not read private Messenger messages or publish replies automatically. You can use the contact information below to ask about or request deletion of comment data held by The Prompt. You can manage the original comment on Facebook separately.
+          </p>
+        </Section>
+
+        <Section title="3b. Public Instagram Comments">
+          <p style={bodyText}>
+            The Prompt Comment Intake receives events from Meta for public comments on The Prompt&apos;s Instagram account. It can store the public comment text, the commenter&apos;s username if provided by Meta, and identifiers for the comment and the media it was posted on. We use this information to avoid duplicate entries, show the comment in a private review queue, and prepare potential replies for human review.
+          </p>
+          <p style={bodyText}>
+            This integration does not read Instagram direct messages or publish replies. To ask about or request deletion of comment data held by The Prompt, use the contact information below. You can manage the original comment on Instagram separately.
           </p>
         </Section>
 

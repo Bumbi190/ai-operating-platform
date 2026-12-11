@@ -955,3 +955,42 @@
 .buildLinks a:hover { background: #153653; }
 .buildLinks a:focus-visible { outline: 2px solid #9edcff; outline-offset: 3px; }
 @media (max-width: 1023px) { .buildLinks { position: relative; top: auto; left: auto; right: auto; margin: 12px 16px; max-height: none; } }
+
+
+/* Private, timed Atlas Live entry: intentionally distinct from the ordinary phone. */
+.liveTrial {
+  align-self: flex-start;
+  display: grid;
+  gap: 7px;
+  max-width: min(100%, 360px);
+  text-align: left;
+}
+.liveTrial p {
+  margin: 0;
+  color: #e0f2ff;
+  font-size: 13px;
+  line-height: 1.4;
+  text-shadow: 0 1px 5px #061221, 0 1px 5px #061221;
+}
+.liveTrialPrimary,
+.liveTrialSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  gap: 9px;
+  min-height: 46px;
+  padding: 9px 17px;
+  border: 1px solid #85e1f9;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.liveTrialPrimary { background: #83dfff; color: #071523; box-shadow: 0 3px 15px #03101a; }
+.liveTrialPrimary:hover:not(:disabled) { background: #b6edff; }
+.liveTrialPrimary:disabled { opacity: .7; cursor: wait; }
+.liveTrialSecondary { background: #102738; color: #f0f9ff; }
+.liveTrialPrimary:focus-visible,
+.liveTrialSecondary:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.liveTrialComposerMarker { display: grid; place-items: center; color: #83dfff; }

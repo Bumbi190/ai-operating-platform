@@ -98,7 +98,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
         <p>{freeOnly ? 'Gratis röstprov med Charon' : 'Privat röstprov med Charon'}, högst {durationSeconds} sekunder. Ingen skärmdelning.</p>
       </>}
       {status === 'idle' && <p>Privat röstprov med Gemini.</p>}
-      {status === 'preview' && <p role="status">Privat åtkomst verifierad. Röstprovet är inte öppet just nu.</p>}
+      {status === 'preview' && <p role="status">{freeOnly ? 'Google kunde inte bekräfta gratisläget. Inget samtal startades.' : 'Privat åtkomst verifierad. Röstprovet är inte öppet just nu.'}</p>}
       {status === 'denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
       {status === 'ended' && <p role="status">Gemini-provet är avslutat.</p>}
       {(status === 'starting' || status === 'speaking') && <>

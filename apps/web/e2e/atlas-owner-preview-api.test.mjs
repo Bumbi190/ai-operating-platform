@@ -8,6 +8,7 @@ test('the actual owner-preview route is private, strict and does not start a pro
  const vite=await createServer({configFile:false,root,cacheDir:resolve(root,'.atlas-owner-test-vite'),server:{middlewareMode:true,hmr:false,watch:null},resolve:{alias:[
   {find:/^\.\/access$/,replacement:resolve(root,'e2e/atlas-owner-preview-access.ts')},
   {find:/^\.\/owner-gemini-runtime-store$/,replacement:resolve(root,'e2e/atlas-owner-preview-supabase.ts')},
+  {find:'@/lib/atlas/voice-pilot/owner-gemini-runtime-verification',replacement:resolve(root,'e2e/atlas-owner-preview-supabase.ts')},
   {find:'@/lib/supabase/server',replacement:resolve(root,'e2e/atlas-owner-preview-supabase.ts')},
   {find:'server-only',replacement:resolve(root,'lib/qa/__stubs__/server-only.ts')},
   {find:'@',replacement:root}
@@ -48,6 +49,8 @@ test('the actual owner-preview route is private, strict and does not start a pro
   })
   assert.equal((await get()).status,404,'without an unclaimed free ticket, remain unavailable')
   freeTrial.available=true
+  assert.equal((await (await get()).json()).grantConfigured,false,'no start without current free provider proof')
+  freeTrial.verified=true
   assert.deepEqual(await (await get()).json(),{durationSeconds:15,freeOnly:true,mode:'owner-preview',voice:'Charon',providerConnected:false,grantConfigured:true,pageAccess:false})
   actor.role='collaborator';assert.equal((await get()).status,404)
   actor.role='owner';freeTrial.available=false

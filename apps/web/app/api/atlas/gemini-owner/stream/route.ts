@@ -1,5 +1,5 @@
 import { upgradeWebSocket } from '@vercel/functions'
-import { getVercelOidcToken } from '@vercel/functions/oidc'
+import { readAtlasRuntimeFreeSubject } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
 import { runtimeFreeConfig, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
 import { readAtlasRuntimeFreeGrant, claimAtlasRuntimeFreeGrant } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-store'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -21,8 +21,8 @@ export async function GET(req:Request){
  if(!userId||!await resolveOwnerGeminiPreview(userId)||req.signal.aborted)return unavailable()
  // Capture the short-lived Vercel identity from the admitted request context,
  // not from configuration or a browser-provided credential.
- let freeSubject:string|undefined
- if(free){try{freeSubject=await getVercelOidcToken({audience:'https://app.omniraos.se/atlas/free-live'})}catch{return unavailable()}}
+ const freeSubject=free?await readAtlasRuntimeFreeSubject():null
+ if(free&&!freeSubject)return unavailable()
  try{
   return await upgradeWebSocket(async socket=>{
    const access=watchAtlasVoiceSession(userId,req.signal)

@@ -9,7 +9,7 @@ const owner='3b372d65-3247-4abc-963f-fc259fe6dd78', other='38bce2ef-fbd0-4b54-a6
 const table='public.atlas_gemini_free_trial_grants'
 try {
  await db.exec('create role anon;create role authenticated;create role service_role bypassrls; create schema auth;create table auth.users(id uuid primary key);')
- await db.exec(await readFile(new URL('../supabase/migrations/20261211113000_atlas_gemini_free_trial_grants.sql',import.meta.url),'utf8'))
+ await db.exec(await readFile(new URL('../supabase/migrations/20261211113841_atlas_gemini_free_trial_grants.sql',import.meta.url),'utf8'))
  await db.query('insert into auth.users(id) values($1),($2)',[owner,other])
  await assert.rejects(db.query('insert into '+table+"(user_id,expires_at) values($1,now()+interval '6 minutes')",[owner]),e=>e.code==='23514')
  await db.query('insert into '+table+"(grant_id,user_id,expires_at) values($1,$2,now()+interval '2 minutes')",[grant,owner])

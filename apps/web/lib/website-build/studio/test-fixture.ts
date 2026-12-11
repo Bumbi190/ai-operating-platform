@@ -1,10 +1,22 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { initializeWorkerDb, testSql } from '../test-db'
 import type { BuildPrincipal } from '../types'
 
 export const sqlJson = (value: unknown) => "'" + JSON.stringify(value).replaceAll("'", "''") + "'::jsonb"
-export function createStudioFixture() {
+const installedOutputAllowance = new Set<string>()
+
+export function applyStudioOutputAllowanceV2(): void {
+  testSql(readFileSync(resolve(process.cwd(), 'supabase/migrations/20261015122500_atlas_builder_output_allowance_v2.sql'), 'utf8'))
+  installedOutputAllowance.add(testSql('select current_database();'))
+}
+
+export function createStudioFixture({ installOutputAllowance = true } = {}) {
   const db = initializeWorkerDb()
+  if (installOutputAllowance && !installedOutputAllowance.has(testSql('select current_database();'))) {
+    applyStudioOutputAllowanceV2()
+  }
   const ownerId = randomUUID(), foreignId = randomUUID()
   const projectId = randomUUID(), otherProjectId = randomUUID(), foreignProjectId = randomUUID()
   testSql(`insert into auth.users(id) values('${ownerId}'),('${foreignId}');

@@ -73,9 +73,15 @@ jobs:
           template="${owned_databases[0]}"
           report_dir=$(mktemp -d "$RUNNER_TEMP/webbuilder-fixture-reports.XXXXXX")
           tests=(
-            lib/qa/website-build-drain.test.ts
-            lib/website-build/planning/store.test.ts
-            lib/website-build/test-db-bootstrap.test.ts
+            lib/website-build/api.test.ts
+            lib/website-build/planning/mockup-store.test.ts
+            lib/website-build/studio/api.test.ts
+            lib/website-build/studio/budget.test.ts
+            lib/website-build/studio/loader.test.ts
+            lib/website-build/studio/output-allowance.test.ts
+            lib/website-build/studio/store.test.ts
+            lib/project/lifecycle/api.test.ts
+            lib/project/lifecycle/store.test.ts
           )
           cd apps/web
           probe_failed=0

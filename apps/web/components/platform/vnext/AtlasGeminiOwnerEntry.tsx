@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPcmResampler, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
 
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
+  const [durationSeconds,setDurationSeconds]=useState(45)
   const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'ended'>('idle')
   const stop=useRef<null|(()=>void)>(null)
   useEffect(()=>()=>stop.current?.(),[])
@@ -12,6 +13,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
     try{
       const r=await fetch('/api/atlas/gemini-owner',{credentials:'same-origin',cache:'no-store',redirect:'error'})
       const x=r.ok?await r.json():null
+      setDurationSeconds(x?.durationSeconds===15?15:45)
       setStatus(x?.mode==='owner-preview'?(x.grantConfigured===true?'ready':'preview'):'denied')
     }catch{setStatus('denied')}
   }
@@ -76,7 +78,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
   }
   return <div>
     <button type="button" onClick={check} disabled={['checking','starting','speaking'].includes(status)}>Gemini Live (privat förhandsprov)</button>
-    {status==='ready' && <><p>Det här är ett röstprov med Charon på högst 45 sekunder. Inga flikar delas.</p><button type="button" onClick={begin}>Starta Gemini-röstprovet</button></>}
+    {status==='ready' && <><p>Det här är ett röstprov med Charon på högst {durationSeconds} sekunder. Inga flikar delas.</p><button type="button" onClick={begin}>Starta Gemini-röstprovet</button></>}
     {status==='preview' && <p role="status">Privat åtkomst verifierad. Charon och delning av valda flikar är inte aktiverade i förhandsversionen.</p>}
     {status==='denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
     {status==='ended' && <p role="status">Gemini-provet är avslutat.</p>}

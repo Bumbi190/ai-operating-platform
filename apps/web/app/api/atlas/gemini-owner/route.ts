@@ -11,5 +11,6 @@ export async function GET(request: Request) {
     return new Response(null, { status: 404, headers })
   }
   if (!await resolveOwnerGeminiPreview()) return new Response(null, { status: 404, headers })
-  return Response.json({ mode: 'owner-preview', voice: 'Charon', providerConnected: false, grantConfigured: Boolean(resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)), pageAccess: false }, { headers })
+  const oneShot=process.env.VERCEL_ENV==='production'
+  return Response.json({ ...(oneShot?{durationSeconds:15}:{}), mode: 'owner-preview', voice: 'Charon', providerConnected: false, grantConfigured: Boolean(resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)), pageAccess: false }, { headers })
 }

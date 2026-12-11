@@ -834,6 +834,49 @@ describe('project command center · Marknadsplatsstatistik link', () => {
 })
 
 describe('project command center · navigation is the registry’s', () => {
+  it.each([
+    ['ai-media-automation', 'The Prompt', 'the-prompt.jpg', 'AI-nyheter'],
+    ['familje-stunden', 'Familje-Stunden', 'familje-stunden.png', 'Sagoteman'],
+    ['gainpilot', 'GainPilot', 'gainpilot-iron-v1.svg', 'Träningspass'],
+  ])('uses first-party cover art for %s', async (slug, name, art, summary) => {
+    const html = await render({ project: { ...PROJECT, slug, name } })
+    expect(html).toContain(art)
+    expect(html).toContain(summary)
+    expect(html).toContain(name)
+    expect(html).not.toContain('handlarborsen-showroom-v1.png')
+  })
+
+  it('gives unbranded projects a neutral cover without inventing features', async () => {
+    const html = await render({ project: { ...PROJECT, slug: 'private-test-project', name: 'Private test project' } })
+    expect(html).toContain('data-project-cover="neutral"')
+    expect(html).toContain('Private test project')
+    expect(html).not.toMatch(/project-rail|showroom-v1|gainpilot-iron/)
+  })
+
+  it('makes workflows a semantic table and keeps detail available on demand', async () => {
+    const html = await render()
+    expect(html).toContain('aria-labelledby="pcc-workflows"')
+    expect(html).toContain('<th scope="col">Körningsläge</th>')
+    expect(html).toContain('Visa steg')
+  })
+
+  it('shows only observed metrics, never fabricating missing publication counts', async () => {
+    const { ProjectCommandMetrics } = await import('@/components/platform/vnext/ProjectCommandMetrics')
+    const href = '/projects/ai-media-automation/statistics'
+    const missing = renderToStaticMarkup(createElement(ProjectCommandMetrics, { stats: null, href }))
+    expect(missing).toContain('Okänd')
+    expect(missing).not.toContain('Publicerade videor')
+    const html = renderToStaticMarkup(createElement(ProjectCommandMetrics, {
+      href, stats: {
+        name: 'The Prompt', slug: 'ai-media-automation', period: 7, dates: ['2026-12-11'], running: 0, agents: [],
+        costs: { total: 3.5, days: [{ date: '2026-12-11', amount: 3.5 }], lines: [] }, recordedPublishedMedia: 2,
+      }
+    }))
+    expect(html).toContain('Publicerade videor med plattformslänk</dt><dd>2')
+    expect(html).toContain('Registrerad AI-kostnad per dag')
+    expect(html).toContain('3,50')
+  })
+
   it('derives every project link from resolveDestination(project_home)', () => {
     const model = assembleProjectCommandCenter(input())
     expect(model.project.href).toBe(PROJECT_HREF)

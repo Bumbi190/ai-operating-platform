@@ -25,6 +25,7 @@ import {
   WAKE_LABELS,
   WORKFLOW_ACTIVE_LABELS,
 } from '@/lib/os/project-command-center-shared'
+import { coverForCommandProject } from '@/lib/atlas/project-command-cover'
 import styles from './ProjectCommandCenter.module.css'
 
 /**
@@ -47,12 +48,14 @@ export function ProjectCommandCenter({
   model,
   overview,
   briefing,
+  metrics,
 }: {
   model: ProjectCommandCenterModel
   /**
    * Key figures shown directly under the header, ahead of the workspace. Supplied only by
    * a project that has them; every other project passes nothing and renders as before.
    */
+  metrics?: ReactNode
   overview?: ReactNode
   /** Optional, project-scoped, read-only briefing; absent for every other project. */
   briefing?: ReactNode
@@ -81,6 +84,7 @@ export function ProjectCommandCenter({
       <Header model={model} />
       {overview ?? null}
       {briefing ?? null}
+      {metrics ?? null}
       {foldEmptyWorkspace ? (
         <details className={styles.technicalDetails}>
           <summary className={styles.technicalSummary}>
@@ -129,7 +133,7 @@ export function ProjectCommandCenterLoading({ name, color }: { name: string; col
 
 function Header({ model }: { model: ProjectCommandCenterModel }) {
   const { project, activity, links, approvals } = model
-  const hasCover = project.slug === 'handlarborsen'
+  const cover = coverForCommandProject(project.slug)
   // The exact pending count the approvals read returned. It sits in the header so
   // review stays in view on a narrow screen, where the list itself stacks below
   // the workflows.
@@ -147,34 +151,26 @@ function Header({ model }: { model: ProjectCommandCenterModel }) {
   ]
 
   return (
-    <header className={hasCover ? styles.coverHeader + ' ' + styles.header : styles.header}>
-      {hasCover && (
-        <div className={styles.coverBackdrop} aria-hidden="true">
-          <Image
-            src="/project-covers/handlarborsen-showroom-v1.png"
-            alt=""
-            fill
-            priority
-            sizes="(max-width: 768px) 100vw, 85vw"
-          />
-        </div>
-      )}
+    <header className={styles.coverHeader + ' ' + styles.header} data-project-cover={cover.theme}>
+      <div className={styles.coverBackdrop} aria-hidden="true">
+        {cover.image ? (
+          <div className={styles.coverMedia}>
+            <Image src={cover.image} alt="" fill priority sizes={cover.theme === 'showroom' ? '85vw' : '(max-width: 640px) 100vw, 65vw'} />
+          </div>
+        ) : <div className={styles.coverOrbit} />}
+      </div>
       <div className={styles.headerMain}>
         <p className={styles.kicker}>Projekt · Command Center</p>
         <div className={styles.identity}>
-          {hasCover ? (
-            <Image className={styles.coverLogo} src="/project-rail/handlarborsen.png" alt="" width={64} height={64} />
+          {cover.logo ? (
+            <Image className={styles.coverLogo} src={cover.logo} alt="" width={64} height={64} />
           ) : (
             <span className={styles.swatch} style={{ backgroundColor: project.color }} aria-hidden />
           )}
           <h1 className={styles.title}>{project.name}</h1>
           <span className={styles.slug}>{project.slug}</span>
         </div>
-        {project.slug === 'handlarborsen' ? (
-          <p className={styles.projectDescription}>
-            AI-operativ överblick över företag, fordon, handel och observerad trafik.
-          </p>
-        ) : null}
+        {cover.summary ? <p className={styles.projectDescription}>{cover.summary}</p> : null}
 
         <dl className={styles.facts}>
           <div className={styles.fact}>
@@ -251,13 +247,13 @@ function WorkflowsSection({ model }: { model: ProjectCommandCenterModel }) {
       ) : workflows.items.length === 0 ? (
         <Note>Projektet har inga workflows.</Note>
       ) : (
-        <ol className={styles.workflowList}>
-          {workflows.items.map((workflow) => (
-            <li key={workflow.id} className={styles.workflow}>
-              <WorkflowTrack workflow={workflow} />
-            </li>
-          ))}
-        </ol>
+        <table className={styles.workflowTable} aria-labelledby="pcc-workflows">
+          <colgroup><col /><col /><col /></colgroup>
+          <thead><tr><th scope="col">Workflow</th><th scope="col">Trigger</th><th scope="col">Körningsläge</th></tr></thead>
+          <tbody>{workflows.items.map((workflow) => (
+            <WorkflowTrack key={workflow.id} workflow={workflow} />
+          ))}</tbody>
+        </table>
       )}
       {workflows.truncated ? (
         <More shown={workflows.items.length} total={workflows.total} href={links.workflows} label="Alla workflows" />
@@ -268,21 +264,24 @@ function WorkflowsSection({ model }: { model: ProjectCommandCenterModel }) {
 
 function WorkflowTrack({ workflow }: { workflow: CommandCenterWorkflow }) {
   return (
-    <>
-      <div className={styles.workflowHead}>
+    <tr>
+      <th scope="row">
         <Named href={workflow.href} className={styles.workflowName}>{workflow.name}</Named>
-        <span className={styles.chip} data-tone="config">{workflow.trigger ?? 'okänd trigger'}</span>
-        {workflow.cronExpr ? <code className={styles.cron}>{workflow.cronExpr}</code> : null}
         {workflow.active !== null ? (
           <span className={styles.chip} data-tone={workflow.active ? 'config' : 'muted'} title="Workflowets konfiguration (workflows.active) — inte om det kör just nu">
             {WORKFLOW_ACTIVE_LABELS[workflow.active ? 'true' : 'false']}
           </span>
         ) : null}
-      </div>
-      {workflow.description ? <p className={styles.description}>{workflow.description}</p> : null}
-      <WorkflowRunState workflow={workflow} />
-      <StepTrack steps={workflow.steps} />
-    </>
+        <details className={styles.workflowDetails}>
+          <summary>Visa steg</summary>
+          {workflow.description ? <p className={styles.description}>{workflow.description}</p> : null}
+          <StepTrack steps={workflow.steps} />
+        </details>
+      </th>
+      <td><span className={styles.chip} data-tone="config">{workflow.trigger ?? 'okänd trigger'}</span>
+        {workflow.cronExpr ? <code className={styles.cron}>{workflow.cronExpr}</code> : null}</td>
+      <td><WorkflowRunState workflow={workflow} /></td>
+    </tr>
   )
 }
 

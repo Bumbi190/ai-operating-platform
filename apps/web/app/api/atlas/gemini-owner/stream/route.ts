@@ -22,7 +22,7 @@ export async function GET(req:Request){
  // Capture the short-lived Vercel identity from the admitted request context,
  // not from configuration or a browser-provided credential.
  let freeSubject:string|undefined
- if(free){try{freeSubject=await getVercelOidcToken()}catch{return unavailable()}}
+ if(free){try{freeSubject=await getVercelOidcToken({audience:'https://app.omniraos.se/atlas/free-live'})}catch{return unavailable()}}
  try{
   return await upgradeWebSocket(async socket=>{
    const access=watchAtlasVoiceSession(userId,req.signal)

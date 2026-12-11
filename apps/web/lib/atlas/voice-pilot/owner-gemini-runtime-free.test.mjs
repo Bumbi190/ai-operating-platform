@@ -80,3 +80,18 @@ test('accepts a pinned Gemini authorization key without admitting malformed key 
  assert.equal(await get(fixture),fixture)
  for(const malformed of [fixture+' suffix',fixture+'?key=x',fixture+'.extra','AQ.',null])assert.equal(await get(malformed),null)
 })
+
+test('paid demo requires exact paid account, active time window and validated project',async()=>{
+ const {runtimePaidDemoConfig,openVerifiedPaidDemo}=await import('./owner-gemini-runtime-free.mjs')
+ const payment={...env,ATLAS_GEMINI_RUNTIME_PAID_DEMO:'1',ATLAS_GEMINI_RUNTIME_PAID_BILLING_ACCOUNT:'billingAccounts/AAAAAA-BBBBBB-CCCCCC',ATLAS_GEMINI_RUNTIME_PAID_START:new Date(1000).toISOString(),ATLAS_GEMINI_RUNTIME_PAID_END:new Date(100000).toISOString()}
+ const cfg=runtimePaidDemoConfig(payment,10000);assert.ok(cfg)
+ assert.equal(runtimePaidDemoConfig(payment,100000),null)
+ assert.equal(runtimePaidDemoConfig({...payment,VERCEL_ENV:'preview'},10000),null)
+ assert.equal(runtimePaidDemoConfig({...payment,ATLAS_GEMINI_RUNTIME_PAID_END:new Date(500000000).toISOString()},10000),null)
+ const wrong=google({...cleanBilling,billingEnabled:true,billingAccountName:'billingAccounts/XXXXXX-YYYYYY-ZZZZZZ'});assert.equal(await getVerifiedFreeKey(cfg,()=> 'signed.jwt.fixture',wrong.fn),null);assert.equal(wrong.req.length,3)
+ assert.ok(await getVerifiedFreeKey(cfg,()=> 'signed.jwt.fixture',google({...cleanBilling,billingEnabled:true,billingAccountName:cfg.billingAccount}).fn))
+ const opened=[];const admitted=[];const run=(key,lease)=>openVerifiedPaidDemo({config:cfg,now:()=>10000,verify:async()=>key,admit:async()=>{admitted.push(true);return lease},open:async(k,d)=>{opened.push(d);return true}})
+ assert.equal(await run(null,55000),null);assert.equal(admitted.length,0)
+ assert.equal(await run('synthetic',90000),null)
+ assert.equal(await run('synthetic',55000),true);assert.deepEqual(opened,[55000])
+})

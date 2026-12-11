@@ -8,6 +8,7 @@ import { createPcmResampler, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
   const [durationSeconds,setDurationSeconds]=useState(45)
   const [freeOnly,setFreeOnly]=useState(false)
+  const [paidDemo,setPaidDemo]=useState(false)
   const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'ended'>('idle')
   const launchButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{if(status==='ready')launchButton.current?.focus()},[status])
@@ -20,6 +21,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       const x=r.ok?await r.json():null
       setDurationSeconds(x?.durationSeconds===15?15:45)
       setFreeOnly(x?.freeOnly===true)
+      setPaidDemo(x?.paidDemo===true)
       setStatus(x?.mode==='owner-preview'?(x.grantConfigured===true?'ready':'preview'):'denied')
     }catch{setStatus('denied')}
   }
@@ -79,7 +81,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       })
       ws.addEventListener('error',()=>finish('denied'))
       ws.addEventListener('close',()=>finish(sendOk?'ended':'denied'))
-      timer=setTimeout(()=>finish(sendOk?'ended':'denied'),52000)
+      timer=setTimeout(()=>finish(sendOk?'ended':'denied'),paidDemo?63000:52000)
     }catch{finish('denied')}
   }
   return (
@@ -95,14 +97,14 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
           <AudioLines size={18} aria-hidden="true" />
           <span>Starta Atlas Live</span>
         </button>
-        <p>{freeOnly ? 'Gratis röstprov med Charon' : 'Privat röstprov med Charon'}, högst {durationSeconds} sekunder. Ingen skärmdelning.</p>
+        <p>{paidDemo ? 'Privat Gemini Live med Charon' : freeOnly ? 'Gratis röstprov med Charon' : 'Privat röstprov med Charon'}, högst {durationSeconds} sekunder. Ingen skärmdelning.</p>
       </>}
       {status === 'idle' && <p>Privat röstprov med Gemini.</p>}
       {status === 'preview' && <p role="status">{freeOnly ? 'Google kunde inte bekräfta gratisläget. Inget samtal startades.' : 'Privat åtkomst verifierad. Röstprovet är inte öppet just nu.'}</p>}
       {status === 'denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
       {status === 'ended' && <p role="status">Gemini-provet är avslutat.</p>}
       {(status === 'starting' || status === 'speaking') && <>
-        <p role="status">{status === 'starting' ? 'Ansluter till Charon…' : 'Ansluten till Charon. Säg en kort testfras.'}</p>
+        <p role="status">{status === 'starting' ? 'Ansluter till Charon…' : 'Mikrofonen är redo.'}</p>
         <button type="button" className={styles.liveTrialSecondary} onClick={()=>stop.current?.()}>Avsluta Atlas Live</button>
       </>}
     </section>

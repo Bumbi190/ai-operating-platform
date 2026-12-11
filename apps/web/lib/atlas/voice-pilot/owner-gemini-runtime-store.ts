@@ -1,6 +1,14 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { usableFreeGrant, type RuntimeFreeConfig, type RuntimeFreeGrant } from './owner-gemini-runtime-free.mjs'
+import { usableFreeGrant, type RuntimeFreeConfig, type RuntimeFreeGrant, type RuntimePaidDemoConfig } from './owner-gemini-runtime-free.mjs'
+
+export async function admitAtlasRuntimePaidDemo(config:RuntimePaidDemoConfig):Promise<number|null>{
+  const {data,error}=await (createAdminClient() as any).rpc('admit_atlas_gemini_paid_demo',{
+    p_owner:config.owner,p_start:new Date(config.start).toISOString(),p_end:new Date(config.until).toISOString(),
+  })
+  const deadline=typeof data==='string'?Date.parse(data):NaN
+  return !error&&Number.isFinite(deadline)?deadline:null
+}
 
 const table = 'atlas_gemini_free_trial_grants'
 export async function readAtlasRuntimeFreeGrant(config:RuntimeFreeConfig):Promise<RuntimeFreeGrant|null> {

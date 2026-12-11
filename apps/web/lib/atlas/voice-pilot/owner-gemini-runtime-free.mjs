@@ -18,20 +18,24 @@ export function usableFreeGrant(row,owner,now=Date.now()){
  const until=Date.parse(row.expires_at)
  return Number.isFinite(until)&&until>now&&until<=now+300000?{id:row.grant_id,userId:owner,until}:null
 }
-export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,outerSignal){
- if(!config||!uuid.test(config.owner??'')||!provider.test(config.wif??'')||config.account!==SA||!keyName.test(config.key??''))return null
+export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,outerSignal,onFailure){
+ let stage='config',statusCode
+ const fail=()=>{try{if(statusCode===undefined)onFailure?.(stage);else onFailure?.(stage,statusCode)}catch{}return null}
+ if(!config||!uuid.test(config.owner??'')||!provider.test(config.wif??'')||config.account!==SA||!keyName.test(config.key??''))return fail()
  const deadline=AbortSignal.timeout(8500)
  const signal=outerSignal?AbortSignal.any([outerSignal,deadline]):deadline
  const json=async (url,options)=>{
   if(signal.aborted)return null
   const r=await fetcher(url,{...options,signal,redirect:'error',cache:'no-store'})
-  return r.ok&&!signal.aborted?await r.json():null
+  if(!r.ok){statusCode=r.status;return null}
+  return signal.aborted?null:await r.json()
  }
  const validToken=t=>typeof t==='string'&&t.length>10&&t.length<12000&&/^[A-Za-z0-9._~-]+$/.test(t)
  try{
-  if(signal.aborted)return null
+  stage='vercel-oidc'
+  if(signal.aborted)return fail()
   const subject=await getSubjectToken()
-  if(!validToken(subject))return null
+  if(!validToken(subject))return fail()
   const body=new URLSearchParams({
    audience:'//iam.googleapis.com/'+config.wif,
    grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',
@@ -39,19 +43,23 @@ export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,ou
    subject_token_type:'urn:ietf:params:oauth:token-type:jwt',
    subject_token:subject,scope:OAUTH_SCOPE,
   })
+  stage='sts'
   const sts=await json(STS,{method:'POST',body,headers:{'Content-Type':'application/x-www-form-urlencoded'}})
-  if(!validToken(sts?.access_token))return null
+  if(!validToken(sts?.access_token))return fail()
+  stage='service-account'
   const minted=await json('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+config.account+':generateAccessToken',{
    method:'POST',headers:{Authorization:'Bearer '+sts.access_token,'Content-Type':'application/json'},
    body:JSON.stringify({scope:[OAUTH_SCOPE],lifetime:'300s'}),
   })
-  if(!validToken(minted?.accessToken))return null
+  if(!validToken(minted?.accessToken))return fail()
+  stage='billing'
   const authorization={headers:{Authorization:'Bearer '+minted.accessToken}}
   const status=await json('https://cloudbilling.googleapis.com/v1/projects/'+PROJECT_NUMBER+'/billingInfo',authorization)
-  if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE||status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return null
+  if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE||status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return fail()
+  stage='key'
   const result=await json('https://apikeys.googleapis.com/v2/'+config.key+'/keyString',authorization)
-  return !signal.aborted&&typeof result?.keyString==='string'&&/^AIza[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:null
- }catch{return null}
+  return !signal.aborted&&typeof result?.keyString==='string'&&/^AIza[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:fail()
+ }catch{return fail()}
 }
 
 export async function claimVerifiedFreeGrant({grant,verify,claim,open,now=Date.now,signal}){

@@ -61,3 +61,15 @@ test('only one verified caller can consume a ticket, and no caller reaches the p
  assert.equal(result.filter(x=>x==='opened').length,1)
  assert.equal(opens,1)
 })
+
+test('reports only fixed stages for failed checks and never logs provider data',async()=>{
+ for(const [index,stage] of ['sts','service-account','billing','key'].entries()){
+  const g=google(cleanBilling,index);const failures=[]
+  assert.equal(await getVerifiedFreeKey(cfg,()=> 'signed.jwt.fixture',g.fn,undefined,(...args)=>failures.push(args)),null)
+  assert.deepEqual(failures,[[stage,403]])
+ }
+ const g=google({...cleanBilling,billingEnabled:true});const failures=[]
+ assert.equal(await getVerifiedFreeKey(cfg,()=> 'signed.jwt.fixture',g.fn,undefined,(...args)=>failures.push(args)),null)
+ assert.deepEqual(failures,[['billing']]);assert.equal(g.req.length,3)
+ assert.equal(await getVerifiedFreeKey(cfg,()=>null,g.fn,undefined,()=>{throw Error('diagnostic sink failed')}),null)
+})

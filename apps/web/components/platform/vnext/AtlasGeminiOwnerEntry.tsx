@@ -7,6 +7,7 @@ import { createPcmResampler, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
 
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
   const [durationSeconds,setDurationSeconds]=useState(45)
+  const [freeOnly,setFreeOnly]=useState(false)
   const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'ended'>('idle')
   const launchButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{if(status==='ready')launchButton.current?.focus()},[status])
@@ -18,6 +19,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       const r=await fetch('/api/atlas/gemini-owner',{credentials:'same-origin',cache:'no-store',redirect:'error'})
       const x=r.ok?await r.json():null
       setDurationSeconds(x?.durationSeconds===15?15:45)
+      setFreeOnly(x?.freeOnly===true)
       setStatus(x?.mode==='owner-preview'?(x.grantConfigured===true?'ready':'preview'):'denied')
     }catch{setStatus('denied')}
   }
@@ -93,7 +95,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
           <AudioLines size={18} aria-hidden="true" />
           <span>Starta Atlas Live</span>
         </button>
-        <p>Ett privat röstprov med Charon, högst {durationSeconds} sekunder. Ingen skärmdelning.</p>
+        <p>{freeOnly ? 'Gratis röstprov med Charon' : 'Privat röstprov med Charon'}, högst {durationSeconds} sekunder. Ingen skärmdelning.</p>
       </>}
       {status === 'idle' && <p>Privat röstprov med Gemini.</p>}
       {status === 'preview' && <p role="status">Privat åtkomst verifierad. Röstprovet är inte öppet just nu.</p>}

@@ -1,21 +1,26 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import { resolveAtlasVoiceAccess } from './access'
+import { runtimeFreeConfig } from './owner-gemini-runtime-free.mjs'
+import { readAtlasRuntimeFreeGrant } from './owner-gemini-runtime-store'
 import { ownerGeminiPreviewAllowed, ownerGeminiPreviewCandidate } from './owner-gemini-preview.mjs'
 
 export async function resolveOwnerGeminiPreview(screenUserId?: string): Promise<boolean> {
-  const ownerId = process.env.ATLAS_GEMINI_OWNER_USER_ID
-  if (!ownerGeminiPreviewCandidate(process.env, ownerId)) return false
-  if (screenUserId !== undefined && !ownerGeminiPreviewCandidate(process.env, screenUserId)) return false
+  const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
+  const config=runtimeFreeConfig(process.env)
+  if(freeSelected&&!config)return false
+  const ownerId=config?.owner??process.env.ATLAS_GEMINI_OWNER_USER_ID
+  if(!ownerId||(!config&&!ownerGeminiPreviewCandidate(process.env,ownerId)))return false
+  if(screenUserId!==undefined&&screenUserId!==ownerId)return false
   try {
     const operator = await resolveAtlasVoiceAccess({ expectedUserId: ownerId, strict: true })
-    if (operator instanceof Response || !ownerGeminiPreviewCandidate(process.env, operator.userId)) return false
+    if (operator instanceof Response || operator.userId!==ownerId) return false
     const db = await createClient()
     const { data: membership, error } = await (db as any).from('omnira_organization_memberships')
       .select('role,revoked_at').eq('user_id',operator.userId).maybeSingle()
-    return !error && ownerGeminiPreviewAllowed(process.env, {
-      userId: operator.userId, activeOwner: membership?.role === 'owner', revoked: membership?.revoked_at !== null,
-    })
+    if(error || membership?.role!=='owner' || membership?.revoked_at!==null)return false
+    if(config)return Boolean(await readAtlasRuntimeFreeGrant(config))
+    return ownerGeminiPreviewAllowed(process.env,{userId:operator.userId,activeOwner:true,revoked:false})
   } catch {
     return false
   }

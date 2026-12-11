@@ -1,0 +1,65 @@
+const PROJECT_NUMBER='582565416077'
+const PROJECT_ID='gen-lang-client-0937852879'
+const BILLING_RESOURCE='projects/'+PROJECT_ID+'/billingInfo'
+const OAUTH_SCOPE='https://www.googleapis.com/auth/cloud-platform'
+const STS='https://sts.googleapis.com/v1/token'
+const SA='atlas-live-verifier@'+PROJECT_ID+'.iam.gserviceaccount.com'
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const provider=new RegExp('^projects/'+PROJECT_NUMBER+'/locations/global/workloadIdentityPools/[a-z][a-z0-9-]{2,31}/providers/[a-z][a-z0-9-]{2,31}$')
+const keyName=new RegExp('^projects/'+PROJECT_NUMBER+'/locations/global/keys/[a-f0-9-]{36}$','i')
+export function runtimeFreeConfig(env){
+ if(env?.VERCEL_ENV!=='production'||env.ATLAS_GEMINI_RUNTIME_FREE!=='1')return null
+ const {ATLAS_GEMINI_RUNTIME_OWNER_USER_ID:owner,ATLAS_GEMINI_RUNTIME_WIF_PROVIDER:wif,ATLAS_GEMINI_RUNTIME_SERVICE_ACCOUNT:account,ATLAS_GEMINI_RUNTIME_KEY_RESOURCE:key}=env
+ if(!uuid.test(owner??'')||!provider.test(wif??'')||account!==SA||!keyName.test(key??''))return null
+ return {owner:owner.toLowerCase(),wif,account,key}
+}
+export function usableFreeGrant(row,owner,now=Date.now()){
+ if(!row||!uuid.test(owner??'')||!uuid.test(row.grant_id??'')||row.user_id!==owner||row.claimed_at!==null)return null
+ const until=Date.parse(row.expires_at)
+ return Number.isFinite(until)&&until>now&&until<=now+300000?{id:row.grant_id,userId:owner,until}:null
+}
+export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,outerSignal){
+ if(!config||!uuid.test(config.owner??'')||!provider.test(config.wif??'')||config.account!==SA||!keyName.test(config.key??''))return null
+ const deadline=AbortSignal.timeout(8500)
+ const signal=outerSignal?AbortSignal.any([outerSignal,deadline]):deadline
+ const json=async (url,options)=>{
+  if(signal.aborted)return null
+  const r=await fetcher(url,{...options,signal,redirect:'error',cache:'no-store'})
+  return r.ok&&!signal.aborted?await r.json():null
+ }
+ const validToken=t=>typeof t==='string'&&t.length>10&&t.length<12000&&/^[A-Za-z0-9._~-]+$/.test(t)
+ try{
+  if(signal.aborted)return null
+  const subject=await getSubjectToken()
+  if(!validToken(subject))return null
+  const body=new URLSearchParams({
+   audience:'//iam.googleapis.com/'+config.wif,
+   grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',
+   requested_token_type:'urn:ietf:params:oauth:token-type:access_token',
+   subject_token_type:'urn:ietf:params:oauth:token-type:jwt',
+   subject_token:subject,scope:OAUTH_SCOPE,
+  })
+  const sts=await json(STS,{method:'POST',body,headers:{'Content-Type':'application/x-www-form-urlencoded'}})
+  if(!validToken(sts?.access_token))return null
+  const minted=await json('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+config.account+':generateAccessToken',{
+   method:'POST',headers:{Authorization:'Bearer '+sts.access_token,'Content-Type':'application/json'},
+   body:JSON.stringify({scope:[OAUTH_SCOPE],lifetime:'300s'}),
+  })
+  if(!validToken(minted?.accessToken))return null
+  const authorization={headers:{Authorization:'Bearer '+minted.accessToken}}
+  const status=await json('https://cloudbilling.googleapis.com/v1/projects/'+PROJECT_NUMBER+'/billingInfo',authorization)
+  if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE||status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return null
+  const result=await json('https://apikeys.googleapis.com/v2/'+config.key+'/keyString',authorization)
+  return !signal.aborted&&typeof result?.keyString==='string'&&/^AIza[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:null
+ }catch{return null}
+}
+
+export async function claimVerifiedFreeGrant({grant,verify,claim,open,now=Date.now,signal}){
+ const ready=()=>grant&&!signal?.aborted&&now()<grant.until
+ if(!ready())return null
+ try{
+  const key=await verify()
+  if(!key||!ready()||await claim(grant)!==true||!ready())return null
+  return await open(key,Math.min(now()+15000,grant.until))
+ }catch{return null}
+}

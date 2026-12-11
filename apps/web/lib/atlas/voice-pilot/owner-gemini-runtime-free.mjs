@@ -13,6 +13,14 @@ export function runtimeFreeConfig(env){
  if(!uuid.test(owner??'')||!provider.test(wif??'')||account!==SA||!keyName.test(key??''))return null
  return {owner:owner.toLowerCase(),wif,account,key}
 }
+export function runtimePaidDemoConfig(env,now=Date.now()){
+ if(env?.ATLAS_GEMINI_RUNTIME_PAID_DEMO!=='1')return null
+ const base=runtimeFreeConfig({...env,ATLAS_GEMINI_RUNTIME_FREE:'1'})
+ const billingAccount=env.ATLAS_GEMINI_RUNTIME_PAID_BILLING_ACCOUNT??''
+ const start=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_START??''),until=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_END??'')
+ if(!base||!/^billingAccounts\/[A-Z0-9]{6}(?:-[A-Z0-9]{6}){2}$/i.test(billingAccount)||!Number.isFinite(start)||!Number.isFinite(until)||start>now||until<=now||until-start>432000000)return null
+ return {...base,billingAccount,start,until}
+}
 export function usableFreeGrant(row,owner,now=Date.now()){
  if(!row||!uuid.test(owner??'')||!uuid.test(row.grant_id??'')||row.user_id!==owner||row.claimed_at!==null)return null
  const until=Date.parse(row.expires_at)
@@ -55,11 +63,27 @@ export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,ou
   stage='billing'
   const authorization={headers:{Authorization:'Bearer '+minted.accessToken}}
   const status=await json('https://cloudbilling.googleapis.com/v1/projects/'+PROJECT_NUMBER+'/billingInfo',authorization)
-  if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE||status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return fail()
+  if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE)return fail()
+  if(config.billingAccount!==undefined){
+   if(!/^billingAccounts\/[A-Z0-9]{6}(?:-[A-Z0-9]{6}){2}$/i.test(config.billingAccount)||status.billingEnabled!==true||status.billingAccountName!==config.billingAccount)return fail()
+  }else if(status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return fail()
   stage='key'
   const result=await json('https://apikeys.googleapis.com/v2/'+config.key+'/keyString',authorization)
   return !signal.aborted&&typeof result?.keyString==='string'&&/^(?:AIza|AQ\.)[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:fail()
  }catch{return fail()}
+}
+
+export async function openVerifiedPaidDemo({config,verify,admit,open,now=Date.now,signal}){
+ const ready=()=>config&&!signal?.aborted&&now()>=config.start&&now()<config.until
+ if(!ready())return null
+ try{
+  const key=await verify()
+  if(!key||!ready())return null
+  const deadline=await admit(config)
+  const entered=now()
+  if(!ready()||!Number.isFinite(deadline)||deadline<=entered||deadline>entered+45000||deadline>config.until)return null
+  return await open(key,deadline)
+ }catch{return null}
 }
 
 export async function claimVerifiedFreeGrant({grant,verify,claim,open,now=Date.now,signal}){

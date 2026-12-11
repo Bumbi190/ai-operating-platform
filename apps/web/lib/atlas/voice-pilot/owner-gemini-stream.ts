@@ -1,5 +1,6 @@
 import type { RawData, WebSocket as BrowserSocket } from 'ws'
 import WebSocket from 'ws'
+import { OMNIRA_DEMO_CONTEXT } from '@/lib/atlas/demo/project-tour.mjs'
 
 /** One authenticated voice-only provider stream. No browser page or arbitrary text inputs. */
 export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:number,signal:AbortSignal,{model='gemini-3.1-flash-live-preview'}:{model?:'gemini-3.1-flash-live-preview'|'gemini-3.8-live'}={}){
@@ -36,7 +37,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',()=>end(1000))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},systemInstruction:{parts:[{text:'Svara kort på svenska. Inga externa verktyg eller kontouppgifter. Detta är ett privat röstprov.'}]}}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},systemInstruction:{parts:[{text:'Svara kort på svenska. Inga externa verktyg eller kontouppgifter. Detta är ett privat röstprov. '+OMNIRA_DEMO_CONTEXT}]}}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return

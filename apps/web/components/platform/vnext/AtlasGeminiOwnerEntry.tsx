@@ -1,0 +1,87 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { createPcmResampler, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
+
+export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
+  const [durationSeconds,setDurationSeconds]=useState(45)
+  const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'ended'>('idle')
+  const stop=useRef<null|(()=>void)>(null)
+  useEffect(()=>()=>stop.current?.(),[])
+  async function check(){
+    setStatus('checking')
+    try{
+      const r=await fetch('/api/atlas/gemini-owner',{credentials:'same-origin',cache:'no-store',redirect:'error'})
+      const x=r.ok?await r.json():null
+      setDurationSeconds(x?.durationSeconds===15?15:45)
+      setStatus(x?.mode==='owner-preview'?(x.grantConfigured===true?'ready':'preview'):'denied')
+    }catch{setStatus('denied')}
+  }
+  async function begin(){
+    if(stop.current)return
+    setStatus('starting');onActive?.(true)
+    let ws:WebSocket|null=null, mic:MediaStream|null=null, ctx:AudioContext|null=null
+    let proc:ScriptProcessorNode|null=null,input:MediaStreamAudioSourceNode|null=null, limiter:GainNode|null=null
+    let ended=false,sendOk=false,next=0,timer:ReturnType<typeof setTimeout>|undefined
+    const sources=new Set<AudioBufferSourceNode>()
+    function silence(){for(const src of sources){try{src.stop()}catch{}src.disconnect()}sources.clear();next=0}
+    function finish(state:'ended'|'denied'){
+      if(ended)return
+      ended=true;clearTimeout(timer);silence()
+      proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
+      if(ws&&(ws.readyState===0||ws.readyState===1))ws.close()
+      if(ctx)void ctx.close().catch(()=>{})
+      stop.current=null;onActive?.(false);setStatus(state)
+    }
+    stop.current=()=>finish('ended')
+    try{
+      ctx=new AudioContext()
+      void ctx.resume().catch(()=>{})
+      const stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})
+      if(ended){stream.getTracks().forEach(t=>t.stop());return}
+      mic=stream
+      const u=new URL('/api/atlas/gemini-owner/stream',location.href);u.protocol=u.protocol==='https:'?'wss:':'ws:'
+      ws=new WebSocket(u.href);ws.binaryType='arraybuffer'
+      const active=ctx
+      ws.addEventListener('message',e=>{
+       if(ended)return
+       try{
+        if(typeof e.data==='string'){
+         const message=JSON.parse(e.data)
+         if(message.type==='interrupt'){silence();return}
+         if(message.type!=='ready'||sendOk)return
+         const resample=createPcmResampler(active.sampleRate)
+         input=active.createMediaStreamSource(stream);proc=active.createScriptProcessor(2048,1,1);limiter=active.createGain();limiter.gain.value=0
+         proc.onaudioprocess=e=>{
+          if(!ws||ended||ws.readyState!==1||ws.bufferedAmount>131072)return
+          const bytes=pcm16(resample(e.inputBuffer.getChannelData(0)))
+          if(bytes.length&&bytes.length<=6400)ws.send(bytes)
+         }
+         input.connect(proc);proc.connect(limiter);limiter.connect(active.destination)
+         sendOk=true;setStatus('speaking')
+         return
+        }
+        if(!(e.data instanceof ArrayBuffer)||e.data.byteLength%2!==0||!sendOk)return
+        const src=active.createBufferSource(), pcm=new DataView(e.data)
+        const out=active.createBuffer(1,pcm.byteLength/2,24000),mono=out.getChannelData(0)
+        for(let i=0;i<mono.length;i++)mono[i]=pcm.getInt16(i*2,true)/32768
+        const at=next<active.currentTime+.012?active.currentTime+.22:next
+        if(at-active.currentTime>25||sources.size>100){finish('denied');return}
+        next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
+        src.onended=()=>{sources.delete(src);src.disconnect()};src.start(at)
+       }catch{finish('denied')}
+      })
+      ws.addEventListener('error',()=>finish('denied'))
+      ws.addEventListener('close',()=>finish(sendOk?'ended':'denied'))
+      timer=setTimeout(()=>finish(sendOk?'ended':'denied'),52000)
+    }catch{finish('denied')}
+  }
+  return <div>
+    <button type="button" onClick={check} disabled={['checking','starting','speaking'].includes(status)}>Gemini Live (privat förhandsprov)</button>
+    {status==='ready' && <><p>Det här är ett röstprov med Charon på högst {durationSeconds} sekunder. Inga flikar delas.</p><button type="button" onClick={begin}>Starta Gemini-röstprovet</button></>}
+    {status==='preview' && <p role="status">Privat åtkomst verifierad. Charon och delning av valda flikar är inte aktiverade i förhandsversionen.</p>}
+    {status==='denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
+    {status==='ended' && <p role="status">Gemini-provet är avslutat.</p>}
+    {(status==='starting'||status==='speaking') && <><p role="status">{status==='starting'?'Ansluter till Charon…':'Ansluten till Charon. Säg en kort testfras.'}</p><button type="button" onClick={()=>stop.current?.()}>Avsluta Gemini-provet</button></>}
+  </div>
+}

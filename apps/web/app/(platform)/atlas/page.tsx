@@ -26,6 +26,7 @@ import { getMorningBugDigest } from '@/lib/bugs/digest'
 import { isPlatformOperatorEmail, resolvePlatformOperator } from '@/lib/auth/platform-operator'
 import { AlertTriangle, ArrowRight, Clock } from 'lucide-react'
 import { loadAtlasHomeViewModel } from '@/lib/atlas/home-view-model'
+import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { AtlasHomeVNext } from '@/components/platform/vnext/AtlasHomeVNext'
 import { cookies } from 'next/headers'
 import { OMNIRA_UI_COOKIE, isVNext, resolveUiGeneration } from '@/lib/ui/generation'
@@ -56,7 +57,7 @@ export default async function AtlasHome({ searchParams }: AtlasHomeProps) {
   if (isVNext(generation)) {
     const model = await loadAtlasHomeViewModel()
     if (!model) redirect('/login')
-    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showTradingLinks={isPlatformOperatorEmail(user.email)} />
+    return <AtlasHomeVNext geminiOwnerPreview={await resolveOwnerGeminiPreview(user.id)} model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showTradingLinks={isPlatformOperatorEmail(user.email)} />
   }
 
 

@@ -19,6 +19,8 @@ async function fixture(){
  return {...f,p,ref,session,claim,change}
 }
 const artifact=()=>compileWebsiteArtifact({format:'static-website.v1',title:'Sparad',pages:[{key:'index',title:'Hem',bodyHtml:'<h1>Bevara mig</h1>',css:'',behaviors:[]}]})
+const commitRevisionSql=(writer:WriterRef)=>`select website_build_commit_revision(${sqlJson({...writer,designVersion:1})},${sqlJson(artifact())});`
+
 /** Independent psql transactions, held by input rather than sleeps. */
 function connection(){
  const database=process.env.WEBSITE_BUILD_TEST_DATABASE_NAME;if(!/^website_test_[0-9]+$/.test(database??''))throw Error('Owned DB required')
@@ -72,7 +74,7 @@ describe('owner lifecycle and real static worker fences',()=>{
  it('archive winning the project lock fences snapshot and commit even with allow_pause',async()=>{
   const f=await fixture(),writer=f.claim(),a=connection(),b=connection()
   await a.hold(`select project_lifecycle_change(${sqlJson(f.p)},${sqlJson(f.change('archive',0))});`)
-  const result=b.finish(`select website_build_commit_revision(${sqlJson(writer)},${sqlJson(artifact())});`)
+  const result=b.finish(commitRevisionSql(writer))
   await waitBlocked(b,a);expect((await a.finish()).code).toBe(0);const commit=await result
   expect(commit.code).not.toBe(0);expect(commit.err).toContain('WEBSITE_WRITER_FENCED')
   await expect(loadBuildSnapshot(f.db,writer)).rejects.toMatchObject({code:'FENCED'})
@@ -80,7 +82,7 @@ describe('owner lifecycle and real static worker fences',()=>{
  },30000)
  it('commit winning the project lock finishes before archive and its verified artifact stays readable',async()=>{
   const f=await fixture(),writer=f.claim(),a=connection(),b=connection()
-  await a.hold(`select website_build_commit_revision(${sqlJson(writer)},${sqlJson(artifact())});`)
+  await a.hold(commitRevisionSql(writer))
   const result=b.finish(`select project_lifecycle_change(${sqlJson(f.p)},${sqlJson(f.change('archive',0))});`)
   await waitBlocked(b,a);expect((await a.finish()).code).toBe(0);expect((await result).code).toBe(0)
   expect((await readBuildSession(f.db,f.p,f.session)).revisions).toHaveLength(1)

@@ -10,12 +10,14 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     env:
       WEBSITE_BUILD_TEST_DATABASE_URL: postgresql://postgres:local-fixture@127.0.0.1:54389/omnira_website_test
       WEBSITE_BUILD_TEST_KEEP_DATABASE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Confirm the exact test commit
         run: |
           set -euo pipefail
@@ -28,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Prepare the owned SQL fixture and prove serial tests use it
+      - name: Prove WebBuilder tests in isolated copies of the owned SQL fixture
         shell: bash
         run: |
           set -euo pipefail
@@ -68,31 +70,68 @@ jobs:
             echo "::error::Expected exactly one owned test database from the existing bootstrap."
             exit 1
           fi
-          export WEBSITE_BUILD_TEST_DATABASE_NAME="${owned_databases[0]}"
-          cd apps/web
-          report="$RUNNER_TEMP/webbuilder-fixture-proof.json"
-          npx --no vitest run --minWorkers=1 --maxWorkers=1 \
-            --reporter=default --reporter=json --outputFile="$report" \
-            lib/website-build/test-db-bootstrap.test.ts \
+          template="${owned_databases[0]}"
+          report_dir=$(mktemp -d "$RUNNER_TEMP/webbuilder-fixture-reports.XXXXXX")
+          tests=(
+            lib/qa/website-build-drain.test.ts
+            lib/website-build/api.test.ts
+            lib/website-build/chat-tools.test.ts
+            lib/website-build/connections/api.test.ts
+            lib/website-build/planning/api.test.ts
+            lib/website-build/planning/build-context.test.ts
+            lib/website-build/planning/chat-tools.test.ts
+            lib/website-build/planning/concurrency.test.ts
+            lib/website-build/planning/conversation-workspace.test.ts
+            lib/website-build/planning/export-pinning.test.ts
+            lib/website-build/planning/mockup-store.test.ts
             lib/website-build/planning/store.test.ts
-          node - "$report" <<'NODE'
-          const assert = require('node:assert/strict')
+            lib/website-build/studio/api.test.ts
+            lib/website-build/studio/budget.test.ts
+            lib/website-build/studio/loader.test.ts
+            lib/website-build/studio/output-allowance.test.ts
+            lib/website-build/studio/store.test.ts
+            lib/website-build/test-db-bootstrap.test.ts
+            lib/website-build/worker.test.ts
+          )
+          cd apps/web
+          probe_failed=0
+          for index in "${!tests[@]}"; do
+            printf -v suffix '%02d' "$index"
+            db="${template}${suffix}"
+            echo "::group::${tests[index]}"
+            docker exec "$container_id" createdb -U postgres --template "$template" "$db"
+            if ! WEBSITE_BUILD_TEST_DATABASE_NAME="$db" timeout 90 npx --no vitest run --minWorkers=1 --maxWorkers=1 \
+                --reporter=default --reporter=json --outputFile="$report_dir/$index.json" "${tests[index]}"; then
+              probe_failed=1
+            fi
+            docker exec "$container_id" dropdb -U postgres --force "$db"
+            echo '::endgroup::'
+          done
+          node - "$report_dir" "${tests[@]}" <<'NODE'
           const fs = require('node:fs')
-          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
-          const expected = new Set([
-            'lib/website-build/test-db-bootstrap.test.ts',
-            'lib/website-build/planning/store.test.ts',
-          ])
-          assert.equal(report.testResults.length, expected.size)
-          for (const file of report.testResults) {
-            const name = file.name.split('/apps/web/').at(-1)
-            assert(expected.delete(name), `Unexpected or repeated test file: ${name}`)
-            assert(file.assertionResults.length > 0, `No tests ran: ${name}`)
-            assert(file.assertionResults.every(test => test.status === 'passed'), `Not every test passed: ${name}`)
+          const [dir, ...expected] = process.argv.slice(2)
+          let passed = 0, failed = 0, skipped = 0, unverified = 0
+          for (const [index, name] of expected.entries()) {
+            let report
+            try { report = JSON.parse(fs.readFileSync(`${dir}/${index}.json`, 'utf8')) } catch {
+              console.error(`Unverified: ${name} (no Vitest JSON)`)
+              unverified++
+              continue
+            }
+            const file = report.testResults?.[0]
+            if (report.testResults?.length !== 1 || file?.name?.split('/apps/web/').at(-1) !== name) {
+              console.error(`Unverified: ${name} (unexpected test selection)`)
+              unverified++
+              continue
+            }
+            const counts = { passed: report.numPassedTests, failed: report.numFailedTests, skipped: report.numPendingTests }
+            if (file.assertionResults.length === 0 || (file.status !== 'passed' && counts.failed === 0)) unverified++
+            passed += counts.passed
+            failed += counts.failed
+            skipped += counts.skipped
+            console.log(`Fixture result: ${name} ${JSON.stringify(counts)}`)
           }
-          assert.equal(expected.size, 0)
-          assert.equal(report.numFailedTests, 0)
-          assert.equal(report.numPendingTests, 0)
-          assert.equal(report.numTotalTests, report.numPassedTests)
-          console.log(`Proved ${report.numPassedTests} SQL-backed tests across two serial files.`)
+          console.log(`Fixture total: ${JSON.stringify({ files: expected.length, passed, failed, skipped, unverified })}`)
+          if (failed || skipped || unverified || !passed) process.exitCode = 1
           NODE
+          exit "$probe_failed"

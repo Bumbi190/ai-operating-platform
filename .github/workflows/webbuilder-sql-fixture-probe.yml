@@ -1,0 +1,98 @@
+name: WebBuilder SQL fixture proof
+
+on:
+  push:
+    branches: [ci/webbuilder-sql-fixture-probe-20261211]
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      WEBSITE_BUILD_TEST_DATABASE_URL: postgresql://postgres:local-fixture@127.0.0.1:54389/omnira_website_test
+      WEBSITE_BUILD_TEST_KEEP_DATABASE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm the exact test commit
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/ci/webbuilder-sql-fixture-probe-20261211
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+
+      - name: Prepare the owned SQL fixture and prove serial tests use it
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=omnira-website-build-test-20261014
+          if docker container inspect "$fixture" >/dev/null 2>&1; then
+            echo "::error::The fixture name is already in use; no container was changed."
+            exit 1
+          fi
+          container_id=$(docker run --detach --rm --name "$fixture" \
+            --label com.omnira.testplan=atlas-live-build-20261014 \
+            --publish 127.0.0.1:54389:5432 \
+            --env POSTGRES_DB=omnira_website_test --env POSTGRES_PASSWORD=local-fixture \
+            postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d)
+          if [[ ! "$container_id" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::No owned fixture container ID was returned."
+            exit 1
+          fi
+          trap 'docker rm --force "$container_id" >/dev/null' EXIT
+          ready=false
+          for attempt in {1..30}; do
+            if PGCONNECT_TIMEOUT=1 psql -X -w -t -A -d "$WEBSITE_BUILD_TEST_DATABASE_URL" -c 'select 1' 2>/dev/null | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            docker logs --tail 30 "$container_id" >&2
+            echo "::error::The runner-local PostgreSQL fixture did not become ready."
+            exit 1
+          fi
+
+          bootstrap_log=$(mktemp "$RUNNER_TEMP/webbuilder-bootstrap.XXXXXX")
+          node apps/web/scripts/test-website-build-db.mjs | tee "$bootstrap_log"
+          mapfile -t owned_databases < <(sed -nE 's/^KEEP_DB=(website_test_[0-9]+)$/\1/p' "$bootstrap_log")
+          if (( ${#owned_databases[@]} != 1 )); then
+            echo "::error::Expected exactly one owned test database from the existing bootstrap."
+            exit 1
+          fi
+          export WEBSITE_BUILD_TEST_DATABASE_NAME="${owned_databases[0]}"
+          cd apps/web
+          report="$RUNNER_TEMP/webbuilder-fixture-proof.json"
+          npx --no vitest run --minWorkers=1 --maxWorkers=1 \
+            --reporter=default --reporter=json --outputFile="$report" \
+            lib/website-build/test-db-bootstrap.test.ts \
+            lib/website-build/planning/store.test.ts
+          node - "$report" <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          const expected = new Set([
+            'lib/website-build/test-db-bootstrap.test.ts',
+            'lib/website-build/planning/store.test.ts',
+          ])
+          assert.equal(report.testResults.length, expected.size)
+          for (const file of report.testResults) {
+            const name = file.name.split('/apps/web/').at(-1)
+            assert(expected.delete(name), `Unexpected or repeated test file: ${name}`)
+            assert(file.assertionResults.length > 0, `No tests ran: ${name}`)
+            assert(file.assertionResults.every(test => test.status === 'passed'), `Not every test passed: ${name}`)
+          }
+          assert.equal(expected.size, 0)
+          assert.equal(report.numFailedTests, 0)
+          assert.equal(report.numPendingTests, 0)
+          assert.equal(report.numTotalTests, report.numPassedTests)
+          console.log(`Proved ${report.numPassedTests} SQL-backed tests across two serial files.`)
+          NODE

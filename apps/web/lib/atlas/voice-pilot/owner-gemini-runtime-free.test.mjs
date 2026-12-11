@@ -73,3 +73,10 @@ test('reports only fixed stages for failed checks and never logs provider data',
  assert.deepEqual(failures,[['billing']]);assert.equal(g.req.length,3)
  assert.equal(await getVerifiedFreeKey(cfg,()=>null,g.fn,undefined,()=>{throw Error('diagnostic sink failed')}),null)
 })
+
+test('accepts a pinned Gemini authorization key without admitting malformed key strings',async()=>{
+ const fixture=['AQ','x'.repeat(50)].join('.')
+ const get=async key=>{const g=google();return getVerifiedFreeKey(cfg,()=> 'signed.jwt.fixture',async(url,options)=>String(url).endsWith('/keyString')?mockResponse({keyString:key}):g.fn(url,options))}
+ assert.equal(await get(fixture),fixture)
+ for(const malformed of [fixture+' suffix',fixture+'?key=x',fixture+'.extra','AQ.',null])assert.equal(await get(malformed),null)
+})

@@ -58,7 +58,7 @@ export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,ou
   if(status?.projectId!==PROJECT_ID||status.name!==BILLING_RESOURCE||status.billingEnabled!==false||(status.billingAccountName!==undefined&&status.billingAccountName!==''))return fail()
   stage='key'
   const result=await json('https://apikeys.googleapis.com/v2/'+config.key+'/keyString',authorization)
-  return !signal.aborted&&typeof result?.keyString==='string'&&/^AIza[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:fail()
+  return !signal.aborted&&typeof result?.keyString==='string'&&/^(?:AIza|AQ\.)[A-Za-z0-9_-]{20,100}$/.test(result.keyString)?result.keyString:fail()
  }catch{return fail()}
 }
 

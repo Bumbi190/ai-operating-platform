@@ -27,6 +27,7 @@ export default defineConfig({
       'lib/atlas/voice-capture.test.ts',
       'lib/atlas/conversation/**/*.test.ts',
       "lib/qa/**/*.test.ts",
+      "lib/qa/growth-offline/*.test.mjs",
       "lib/nav/**/*.test.ts",
       "lib/intelligence/**/*.test.ts",
       "lib/architecture-knowledge/**/*.test.ts",

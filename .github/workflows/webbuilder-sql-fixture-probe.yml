@@ -73,15 +73,7 @@ jobs:
           template="${owned_databases[0]}"
           report_dir=$(mktemp -d "$RUNNER_TEMP/webbuilder-fixture-reports.XXXXXX")
           tests=(
-            lib/website-build/api.test.ts
-            lib/website-build/planning/mockup-store.test.ts
-            lib/website-build/studio/api.test.ts
-            lib/website-build/studio/budget.test.ts
-            lib/website-build/studio/loader.test.ts
-            lib/website-build/studio/output-allowance.test.ts
-            lib/website-build/studio/store.test.ts
-            lib/project/lifecycle/api.test.ts
-            lib/project/lifecycle/store.test.ts
+            lib/website-build/worker.test.ts
           )
           cd apps/web
           probe_failed=0
@@ -90,8 +82,12 @@ jobs:
             db="${template}${suffix}"
             echo "::group::${tests[index]}"
             docker exec "$container_id" createdb -U postgres --template "$template" "$db"
-            if ! WEBSITE_BUILD_TEST_DATABASE_NAME="$db" timeout 90 npx --no vitest run --minWorkers=1 --maxWorkers=1 \
-                --reporter=default --reporter=json --outputFile="$report_dir/$index.json" "${tests[index]}"; then
+            if WEBSITE_BUILD_TEST_DATABASE_NAME="$db" timeout --signal=TERM --kill-after=10s 300s npx --no vitest run --minWorkers=1 --maxWorkers=1 \
+                --reporter=verbose --reporter=json --outputFile="$report_dir/$index.json" "${tests[index]}"; then
+              echo "Worker Vitest exit: 0"
+            else
+              status=$?
+              echo "Worker Vitest exit: $status"
               probe_failed=1
             fi
             docker exec "$container_id" dropdb -U postgres --force "$db"

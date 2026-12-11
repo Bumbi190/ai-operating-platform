@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowRight, Mic, MicOff, Phone, PhoneOff, Square } from 'lucide-react'
+import { ArrowRight, AudioLines, Mic, MicOff, Phone, PhoneOff, Square } from 'lucide-react'
 import { useAtlas, useAtlasAudioLevel } from '@/lib/atlas/runtime'
 import {
   ATLAS_ORB_STATE_CHIP_LABELS,
@@ -42,6 +42,7 @@ function AtlasAudioLevelBridge({ target, override }: { target: RefObject<HTMLEle
 export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPreview = false }: { readOnly?: boolean; voiceHref?: string; geminiOwnerPreview?: boolean }) {
   const atlas = useAtlas()
   const [geminiActive,setGeminiActive]=useState(false)
+  const showGeminiTrial=geminiOwnerPreview && !readOnly
   const searchParams = useSearchParams()
   const coreRef = useRef<HTMLElement>(null)
   const [message, setMessage] = useState('')
@@ -180,7 +181,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
       </div>
 
       <div className={styles.dialogue} aria-live="polite">
-        {geminiOwnerPreview && !readOnly && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
+        {showGeminiTrial && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
         {!readOnly && voicePending ? (
           <p className={styles.runtimeDetail} role="status">Väntar på mikrofonen. Tillåt mikrofonåtkomst om webbläsaren frågar, eller avbryt röststarten för att skriva.</p>
         ) : null}
@@ -221,7 +222,10 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
       </div>
 
       <form className={styles.composer} onSubmit={handleSubmit}>
-        <button
+        {showGeminiTrial ? (
+          <span className={styles.liveTrialComposerMarker} aria-hidden="true"><AudioLines size={20} /></span>
+        ) : (
+          <button
           type="button"
           className={styles.voiceButton}
           onClick={handleVoiceToggle}
@@ -233,6 +237,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, geminiOwnerPrevi
             ? (atlas.isSessionActive ? <PhoneOff size={19} /> : <Phone size={19} />)
             : atlas.voicePhase === 'listening' ? <MicOff size={19} /> : atlas.voicePhase === 'speaking' ? <Square size={16} /> : <Mic size={19} />}
         </button>
+        )}
         <textarea
           value={message}
           onChange={(event) => setMessage(event.target.value)}

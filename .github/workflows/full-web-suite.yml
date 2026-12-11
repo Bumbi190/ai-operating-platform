@@ -188,8 +188,7 @@ jobs:
       - name: Run the full web suite
         working-directory: apps/web
         run: |
-          npx --no vitest run \
-            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/full-web-suite.json"
+          bash scripts/run-full-web-suite-fixtures.sh
 
       # Console output is not evidence; the JSON results are. This step is the
       # one that decides the job, and it runs even when Vitest itself failed so

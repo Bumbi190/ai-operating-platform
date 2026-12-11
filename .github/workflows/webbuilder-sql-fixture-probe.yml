@@ -73,6 +73,24 @@ jobs:
           template="${owned_databases[0]}"
           report_dir=$(mktemp -d "$RUNNER_TEMP/webbuilder-fixture-reports.XXXXXX")
           tests=(
+            lib/qa/website-build-drain.test.ts
+            lib/website-build/api.test.ts
+            lib/website-build/chat-tools.test.ts
+            lib/website-build/connections/api.test.ts
+            lib/website-build/planning/api.test.ts
+            lib/website-build/planning/build-context.test.ts
+            lib/website-build/planning/chat-tools.test.ts
+            lib/website-build/planning/concurrency.test.ts
+            lib/website-build/planning/conversation-workspace.test.ts
+            lib/website-build/planning/export-pinning.test.ts
+            lib/website-build/planning/mockup-store.test.ts
+            lib/website-build/planning/store.test.ts
+            lib/website-build/studio/api.test.ts
+            lib/website-build/studio/budget.test.ts
+            lib/website-build/studio/loader.test.ts
+            lib/website-build/studio/output-allowance.test.ts
+            lib/website-build/studio/store.test.ts
+            lib/website-build/test-db-bootstrap.test.ts
             lib/website-build/worker.test.ts
           )
           cd apps/web
@@ -82,12 +100,16 @@ jobs:
             db="${template}${suffix}"
             echo "::group::${tests[index]}"
             docker exec "$container_id" createdb -U postgres --template "$template" "$db"
-            if WEBSITE_BUILD_TEST_DATABASE_NAME="$db" timeout --signal=TERM --kill-after=10s 300s npx --no vitest run --minWorkers=1 --maxWorkers=1 \
+            limit=90s
+            if [[ "${tests[index]}" == lib/website-build/worker.test.ts ]]; then
+              limit=300s
+            fi
+            if WEBSITE_BUILD_TEST_DATABASE_NAME="$db" timeout --signal=TERM --kill-after=10s "$limit" npx --no vitest run --minWorkers=1 --maxWorkers=1 \
                 --reporter=verbose --reporter=json --outputFile="$report_dir/$index.json" "${tests[index]}"; then
-              echo "Worker Vitest exit: 0"
+              echo "Vitest exit for ${tests[index]}: 0"
             else
               status=$?
-              echo "Worker Vitest exit: $status"
+              echo "Vitest exit for ${tests[index]}: $status"
               probe_failed=1
             fi
             docker exec "$container_id" dropdb -U postgres --force "$db"

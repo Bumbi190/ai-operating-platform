@@ -46,11 +46,10 @@
 # POSTGRESQL IS RUNNER-LOCAL AND THROWAWAY
 # ────────────────────────────────────────
 # GitHub Actions sets CI=true, which makes the Memory SQL boundary suite FAIL
-# rather than skip when no database is reachable. A service container is
-# therefore required for the full suite to mean anything. It is an ephemeral
-# `postgres:16` with throwaway credentials, reachable only from inside this job,
-# destroyed with the runner. No Supabase project, no developer database, no
-# stored secret, no production credential is used anywhere in this file.
+# rather than skip when no database is reachable. Keep the primary PostgreSQL
+# 17 test server in the canonical no-2PC posture. The M3 negative proofs use
+# a separate PostgreSQL 17 service where 2PC is deliberately enabled. Both
+# are runner-local, ephemeral, and use only throwaway credentials.
 
 name: Full Web Suite
 
@@ -82,7 +81,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -95,11 +94,26 @@ jobs:
           --health-timeout 5s
           --health-retries 20
 
+      postgres_2pc:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
     env:
       # Same interface the Memory boundary suite already supports: a superuser
       # DSN against the runner-local service. The suite creates and drops its
       # OWN throwaway database. Never a Supabase or production target.
       ATLAS_SQL_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      ATLAS_SQL_TEST_URL_2PC: postgres://postgres:postgres@127.0.0.1:5433/postgres
 
     steps:
       - uses: actions/checkout@v4
@@ -142,11 +156,32 @@ jobs:
       - name: Install dependencies (deterministic)
         run: npm ci
 
-      - name: Prove PostgreSQL is reachable
+      - name: Configure and prove both isolated PostgreSQL test servers
+        env:
+          PRIMARY_POSTGRES_ID: ${{ job.services.postgres.id }}
+          SECONDARY_POSTGRES_ID: ${{ job.services.postgres_2pc.id }}
+          PGCONNECT_TIMEOUT: 2
         run: |
           set -euo pipefail
+          if [[ ! "$PRIMARY_POSTGRES_ID" =~ ^[0-9a-f]{64}$ || ! "$SECONDARY_POSTGRES_ID" =~ ^[0-9a-f]{64}$ || "$PRIMARY_POSTGRES_ID" == "$SECONDARY_POSTGRES_ID" ]]; then
+            echo "::error::Expected two distinct GitHub Actions PostgreSQL services"
+            exit 1
+          fi
           psql --version
-          psql -X -t -A -d "$ATLAS_SQL_TEST_URL" -c "select version()"
+          psql -X -w -v ON_ERROR_STOP=1 -d "$ATLAS_SQL_TEST_URL_2PC" -c 'ALTER SYSTEM SET max_prepared_transactions = 4'
+          docker restart "$SECONDARY_POSTGRES_ID" >/dev/null
+          for attempt in {1..20}; do
+            if pg_isready -q -t 2 -d "$ATLAS_SQL_TEST_URL_2PC"; then break; fi
+            sleep 1
+          done
+          settings="select current_setting('server_version_num')::int / 10000, current_setting('max_prepared_transactions')"
+          primary=$(psql -X -w -v ON_ERROR_STOP=1 -t -A -d "$ATLAS_SQL_TEST_URL" -c "$settings")
+          secondary=$(psql -X -w -v ON_ERROR_STOP=1 -t -A -d "$ATLAS_SQL_TEST_URL_2PC" -c "$settings")
+          if [[ "$primary" != '17|0' || "$secondary" != '17|4' ]]; then
+            echo "::error::PostgreSQL test fixtures have the wrong version or 2PC posture"
+            exit 1
+          fi
+          echo "PostgreSQL fixtures verified: primary=$primary, secondary=$secondary"
 
       # The whole suite. No path filter, no project selection — this is the
       # broad regression proof that previously ran locally.

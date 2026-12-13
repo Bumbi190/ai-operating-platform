@@ -29,3 +29,13 @@ export function pcm16(samples: Float32Array): Uint8Array {
   })
   return bytes
 }
+
+/** After a clean close only, finish audio already queued on this device. */
+export function ownerVoiceClosePlan(code: number, ready: boolean, receivedAudio: boolean, next: number, now: number, queued: number): {
+  status: 'ended' | 'denied' | 'no-answer', drainMs: number
+} {
+  if (code !== 1000 || !ready) return { status: 'denied', drainMs: 0 }
+  if (!receivedAudio) return { status: 'no-answer', drainMs: 0 }
+  const remainingMs = queued > 0 && Number.isFinite(next - now) ? Math.round((next - now) * 1000) : 0
+  return { status: 'ended', drainMs: Math.max(0, Math.min(25000, remainingMs)) }
+}

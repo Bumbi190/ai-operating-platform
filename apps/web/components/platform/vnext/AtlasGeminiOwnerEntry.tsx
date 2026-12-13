@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines } from 'lucide-react'
 import styles from './AtlasHomeVNext.module.css'
-import { createPcmResampler, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
+import { createPcmResampler, ownerVoiceClosePlan, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
 
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
   const [durationSeconds,setDurationSeconds]=useState(45)
   const [freeOnly,setFreeOnly]=useState(false)
   const [paidDemo,setPaidDemo]=useState(false)
-  const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'ended'>('idle')
+  const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'draining'|'ended'|'no-answer'>('idle')
   const launchButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{if(status==='ready')launchButton.current?.focus()},[status])
   const stop=useRef<null|(()=>void)>(null)
@@ -30,10 +30,10 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
     setStatus('starting');onActive?.(true)
     let ws:WebSocket|null=null, mic:MediaStream|null=null, ctx:AudioContext|null=null
     let proc:ScriptProcessorNode|null=null,input:MediaStreamAudioSourceNode|null=null, limiter:GainNode|null=null
-    let ended=false,sendOk=false,next=0,timer:ReturnType<typeof setTimeout>|undefined
+    let ended=false,sendOk=false,receivedAudio=false,draining=false,next=0,timer:ReturnType<typeof setTimeout>|undefined
     const sources=new Set<AudioBufferSourceNode>()
     function silence(){for(const src of sources){try{src.stop()}catch{}src.disconnect()}sources.clear();next=0}
-    function finish(state:'ended'|'denied'){
+    function finish(state:'ended'|'denied'|'no-answer'){
       if(ended)return
       ended=true;clearTimeout(timer);silence()
       proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
@@ -75,18 +75,27 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
         for(let i=0;i<mono.length;i++)mono[i]=pcm.getInt16(i*2,true)/32768
         const at=next<active.currentTime+.012?active.currentTime+.22:next
         if(at-active.currentTime>25||sources.size>100){finish('denied');return}
-        next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
-        src.onended=()=>{sources.delete(src);src.disconnect()};src.start(at)
+        receivedAudio=true;next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
+        src.onended=()=>{sources.delete(src);src.disconnect();if(draining&&!sources.size)finish('ended')};src.start(at)
        }catch{finish('denied')}
       })
       ws.addEventListener('error',()=>finish('denied'))
-      ws.addEventListener('close',()=>finish(sendOk?'ended':'denied'))
-      timer=setTimeout(()=>finish(sendOk?'ended':'denied'),paidDemo?63000:52000)
+      ws.addEventListener('close',e=>{
+        if(ended)return
+        const plan=ownerVoiceClosePlan(e.code,sendOk,receivedAudio,next,active.currentTime,sources.size)
+        if(!plan.drainMs){finish(plan.status);return}
+        clearTimeout(timer)
+        draining=true
+        proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
+        setStatus('draining')
+        timer=setTimeout(()=>finish('ended'),plan.drainMs+250)
+      })
+      timer=setTimeout(()=>finish(sendOk?(receivedAudio?'ended':'no-answer'):'denied'),paidDemo?63000:52000)
     }catch{finish('denied')}
   }
   return (
     <section className={styles.liveTrial} aria-label="Atlas Live-prov">
-      {status !== 'ready' && status !== 'starting' && status !== 'speaking' && (
+      {status !== 'ready' && status !== 'starting' && status !== 'speaking' && status !== 'draining' && (
         <button type="button" className={styles.liveTrialPrimary} onClick={check} disabled={status==='checking'}>
           <AudioLines size={18} aria-hidden="true" />
           <span>{status === 'checking' ? 'Kontrollerar åtkomst…' : 'Atlas Live'}</span>
@@ -102,9 +111,10 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       {status === 'idle' && <p>Privat röstprov med Gemini.</p>}
       {status === 'preview' && <p role="status">{freeOnly ? 'Google kunde inte bekräfta gratisläget. Inget samtal startades.' : 'Privat åtkomst verifierad. Röstprovet är inte öppet just nu.'}</p>}
       {status === 'denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
+      {status === 'no-answer' && <p role="status">Inget röstsvar kom fram.</p>}
       {status === 'ended' && <p role="status">Gemini-provet är avslutat.</p>}
-      {(status === 'starting' || status === 'speaking') && <>
-        <p role="status">{status === 'starting' ? 'Ansluter till Charon…' : 'Mikrofonen är redo.'}</p>
+      {(status === 'starting' || status === 'speaking' || status === 'draining') && <>
+        <p role="status">{status === 'starting' ? 'Ansluter till Charon…' : status === 'draining' ? 'Spelar upp klart…' : 'Mikrofonen är redo.'}</p>
         <button type="button" className={styles.liveTrialSecondary} onClick={()=>stop.current?.()}>Avsluta Atlas Live</button>
       </>}
     </section>

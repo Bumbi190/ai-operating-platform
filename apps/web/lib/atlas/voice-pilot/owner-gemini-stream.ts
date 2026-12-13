@@ -9,7 +9,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   if(ms<=0||signal.aborted||browser.readyState!==1){browser.close(1008);resolve();return}
   const link='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
   const upstream=new WebSocket(link,{headers:{'x-goog-api-key':key},maxPayload:524288,handshakeTimeout:8000,followRedirects:false})
-  let ready=false,done=false,inBytes=0,outBytes=0
+  let ready=false,done=false,inBytes=0,outBytes=0,turns=0,interruptions=0
   const timer=setTimeout(()=>end(1000),ms)
   const abort=()=>end(1008)
   const event=(type:string)=>{
@@ -18,6 +18,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   function end(code:number){
    if(done)return
    done=true;clearTimeout(timer);signal.removeEventListener('abort',abort)
+   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions})
    browser.off('message',onMic)
    try{if(upstream.readyState===0||upstream.readyState===1)upstream.terminate()}catch{}
    try{if(browser.readyState===1)browser.close(code)}catch{}
@@ -34,7 +35,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   browser.on('error',()=>end(1011))
   browser.on('message',onMic)
   signal.addEventListener('abort',abort,{once:true})
-  upstream.on('error',()=>end(1011));upstream.once('close',()=>end(1000))
+  upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
    try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},systemInstruction:{parts:[{text:'Svara kort på svenska. Inga externa verktyg eller kontouppgifter. Detta är ett privat röstprov. '+OMNIRA_DEMO_CONTEXT}]}}}))}catch{end(1011)}
@@ -46,7 +47,8 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
      if(m.error||m.toolCall||m.goAway){end(1011);return}
      if(m.setupComplete&&!ready){ready=true;event('ready')}
      if(!ready)return
-     if(m.serverContent?.interrupted){event('interrupt');return}
+     if(m.serverContent?.turnComplete)turns++
+     if(m.serverContent?.interrupted){interruptions++;event('interrupt');return}
      for(const part of m.serverContent?.modelTurn?.parts??[]){
       const a=part.inlineData
       if(typeof a?.mimeType!=='string'||!/^audio\/pcm(?:;\s*rate=24000)?$/i.test(a.mimeType)||typeof a.data!=='string')continue

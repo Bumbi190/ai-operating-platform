@@ -20,5 +20,9 @@ test('a broad Swedish question explicitly asks for all four projects and an accu
     assert.match(OMNIRA_DEMO_CONTEXT,/nämn alltid alla fyra/i)
     assert.match(OMNIRA_DEMO_SCRIPT,/The Prompt\. Ett engelskspråkigt/)
     assert.doesNotMatch(OMNIRA_DEMO_SCRIPT,/operativsystem/)
-    assert.ok(OMNIRA_DEMO_SCRIPT.trim().split(/\s+/).length<=55)
+    assert.ok(OMNIRA_DEMO_SCRIPT.trim().split(/\s+/).length<=76)
+})
+
+test('the spoken overview also covers building, Trading, Crypto Lab and Office',()=>{
+  for(const name of ['Bygg med Atlas','Trading','Crypto Lab','Office']) assert.ok(OMNIRA_DEMO_SCRIPT.includes(name))
 })

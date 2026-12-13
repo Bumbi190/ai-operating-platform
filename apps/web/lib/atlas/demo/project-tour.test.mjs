@@ -13,3 +13,12 @@ test('the teacher tour contains four confirmed public product descriptions and o
   assert.ok(OMNIRA_DEMO_SCRIPT.length<1200)
   assert.match(OMNIRA_DEMO_CONTEXT,/Gissa inte/)
 })
+
+test('a broad Swedish question explicitly asks for all four projects and an accurate short answer',()=>{
+    assert.match(OMNIRA_DEMO_CONTEXT,/ge mig en sammanfattning vad Omnira är och vad Omnira gör/i)
+    assert.match(OMNIRA_DEMO_CONTEXT,/även om.*inte.*projekt/i)
+    assert.match(OMNIRA_DEMO_CONTEXT,/nämn alltid alla fyra/i)
+    assert.match(OMNIRA_DEMO_SCRIPT,/The Prompt\. Ett engelskspråkigt/)
+    assert.doesNotMatch(OMNIRA_DEMO_SCRIPT,/operativsystem/)
+    assert.ok(OMNIRA_DEMO_SCRIPT.trim().split(/\s+/).length<=85)
+})

@@ -183,6 +183,11 @@ jobs:
           fi
           echo "PostgreSQL fixtures verified: primary=$primary, secondary=$secondary"
 
+      # Match the focused SDF-1C gate: provision the immutable probe image on
+      # the disposable runner before Vitest. The broker still uses --pull=never.
+      - name: Provision the pinned SDF-1 sandbox probe image
+        run: docker pull docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+
       # The whole suite. No path filter, no project selection — this is the
       # broad regression proof that previously ran locally.
       - name: Run the full web suite

@@ -14,6 +14,7 @@ export const maxDuration=75
 export async function GET(req:Request){
  const unavailable=()=>new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}})
  if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('upgrade')?.toLowerCase()!=='websocket'||req.signal.aborted)return unavailable()
+ const phone=new URL(req.url).searchParams.get('call')==='1'
  const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
  const paidSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_PAID_DEMO==='1'
  const paid=runtimePaidDemoConfig(process.env)
@@ -37,7 +38,7 @@ export async function GET(req:Request){
      const result=await openVerifiedPaidDemo({config:paid,signal:access.signal,
       verify:()=>getVerifiedFreeKey(paid,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
       admit:async c=>socket.readyState===1?admitAtlasRuntimePaidDemo(c):null,
-      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live'});return true},
+      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone});return true},
      })
      if(!result&&socket.readyState===1)socket.close(1008)
      return
@@ -47,7 +48,7 @@ export async function GET(req:Request){
       grant:await readAtlasRuntimeFreeGrant(free),signal:access.signal,
       verify:()=>getVerifiedFreeKey(free,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
       claim:async lease=>socket.readyState===1&&await claimAtlasRuntimeFreeGrant(lease) && socket.readyState===1,
-      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live'});return true},
+      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone});return true},
      })
      if(!result&&socket.readyState===1)socket.close(1008)
      return
@@ -60,7 +61,7 @@ export async function GET(req:Request){
       const {error}=await (db as any).from('atlas_gemini_preview_claims').insert({grant_id:id,user_id:userId})
       return !error && socket.readyState===1
      },
-     open:async deadline=>{await serveOwnerGeminiVoice(socket,grant.key,deadline,access.signal);return true},
+     open:async deadline=>{await serveOwnerGeminiVoice(socket,grant.key,deadline,access.signal,{phone});return true},
     })
     if(!result&&socket.readyState===1)socket.close(1008)
    }finally{access.dispose()}

@@ -1,3 +1,4 @@
+import { paidDemoAvailability } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-store'
 import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 
 import { canVerifyAtlasRuntimeFreeProvider } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
@@ -17,6 +18,12 @@ export async function GET(request: Request) {
   const paid=runtimePaidDemoConfig(process.env)
   const free=paid?null:runtimeFreeConfig(process.env)
   const runtime=paid??free
+  if (paid) {
+    const availability = await paidDemoAvailability(paid)
+    if (availability !== 'available') {
+      return Response.json({mode:'owner-preview',paidDemo:true,durationSeconds:45,grantConfigured:false,availability,providerConnected:false,pageAccess:false},{headers})
+    }
+  }
   const grantConfigured=runtime
     ? await canVerifyAtlasRuntimeFreeProvider(runtime,request.signal)
     : Boolean(resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID))

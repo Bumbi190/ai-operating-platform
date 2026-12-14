@@ -115,3 +115,34 @@ test('selected mail tabs are separately scoped and expire; no general host acces
   assert.equal(await request('read'), null)
   assert.equal(await request('read', 'webmail'), null)
 })
+
+test('pairing distinguishes expired and unavailable dialogs and fails closed', async (t) => {
+  let answer = 'expired',
+    time = 0
+  const server = controller({
+    now: () => (time += 6000),
+    approve: async () => {
+      if (answer === 'error') throw Error('unavailable')
+      return answer
+    },
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  for (const [result, status] of [
+    ['expired', 408],
+    ['error', 503],
+    [false, 403],
+    ['accepted', 403],
+    [true, 200],
+  ]) {
+    answer = result
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/connect', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 123456 }),
+    })
+    assert.equal(response.status, status)
+    assert.equal((await response.text()).includes('token'), status === 200)
+  }
+})

@@ -98,7 +98,7 @@ async function local(path: string, data: object, signal: AbortSignal, token?: st
     body: JSON.stringify(data),
     signal: AbortSignal.any([signal, AbortSignal.timeout(path === 'connect' ? 68000 : 5000)]),
   } as RequestInit)
-  if (!response.ok) throw Error('controller')
+  if (!response.ok) throw Error('controller-' + response.status)
   return response.json()
 }
 const clean = (value: unknown, max = 8192) =>
@@ -125,7 +125,7 @@ export class DesktopVoice {
   private source: 'google' | 'webmail' | 'hb' | '' = ''
   async connect(code: number, expired: () => void) {
     const { signal } = this.abort
-    if (!(await owner(signal)).ok) throw Error('owner')
+    if (!(await owner(signal).catch(() => null))?.ok) throw Error('owner')
     const result = await local('connect', { code }, signal)
     if (typeof result.token !== 'string' || !/^[\w-]{43}$/.test(result.token)) throw Error('token')
     this.token = result.token
@@ -254,4 +254,22 @@ export class DesktopVoice {
         .join(' ') || 'Inga mejl i listan.')
     )
   }
+}
+
+export function pairingMessage(error: unknown) {
+  switch (error instanceof Error ? error.message : '') {
+    case 'owner':
+      return 'Omnira kunde inte verifiera din behörighet. Kontrollera inloggningen och försök igen.'
+    case 'controller-403':
+      return 'Windows godkände inte anslutningen. Försök igen och jämför koden med Atlas Live.'
+    case 'controller-409':
+      return 'En anslutning pågår eller avslutades nyss. Stäng den gamla Windows-rutan och vänta fem sekunder.'
+    case 'controller-408':
+      return 'Tiden gick ut. Tryck på Anslut Hultgren igen och jämför koden i Windows inom en minut.'
+    case 'controller-503':
+      return 'Atlas Styrning kunde inte öppna Windows-rutan. Starta om Atlas Styrning på Hultgren.'
+  }
+  if (error instanceof Error && error.name === 'TimeoutError')
+    return 'Hultgren svarade inte i tid. Försök igen och kontrollera Windows-rutan.'
+  return 'Omnira når inte Hultgren. Starta Atlas Styrning på datorn och tillåt lokalt nätverk i Brave.'
 }

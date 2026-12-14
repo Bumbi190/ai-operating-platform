@@ -28,6 +28,10 @@ export function projectMicrophone(
         if (audio && !closed && !remote) receive(text, audio)
       },
       notice: (message) => {
+        if (message.startsWith('Jag kunde inte urskilja')) {
+          if (!closed) update('Jag hörde inte vad du sa. Försök igen.')
+          return
+        }
         if (!closed) end(message.replace('90 sekunder', '30 sekunder'))
       },
       active: (live) => {
@@ -73,6 +77,7 @@ export function projectMicrophone(
       try {
         await player.prepare()
         if (closed) return
+        update('Godkänn den lokala rösten i Windows om frågan visas. Det kan ta en stund att starta.')
         await pair.connectAutomatic()
         if (closed) return
         timer = setTimeout(() => end('Mikrofonen stängdes efter tio minuter.'), 600000)

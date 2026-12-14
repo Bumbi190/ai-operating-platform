@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const origin = 'https://app.omniraos.se'
 const programsPath = 'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe'
@@ -21,17 +21,15 @@ const media = new Map([
   ['nextTrack', 176],
 ])
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
-async function prompt(code) {
-  const script =
-    "$w=New-Object -ComObject WScript.Shell; $answer=$w.Popup('Godkänn bara om Fråga Atlas i app.omniraos.se visar samma kod " +
-    code +
-    ". Atlas får öppna program och styra ljud på Hultgren i högst tio minuter. Andra personer i närheten kan ge röstkommandon. Mejlen kan läsas högt. Tillåter du det?',60,'Atlas på Hultgren',292); Write-Output $answer"
+const dialog = fileURLToPath(new URL('./pairing.ps1', import.meta.url))
+async function prompt(code, signal) {
   const { stdout } = await promisify(execFile)(
     powershell,
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    { windowsHide: true, timeout: 65000 },
+    ['-NoProfile', '-NonInteractive', '-STA', '-File', dialog, '-Code', String(code)],
+    { windowsHide: false, timeout: 66000, signal },
   )
-  return stdout.trim() === '6'
+  if (stdout.trim() === 'expired') return 'expired'
+  return stdout.trim() === 'accepted'
 }
 async function run(action) {
   if (media.has(action)) {
@@ -101,23 +99,32 @@ export function controller({ approve = prompt, execute = run, now = Date.now } =
         if (!data || typeof data !== 'object' || Array.isArray(data)) return deny()
         if (req.url === '/connect') {
           if (
-            pending ||
-            now() < nextPair ||
             Object.keys(data).length !== 1 ||
             !Number.isInteger(data.code) ||
             data.code < 100000 ||
             data.code > 999999
           )
             return deny()
+          if (pending || now() < nextPair) return deny(409)
+          const consent = new AbortController()
+          const cancel = () => consent.abort()
+          res.once('close', cancel)
           pending = true
           nextPair = now() + 5000
           try {
-            if (!(await approve(data.code)) || res.destroyed) return deny()
+            const answer = await approve(data.code, consent.signal)
+            if (res.destroyed || consent.signal.aborted) return
+            if (answer === 'expired') return deny(408)
+            if (answer !== true) return deny()
             token = randomBytes(32).toString('base64url')
             sequence = 0
             until = now() + 600000
             return send({ token })
+          } catch {
+            if (!res.destroyed) deny(503)
+            return
           } finally {
+            res.off('close', cancel)
             pending = false
           }
         }

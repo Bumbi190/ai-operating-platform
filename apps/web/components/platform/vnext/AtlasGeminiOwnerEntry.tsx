@@ -10,6 +10,7 @@ import { createPcmResampler, ownerVoiceClosePlan, pcm16, waitForOwnerAudioPlayba
 
 type Microphone=ReturnType<typeof projectMicrophone>
 type IntegratedCall={
+  onExhausted:()=>void
   startWithoutGemini?:()=>void
   startLocal?:()=>Promise<Microphone|undefined>
   uplink:{current:LiveUplink|null}
@@ -42,6 +43,7 @@ export function AtlasGeminiOwnerEntry({onActive,call}:{onActive?:(active:boolean
       setDurationSeconds(x?.durationSeconds===15?15:45)
       setFreeOnly(x?.freeOnly===true)
       setPaidDemo(x?.paidDemo===true)
+      if(x?.paidDemo && x?.availability==='exhausted')call?.onExhausted()
       setStatus(x?.mode==='owner-preview'?(x.grantConfigured===true?'ready':'preview'):'denied')
     }catch{setStatus('denied')}
   }

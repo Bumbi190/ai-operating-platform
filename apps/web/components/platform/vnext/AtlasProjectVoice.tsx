@@ -12,12 +12,34 @@ import {
 } from '@/lib/atlas/voice-pilot/project-commands'
 import type { projectMicrophone } from '@/lib/atlas/voice-pilot/project-local'
 import { DesktopVoice, desktopCommand } from '@/lib/atlas/voice-pilot/desktop-voice'
+import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
+import { isGeneralQuestion, type LiveUplink } from '@/lib/atlas/voice-pilot/live-turn'
 import css from './AtlasProjectVoice.module.css'
 
 type PiP = { requestWindow(options: { width: number; height: number }): Promise<Window> }
 const advice =
   'Fråga om en körning, väntande beslut eller prenumerationer. Säg ”öppna GainPilot” för att gå till projektet.'
-export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) => void }) {
+export function AtlasProjectVoice({
+  onActive,
+  gemini = false,
+  trigger,
+}: {
+  onActive: (active: boolean) => void
+  gemini?: boolean
+  trigger?: React.RefObject<HTMLButtonElement>
+}) {
+  const [cloud, setCloud] = useState(true)
+  const [inCall, setInCall] = useState(false)
+  const [ready, setReady] = useState(false)
+  const uplink = useRef<LiveUplink | null>(null)
+  const cancel = useRef<(() => void) | null>(null)
+  function endRemote() {
+    cancel.current?.()
+    cancel.current = null
+    uplink.current = null
+    setInCall(false)
+    setReady(false)
+  }
   const [open, setOpen] = useState(false)
   const [floating, setFloating] = useState<Window | null>(null)
   const [canFloat, setCanFloat] = useState(false)
@@ -35,6 +57,9 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
   const [connected, setConnected] = useState(false)
   const [pairing, setPairing] = useState(0)
   const [hint, setHint] = useState('')
+  const locked = inCall && (!ready || !listening)
+  const calling = inCall || listening
+  const disabled = busy || locked || !!pairing
   function release() {
     desktop.current?.close()
     desktop.current = null
@@ -47,7 +72,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     setTarget('')
   }
   async function connect() {
-    if (desktop.current) return
+    if (desktop.current || calling) return
     const bridge = new DesktopVoice()
     desktop.current = bridge
     const code = 100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)
@@ -94,10 +119,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     setCanFloat('documentPictureInPicture' in window)
     setLocal(location.origin === 'https://app.omniraos.se')
     const leave = () => {
-      release()
-      generation.current++
-      request.current?.abort()
-      session.current?.stop()
+      stop()
       pip.current?.close()
     }
     window.addEventListener('pagehide', leave)
@@ -110,6 +132,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     if (open && !floating) dialog.current?.showModal()
   }, [open, floating])
   function stop(message = '') {
+    endRemote()
     release()
     generation.current++
     session.current?.stop()
@@ -118,12 +141,14 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     request.current = null
     setBusy(false)
     setListening(false)
+    previous.current = ''
     setStatus(message)
     listenUntil.current = 0
   }
   function close() {
     stop()
     setOpen(false)
+    setCloud(true)
     onActive(false)
     previous.current = ''
     setAnswer(advice)
@@ -162,13 +187,25 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       setStatus('Flytande fönster stöds inte här. Du kan fortsätta i Omnira.')
     }
   }
-  async function ask(raw: string, voice = false) {
+  async function ask(raw: string, voice = false, pcm?: Uint8Array) {
     if (request.current || !raw.trim() || raw.length > 200) return
     let text = raw.trim().slice(0, 200)
-    if (voice && wake) {
-      const phrase = wakePhrase(text, Date.now() <= listenUntil.current)
+    if (voice && (wake || uplink.current)) {
+      const phrase = wakePhrase(text, !!uplink.current || Date.now() <= listenUntil.current)
       if (!phrase) return
       text = phrase
+    }
+    if (voice && pcm && uplink.current && isGeneralQuestion(raw, previous.current)) {
+      desktop.current?.forget()
+      previous.current = ''
+      setTarget('')
+      setQuestion(text)
+      setAnswer(
+        uplink.current(pcm)
+          ? 'Atlas svarar med Gemini.'
+          : 'Gemini kan inte ta fler frågor nu. Du kan fortsätta med projekt, dator och mejl.',
+      )
+      return
     }
     const action = desktopCommand(raw)
     const cmd = commandFor(text, previous.current)
@@ -243,7 +280,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       }
     }
   }
-  async function start() {
+  async function start(shared = false) {
     const n = ++generation.current
     listenUntil.current = 0
     setListening(true)
@@ -252,8 +289,8 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       const { projectMicrophone } = await import('@/lib/atlas/voice-pilot/project-local')
       if (generation.current !== n) return
       const mic = projectMicrophone(
-        (s) => {
-          if (generation.current === n) void ask(s, true)
+        (s, pcm) => {
+          if (generation.current === n) void ask(s, true, pcm)
         },
         (s) => {
           if (generation.current === n) setStatus(s)
@@ -263,7 +300,9 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
         },
       )
       session.current = mic
+      if (shared) mic.pauseForLive(true)
       await mic.start()
+      if (generation.current === n) return mic
     } catch {
       if (generation.current === n) stop('Det gick inte att starta mikrofonen.')
     }
@@ -273,8 +312,8 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     <section className={css.panel}>
       <header>
         <AudioLines className={listening ? css.active : ''} aria-hidden="true" />
-        <h2 id="project-voice-title">Fråga Atlas</h2>
-        {!floating && canFloat && (
+        <h2 id="project-voice-title">Atlas Live</h2>
+        {!floating && canFloat && !calling && !pairing && (
           <button aria-label="Visa ovanpå andra fönster" onClick={floatPanel}>
             <PictureInPicture2 size={19} />
           </button>
@@ -283,9 +322,118 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
           <X size={20} />
         </button>
       </header>
+      {local && (!calling || connected) && (
+        <div className={css.desktop}>
+          {connected ? (
+            <>
+              <strong>Hultgren är ansluten</strong>
+              <small>Börja med ”Hej Atlas” för dator och mejl.</small>
+            </>
+          ) : pairing ? (
+            <>
+              <strong role="status">Godkänn kod {pairing} på Hultgren</strong>
+              <small>Välj Nej om koden i Windows skiljer sig.</small>
+              <button onClick={() => stop()}>Avbryt</button>
+            </>
+          ) : (
+            <>
+              <button disabled={disabled || calling} onClick={connect}>
+                Anslut Hultgren
+              </button>
+              <small>
+                Anslut före samtalet för dator och mejl. Jämför koden i Windows. Alla inom hörhåll kan ge
+                kommandon.
+              </small>
+            </>
+          )}
+          {!connected && hint && <small role="status">{hint}</small>}
+        </div>
+      )}
+
+      {local && gemini && !calling && (
+        <label>
+          <input type="checkbox" checked={cloud} onChange={(e) => setCloud(e.target.checked)} />
+          Låt Gemini svara på allmänna frågor
+        </label>
+      )}
+      {!calling && gemini && cloud && (
+        <small>
+          {connected
+            ? 'Allmänna röstfrågor skickas till Gemini. Dator, projekt och mejl hanteras separat. När Gemini avslutas fortsätter Atlas lokalt i upp till tio minuter.'
+            : 'Utan Hultgren går samtalsljudet till Gemini. Dator och mejl kräver anslutning före start.'}
+        </small>
+      )}
+      {gemini && cloud && (
+        <AtlasGeminiOwnerEntry
+          onActive={setInCall}
+          call={{
+            startLocal: connected ? () => start(true) : undefined,
+            startWithoutGemini: connected ? () => void start() : undefined,
+            uplink,
+            cancel,
+            disabled: busy || !!pairing,
+            localRunning: listening,
+            onReady: setReady,
+            hangup: () => stop('Atlas Live är avslutat.'),
+          }}
+        />
+      )}
+      {local && (!gemini || !cloud) && !listening && (
+        <>
+          <label>
+            <input type="checkbox" checked={wake} onChange={(e) => setWake(e.target.checked)} /> Börja med
+            ”Hej Atlas”
+          </label>
+          <button className={css.mic} disabled={disabled} onClick={() => void start()}>
+            <Mic size={17} />
+            Starta Atlas Live
+          </button>
+          <small>
+            Lokalt på Hultgren i högst tio minuter. Omnira kontrollerar åtkomst och hämtar vald projektdata
+            eller sparade Strato-mejl.
+          </small>
+        </>
+      )}
+      {listening && !inCall && (
+        <button className={css.mic} onClick={() => stop('Atlas Live är avslutat.')}>
+          <MicOff size={17} />
+          Avsluta Atlas Live
+        </button>
+      )}
+      {status && (!inCall || ready) && <small role="status">{status}</small>}
+      {connected && (
+        <div className={css.desktop}>
+          <small>Prova ”öppna kalkylatorn”, ”höj volymen”, ”läs nummer två” eller ”läs vidare”.</small>
+          <button disabled={disabled} onClick={arm}>
+            Koppla mejlflikar
+          </button>
+          {hint && <small role="status">{hint}</small>}
+          <small>
+            Gmail hör till ”läs mina privata mejl” och Strato till ”läs mina jobbmejl”. Andra i rummet kan
+            höra mejlen.
+          </small>
+          <div className={css.grid}>
+            <button disabled={disabled} onClick={() => ask('Läs Gmail')}>
+              Läs Gmail
+            </button>
+            <button disabled={disabled} onClick={() => ask('Läs Strato')}>
+              Läs Strato
+            </button>
+          </div>
+          <button disabled={disabled} onClick={() => ask('Läs Handlarbörsens mejl')}>
+            Handlarbörsens sparade mejl
+          </button>
+          {!calling && <button onClick={() => stop('Dator och mejl har kopplats från.')}>Koppla från</button>}
+        </div>
+      )}
       <div className={css.grid}>
         {projects.map((p) => (
-          <button key={p.slug} aria-pressed={p.slug === target} disabled={busy} onClick={() => ask(p.name)}>
+          <button
+            key={p.slug}
+            aria-pressed={p.slug === target}
+            disabled={disabled}
+            onClick={() => ask(p.name)}
+          >
             {p.name}
           </button>
         ))}
@@ -322,91 +470,16 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <button aria-label="Fråga" type="submit" disabled={!input.trim() || busy}>
+        <button aria-label="Fråga" type="submit" disabled={!input.trim() || disabled}>
           <ArrowUp size={19} />
         </button>
       </form>
-      {local && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={wake}
-              disabled={listening}
-              onChange={(e) => setWake(e.target.checked)}
-            />{' '}
-            Börja med ”Hej Atlas”
-          </label>
-          <button
-            className={css.mic}
-            disabled={busy && !listening}
-            onClick={() => (listening ? stop() : void start())}
-          >
-            {listening ? <MicOff size={17} /> : <Mic size={17} />}
-            {listening ? 'Stäng av mikrofonen' : 'Starta lokal röst'}
-          </button>
-          <small>
-            Lokalt tal i högst 10 minuter. Omnira kontrollerar behörighet och hämtar vald projektdata eller
-            sparade Strato-mejl.
-          </small>
-          <div className={css.desktop}>
-            {connected ? (
-              <>
-                <strong>Hultgren är ansluten</strong>
-                <small>
-                  Börja med ”Hej Atlas”. Prova ”öppna kalkylatorn”, ”höj volymen”, ”läs nummer två” eller ”läs
-                  vidare”.
-                </small>
-                <button disabled={busy} onClick={arm}>
-                  Koppla mejlflikar
-                </button>
-                {hint && <small role="status">{hint}</small>}
-                <small>
-                  Gmail hör till ”läs mina privata mejl” och Strato till ”läs mina jobbmejl”. Andra i rummet
-                  kan höra mejlen.
-                </small>
-                <div className={css.grid}>
-                  <button disabled={busy} onClick={() => ask('Läs Gmail')}>
-                    Läs Gmail
-                  </button>
-                  <button disabled={busy} onClick={() => ask('Läs Strato')}>
-                    Läs Strato
-                  </button>
-                </div>
-                <button disabled={busy} onClick={() => ask('Läs Handlarbörsens mejl')}>
-                  Handlarbörsens sparade mejl
-                </button>
-                <button onClick={() => stop('Dator och mejl har kopplats från.')}>
-                  Koppla från och stoppa
-                </button>
-              </>
-            ) : pairing ? (
-              <>
-                <strong role="status">Godkänn kod {pairing} på Hultgren</strong>
-                <small>Välj Nej om koden i Windows skiljer sig.</small>
-                <button onClick={() => stop()}>Avbryt</button>
-              </>
-            ) : (
-              <>
-                <button disabled={busy} onClick={connect}>
-                  Anslut Hultgren
-                </button>
-                <small>
-                  Styr program och ljud eller läs mejl högt. Alla inom hörhåll kan ge kommandon. Godkänn på
-                  datorn i upp till 10 minuter.
-                </small>
-              </>
-            )}
-            {!connected && hint && <small role="status">{hint}</small>}
-          </div>
-        </>
-      )}
-      {status && <small role="status">{status}</small>}
     </section>
   )
   return (
     <>
       <button
+        ref={trigger}
         className={css.launch}
         onClick={() => {
           if (floating) {
@@ -418,7 +491,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
         }}
       >
         <AudioLines size={17} />
-        Fråga Atlas
+        Atlas Live
       </button>
       {open &&
         (floating ? (

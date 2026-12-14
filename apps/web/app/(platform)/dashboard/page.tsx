@@ -1,3 +1,4 @@
+import { projectVoiceOwner } from '@/lib/atlas/voice-pilot/owner-projects'
 import { OPERATOR_DISPLAY_NAME } from '@/lib/atlas/identity'
 import { redirect } from 'next/navigation'
 import { loadOverviewModel } from '@/lib/overview/view-model'
@@ -9,5 +10,5 @@ export default async function DashboardPage({
 }): Promise<JSX.Element> {
   const model = await loadOverviewModel(searchParams.period === '30' ? 30 : 7)
   if (!model) redirect('/login')
-  return <OverviewDashboard model={model} operatorName={OPERATOR_DISPLAY_NAME} />
+  return <OverviewDashboard live={!!(await projectVoiceOwner().catch(()=>null))} model={model} operatorName={OPERATOR_DISPLAY_NAME} />
 }

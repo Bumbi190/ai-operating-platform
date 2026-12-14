@@ -19,13 +19,41 @@
   padding: 7px 12px;
 }
 .launch {
+  min-height: 46px;
+  font-weight: 700;
   align-self: flex-start;
   border-radius: 24px;
   padding: 8px 18px;
   font-size: 14px;
-  color: #b8f5ff;
+  color: #071523;
+  background: #83dfff;
 }
-.launch:hover,
+.launch:hover {
+  background: #b6edff;
+}
+.panel > section {
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
+}
+.panel > section button {
+  justify-self: stretch;
+  font-weight: 600;
+  background: #94e7ff;
+  color: #092033;
+}
+.panel > section button:disabled {
+  opacity: 0.55;
+}
+.panel > section button:hover {
+  background: #c9f3ff;
+}
+.panel > section label {
+  font-size: 14px;
+}
+.panel input[type='checkbox'] {
+  flex-shrink: 0;
+}
 .panel button:hover,
 .panel button[aria-pressed='true'] {
   background: #194365;

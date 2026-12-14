@@ -3,10 +3,12 @@ import { browserDependencies, createPcmVoiceCapture } from './pcm-capture'
 import { createPcmSpeechPlayer } from './player'
 
 export function projectMicrophone(
-  receive: (s: string) => void,
+  receive: (s: string, pcm: Uint8Array) => void,
   update: (s: string) => void,
   end: (reason: string) => void,
 ) {
+  let question: Uint8Array | undefined
+  let remote = false
   let closed = false,
     speaking = false
   let timer: ReturnType<typeof setTimeout>
@@ -20,7 +22,11 @@ export function projectMicrophone(
       maxPcmBytes: 960000,
       interrupt: () => {},
       draft: () => {},
-      receive,
+      receive(text) {
+        const audio = question
+        question = undefined
+        if (audio && !closed && !remote) receive(text, audio)
+      },
       notice: (message) => {
         if (!closed) end(message.replace('90 sekunder', '30 sekunder'))
       },
@@ -34,7 +40,15 @@ export function projectMicrophone(
         if (live && !closed && !speaking) update('Lyssnar på Hultgren')
       },
     },
-    { ...browserDependencies(), transcribe: (pcm, signal) => pair.transcribe(pcm, signal) },
+    {
+      ...browserDependencies(),
+      transcribe: async (pcm, signal, reason) => {
+        question = undefined
+        const text = await pair.transcribe(pcm, signal)
+        if (!closed && !signal.aborted && reason !== 'limit' && text.trim()) question = pcm
+        return text
+      },
+    },
   )
   const player = createPcmSpeechPlayer(
     {
@@ -44,13 +58,17 @@ export function projectMicrophone(
       outputActive: (value) => {
         if (closed) return
         speaking = value
-        capture.setOutputActive(value)
+        capture.setOutputActive(value || remote)
         if (value) update('Atlas svarar')
       },
     },
     { request: (text, _voice, signal) => pair.speech(text, signal) },
   )
   return {
+    pauseForLive(value: boolean) {
+      remote = value
+      capture.setOutputActive(value || speaking)
+    },
     async start() {
       try {
         await player.prepare()
@@ -78,6 +96,7 @@ export function projectMicrophone(
     stop() {
       if (closed) return
       closed = true
+      question = undefined
       clearTimeout(timer)
       capture.stop()
       player.dispose()

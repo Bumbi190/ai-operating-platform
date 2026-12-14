@@ -36,6 +36,7 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { HUMAN_STORY_PROVENANCE } from './migration-history-fixtures'
 import { evaluatePolicy, isBlocking, lex, type Allowlist, type Pol, type Registry } from './migration-security-gate'
 
 function findPsql(): string | null {
@@ -275,6 +276,29 @@ d('Phase 9Z — a rebuild from repo SQL is as safe as production', () => {
     expect(row!.rls).toBe(true)
     expect(row!.anonDml).toBe(false)
     expect(row!.authDml).toBe(false)
+  })
+
+  it('keeps the deferred bind-provenance trigger active after the reviewed human-start migration', () => {
+    expect(applied).toContain(HUMAN_STORY_PROVENANCE)
+    const effective = query(dsn, `
+      select t.tgdeferrable::text, t.tginitdeferred::text, t.tgenabled::text,
+        t.tgtype::text, t.tgconstraint <> 0,
+        t.tgfoid = 'public.runs_require_bind_provenance()'::regprocedure,
+        p.prosecdef::text, ('search_path=""' = any(p.proconfig))::text,
+        has_function_privilege('anon', p.oid, 'execute'),
+        has_function_privilege('authenticated', p.oid, 'execute'),
+        has_function_privilege('service_role', p.oid, 'execute'),
+        strpos(p.prosrc, 'public.workflow_human_story_approvals') > 0,
+        pg_get_triggerdef(t.oid)
+      from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+      where t.tgrelid = 'public.runs'::regclass
+        and t.tgname = 'runs_require_bind_provenance_trg'`)
+    expect(effective).toHaveLength(1)
+    // Trigger type bits 5 = FOR EACH ROW + INSERT (AFTER, no other event).
+    expect(effective[0].slice(0, 12)).toEqual([
+      'true', 'true', 'O', '5', 't', 't', 'true', 'true', 'f', 'f', 'f', 't',
+    ])
+    expect(effective[0][12]).toMatch(/when \(\(new\.workflow_instance_id IS NOT NULL\)\)/i)
   })
 
   it('no failed migration left an actual security gap behind it', () => {

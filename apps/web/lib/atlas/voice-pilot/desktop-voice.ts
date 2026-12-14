@@ -11,6 +11,8 @@ const actions = new Map([
   ['spela eller pausa', 'pausePlay'],
   ['nästa låt', 'nextTrack'],
   ['läs gmail', 'google'],
+  ['läs min privata inkorg', 'google'],
+  ['läs mina privata mejl', 'google'],
   ['läs min gmail', 'google'],
   ['läs mina mejl i gmail', 'google'],
   ['läs mejlen i gmail', 'google'],
@@ -20,6 +22,9 @@ const actions = new Map([
   ['läs handlarbörsens inkorg', 'hb'],
   ['läs mejlen i handlarbörsen', 'hb'],
   ['läs strato', 'webmail'],
+  ['läs företagets inkorg', 'webmail'],
+  ['läs mina jobbmejl', 'webmail'],
+  ['läs min jobbmejl', 'webmail'],
   ['läs mina mejl i strato', 'webmail'],
   ['öppna strato', 'strato'],
   ['läs mina mejl', 'choose'],
@@ -40,7 +45,11 @@ export function desktopCommand(raw: string): Command | null {
     .replace(/\bg (?:mail|mejl)\b/g, 'gmail')
     .replace(/\bmail/g, 'mejl')
     .replace(/\s+/g, ' ')
-  const n = /^läs (?:mejl|mejlet) (?:nummer )?(ett|en|två|tre|[123])$/.exec(s)?.[1]
+    // Swedish STT may join a verb to the next word. Still require the complete allowlisted phrase.
+    .replace(/^läs(?=handlarbörsen|gmail|strato|nummer|mejl)/, 'läs ')
+    .replace(/^(höj|sänk)(?=volymen$)/, '$1 ')
+    .replace(/\bjobb ?(?:mail|mejl)\b/g, 'jobbmejl')
+  const n = /^läs (?:mejl(?:et)? (?:nummer )?|nummer )(ett|en|två|tre|[123])$/.exec(s)?.[1]
   if (n) return /ett|en|1/.test(n) ? 1 : /två|2/.test(n) ? 2 : 3
   return (actions as ReadonlyMap<string, Action>).get(s) ?? null
 }
@@ -164,7 +173,8 @@ export class DesktopVoice {
     return spoken
   }
   async perform(cmd: Command) {
-    if (cmd === 'choose') return 'Säg ”Hej Atlas, läs Gmail” eller ”Hej Atlas, läs Handlarbörsens mejl”.'
+    if (cmd === 'choose')
+      return 'Säg ”Hej Atlas, läs mina privata mejl” för Gmail eller ”Hej Atlas, läs mina jobbmejl” för Strato.'
     if (cmd === 'more') {
       const rest = this.rest
       this.rest = ''

@@ -11,6 +11,7 @@ import {
   type Reading,
 } from '@/lib/atlas/voice-pilot/project-commands'
 import type { projectMicrophone } from '@/lib/atlas/voice-pilot/project-local'
+import { DesktopVoice, desktopCommand } from '@/lib/atlas/voice-pilot/desktop-voice'
 import css from './AtlasProjectVoice.module.css'
 
 type PiP = { requestWindow(options: { width: number; height: number }): Promise<Window> }
@@ -30,6 +31,56 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
   const [busy, setBusy] = useState(false)
   const [wake, setWake] = useState(true)
   const [local, setLocal] = useState(false)
+  const desktop = useRef<DesktopVoice | null>(null)
+  const [connected, setConnected] = useState(false)
+  const [pairing, setPairing] = useState(0)
+  const [hint, setHint] = useState('')
+  function release() {
+    desktop.current?.close()
+    desktop.current = null
+    setConnected(false)
+    setPairing(0)
+    setHint('')
+    setAnswer(advice)
+    setQuestion('')
+    setInput('')
+    setTarget('')
+  }
+  async function connect() {
+    if (desktop.current) return
+    const bridge = new DesktopVoice()
+    desktop.current = bridge
+    const code = 100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)
+    setPairing(code)
+    setHint('')
+    try {
+      await bridge.connect(code, () => {
+        if (desktop.current === bridge) stop('Dator och mejl har kopplats från.')
+      })
+      if (desktop.current !== bridge) return
+      setConnected(true)
+      setPairing(0)
+    } catch {
+      if (desktop.current !== bridge) return
+      release()
+      setHint('Anslutningen nekades eller saknas. Starta Atlas Styrning på Hultgren och försök igen.')
+    }
+  }
+  async function arm() {
+    const bridge = desktop.current
+    if (!bridge) return
+    try {
+      const armed = await bridge.arm()
+      if (desktop.current === bridge)
+        setHint(
+          armed
+            ? 'Klicka på tillägget Atlas – läs mejl i varje vald Gmail- eller Strato-flik inom 90 sekunder. Säg sedan ”Hej Atlas, läs Gmail” eller ”Hej Atlas, läs Strato”.'
+            : 'Ladda tillägget från Atlas-Desktop → mejl i Brave. Ladda sedan om Omnira.',
+        )
+    } catch {
+      if (desktop.current === bridge) stop('Anslut Hultgren igen.')
+    }
+  }
   const previous = useRef('')
   const dialog = useRef<HTMLDialogElement>(null)
   const session = useRef<ReturnType<typeof projectMicrophone> | null>(null)
@@ -41,6 +92,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     setCanFloat('documentPictureInPicture' in window)
     setLocal(location.origin === 'https://app.omniraos.se')
     const leave = () => {
+      release()
       generation.current++
       request.current?.abort()
       session.current?.stop()
@@ -56,6 +108,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     if (open && !floating) dialog.current?.showModal()
   }, [open, floating])
   function stop(message = '') {
+    release()
     generation.current++
     session.current?.stop()
     session.current = null
@@ -108,13 +161,14 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     }
   }
   async function ask(raw: string, voice = false) {
-    if (request.current || !raw.trim()) return
+    if (request.current || !raw.trim() || raw.length > 200) return
     let text = raw.trim().slice(0, 200)
     if (voice && wake) {
       const phrase = wakePhrase(text, Date.now() <= listenUntil.current)
       if (!phrase) return
       text = phrase
     }
+    const action = desktopCommand(raw)
     const cmd = commandFor(text, previous.current)
     if (cmd.kind === 'stop') {
       stop('Mikrofonen är avstängd.')
@@ -136,6 +190,21 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       session.current?.speak(message)
     }
     try {
+      if (action !== null) {
+        previous.current = ''
+        if (voice && !wakePhrase(raw.trim(), false)) return reply('Börja med Hej Atlas för dator och mejl.')
+        const bridge = desktop.current
+        if (!bridge) return reply('Välj Anslut Hultgren i panelen först.')
+        try {
+          const answer = await bridge.perform(action)
+          if (desktop.current === bridge) reply(answer)
+        } catch {
+          if (desktop.current === bridge)
+            reply('Kunde inte bekräfta kommandot. Kontrollera anslutningen och vald inkorg.')
+        }
+        return
+      }
+      desktop.current?.forget()
       if (cmd.kind === 'choose') return reply('Vilket projekt menar du? Välj ett i taget.')
       if (cmd.kind === 'unsupported')
         return reply('Jag kan läsa projektstatus och prenumerationer här. Inget har ändrats.')
@@ -221,7 +290,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       </div>
       <article aria-live="polite">
         {question && <small>{question}</small>}
-        <p>{busy ? 'Hämtar projektdata…' : answer}</p>
+        <p>{busy ? 'Väntar på svar…' : answer}</p>
         {link && (
           <footer>
             <a
@@ -275,9 +344,47 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
             {listening ? 'Stäng av mikrofonen' : 'Starta lokal röst'}
           </button>
           <small>
-            Lokalt tal på parkopplad dator i upp till 10 minuter. Bara projektvalet skickas till Omnira. Ställ
-            följdfrågor direkt.
+            Lokalt tal i högst 10 minuter. Omnira kontrollerar behörighet och hämtar vald projektdata eller
+            sparade Strato-mejl.
           </small>
+          <div className={css.desktop}>
+            {connected ? (
+              <>
+                <strong>Hultgren är ansluten</strong>
+                <small>
+                  Säg alltid ”Hej Atlas” före ”höj volymen”, ”öppna Brave”, ”läs Handlarbörsens mejl”, ”läs
+                  Gmail” eller ”läs mejl nummer två”.
+                </small>
+                <small>
+                  ”Läs Strato” och ”läs Gmail” läser från valda flikar. ”Läs Handlarbörsens mejl” hämtar
+                  sparade mejl i Omnira. Mejlen kan höras av andra i rummet.
+                </small>
+                <button disabled={busy} onClick={arm}>
+                  Koppla mejlflikar
+                </button>
+                <button onClick={() => stop('Dator och mejl har kopplats från.')}>
+                  Koppla från och stoppa
+                </button>
+              </>
+            ) : pairing ? (
+              <>
+                <strong role="status">Godkänn kod {pairing} på Hultgren</strong>
+                <small>Välj Nej om koden i Windows skiljer sig.</small>
+                <button onClick={() => stop()}>Avbryt</button>
+              </>
+            ) : (
+              <>
+                <button disabled={busy} onClick={connect}>
+                  Anslut Hultgren
+                </button>
+                <small>
+                  Styr program och ljud eller läs mejl högt. Alla inom hörhåll kan ge kommandon. Godkänn på
+                  datorn i upp till 10 minuter.
+                </small>
+              </>
+            )}
+            {hint && <small role="status">{hint}</small>}
+          </div>
         </>
       )}
       {status && <small role="status">{status}</small>}

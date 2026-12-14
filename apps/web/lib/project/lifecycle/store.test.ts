@@ -20,12 +20,13 @@ async function fixture(){
  return {...f,p,ref,session,claim,change}
 }
 const artifact=()=>compileWebsiteArtifact({format:'static-website.v1',title:'Sparad',pages:[{key:'index',title:'Hem',bodyHtml:'<h1>Bevara mig</h1>',css:'',behaviors:[]}]})
-/** Independent psql transactions, held by input rather than sleeps. */
+/** Independent psql transactions, held by input rather than sleeps.
+ * Wait for close rather than exit so stdout and stderr have drained. */
 function connection(){
  const database=process.env.WEBSITE_BUILD_TEST_DATABASE_NAME;if(!/^website_test_[0-9]+$/.test(database??''))throw Error('Owned DB required')
  const name='atlas-lifecycle-'+randomUUID()
  const child=spawn('docker',['exec','-i','omnira-website-build-test-20261014','psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','postgres','-d',database!]);let out='',err='',readyResolve!:()=>void
- const ready=new Promise<void>(r=>readyResolve=r),done=new Promise<{code:number|null;out:string;err:string}>((resolve,reject)=>{child.on('error',reject);child.on('exit',code=>resolve({code,out,err}))})
+ const ready=new Promise<void>(r=>readyResolve=r),done=new Promise<{code:number|null;out:string;err:string}>((resolve,reject)=>{child.on('error',reject);child.on('close',code=>resolve({code,out,err}))})
  child.stdin.write("set application_name='"+name+"';\n")
  child.stdout.on('data',b=>{out+=b;if(out.includes('HELD'))readyResolve()});child.stderr.on('data',b=>err+=b)
  return {name,async hold(sql:string){child.stdin.write('begin;\n'+sql+'\n\\echo HELD\n');await Promise.race([ready,done.then(x=>{throw Error(x.err||'SQL connection ended before hold')})])},finish(sql='commit;'){child.stdin.end(sql+'\n');return done},done}

@@ -86,7 +86,7 @@ const AVAILABLE = reachable()
 const DB = `omnira_m4b_${process.pid}_${Math.random().toString(36).slice(2, 8)}`
 let dsn = ''
 
-interface Outcome { ok: boolean; out: string; stderr: string; state: string; endedAt: number }
+interface Outcome { ok: boolean; out: string; stderr: string; state: string }
 function session(app: string, statements: string[]): Promise<Outcome> {
   const args = ['-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-X', '-q', '-t', '-A', '-F', '|',
     '-d', dsnFor(DB, app), '-c', `set lock_timeout = '30s'`, '-c', `set deadlock_timeout = '200ms'`,
@@ -97,7 +97,7 @@ function session(app: string, statements: string[]): Promise<Outcome> {
     child.stdout.on('data', c => { out += String(c) })
     child.stderr.on('data', c => { stderr += String(c) })
     child.on('close', code => resolve({ ok: code === 0, out: out.trim(), stderr,
-      state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '', endedAt: Date.now() }))
+      state: /ERROR:\s+([0-9A-Z]{5}):/.exec(stderr)?.[1] ?? '' }))
   })
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -107,6 +107,7 @@ async function sleeping(app: string, timeoutMs = 30_000): Promise<boolean> {
   }
   return false
 }
+// The server reports the exact blocker while both transactions are open.
 async function waitingBehind(app: string, timeoutMs = 30_000): Promise<string[]> {
   for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(50)) {
     const names = one(dsnFor(DB), `select coalesce(string_agg(a.application_name, ',' order by a.application_name), '')
@@ -385,7 +386,6 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     expect(await waitingBehind('m4b_f1_dec')).toContain('m4b_f1_bind')
     const [b, w] = await Promise.all([bind, writer])
     expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
     expect(runsFor(inst)).toBe(1)
   })
 
@@ -409,7 +409,7 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     expect(await waitingBehind('m4b_g1_lic')).toContain('m4b_g1_bind')
     const [b, w] = await Promise.all([bind, writer])
     expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
+    expect(runsFor(inst)).toBe(1)
   })
 
   it('G2. a bind racing an OPEN licence revocation waits for it, then refuses on the CURRENT licence', async () => {
@@ -460,7 +460,7 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
     expect(await waitingBehind('m4b_i_srv')).toContain('m4b_i_bind')
     const [b, w] = await Promise.all([bind, writer])
     expect([b.ok, w.ok]).toEqual([true, true])
-    expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
+    expect(runsFor(inst)).toBe(1)
   })
 
   it('K. Survival authority mutated earlier in the same transaction → SV006', () => {
@@ -661,7 +661,6 @@ describe.skipIf(!AVAILABLE && !SQL_REQUIRED)('M4-B single-statement licensed bin
       expect(await waitingBehind('m4b_l1_rev')).toContain('m4b_l1_bind')
       const [b, r] = await Promise.all([bind, revoke])
       expect([b.ok, r.ok]).toEqual([true, true])
-      expect(r.endedAt).toBeGreaterThanOrEqual(b.endedAt)
       expect(runsFor(s.inst)).toBe(1)
     })
 

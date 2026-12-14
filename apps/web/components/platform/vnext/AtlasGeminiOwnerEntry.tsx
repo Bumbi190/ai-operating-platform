@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines } from 'lucide-react'
 import styles from './AtlasHomeVNext.module.css'
+import { OWNER_END_AUDIO, startOwnerRingback } from '@/lib/atlas/voice-pilot/owner-call'
 import { createPcmResampler, ownerVoiceClosePlan, pcm16, waitForOwnerAudioPlayback } from '@/lib/atlas/voice-pilot/pcm'
 
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
@@ -10,6 +11,8 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
   const [freeOnly,setFreeOnly]=useState(false)
   const [paidDemo,setPaidDemo]=useState(false)
   const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'draining'|'ended'|'no-answer'|'audio-unavailable'>('idle')
+  const [phase,setPhase]=useState<'dialing'|'greeting'|'listening'|'waiting'|'answering'|'retry'>('dialing')
+  const endUtterance=useRef<null|(()=>void)>(null)
   const launchButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{if(status==='ready')launchButton.current?.focus()},[status])
   const stop=useRef<null|(()=>void)>(null)
@@ -27,15 +30,22 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
   }
   async function begin(){
     if(stop.current)return
-    setStatus('starting');onActive?.(true)
+    setPhase('dialing');setStatus('starting');onActive?.(true)
     let ws:WebSocket|null=null, mic:MediaStream|null=null, ctx:AudioContext|null=null
     let proc:ScriptProcessorNode|null=null,input:MediaStreamAudioSourceNode|null=null, limiter:GainNode|null=null
     let ended=false,sendOk=false,receivedAudio=false,draining=false,next=0,timer:ReturnType<typeof setTimeout>|undefined
+    let phone=false,micSend=false,awaitsGreeting=false,turnSpoke=false,canResume=false,sentBytes=0
+    let cancelRing:(()=>void)|undefined,replyDeadline:ReturnType<typeof setTimeout>|undefined
     const sources=new Set<AudioBufferSourceNode>()
     function silence(){for(const src of sources){try{src.stop()}catch{}src.disconnect()}sources.clear();next=0}
+    function stopRing(){cancelRing?.();cancelRing=undefined}
+    function listen(retry=false){
+      if(ended||draining||!canResume||sources.size)return
+      stopRing();micSend=true;sentBytes=0;setPhase(retry?'retry':'listening')
+    }
     function finish(state:'ended'|'denied'|'no-answer'|'audio-unavailable'){
       if(ended)return
-      ended=true;clearTimeout(timer);silence()
+      ended=true;clearTimeout(timer);clearTimeout(replyDeadline);stopRing();endUtterance.current=null;silence()
       proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
       if(ws&&(ws.readyState===0||ws.readyState===1))ws.close()
       if(ctx)void ctx.close().catch(()=>{})
@@ -51,6 +61,8 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       if(!await waitForOwnerAudioPlayback(ctx,playbackResume)){finish('audio-unavailable');return}
       if(ended)return
       const u=new URL('/api/atlas/gemini-owner/stream',location.href);u.protocol=u.protocol==='https:'?'wss:':'ws:'
+      u.searchParams.set('call','1')
+      cancelRing=startOwnerRingback(ctx)
       ws=new WebSocket(u.href);ws.binaryType='arraybuffer'
       const active=ctx
       ws.addEventListener('message',e=>{
@@ -58,27 +70,47 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
        try{
         if(typeof e.data==='string'){
          const message=JSON.parse(e.data)
-         if(message.type==='interrupt'){silence();return}
-         if(message.type!=='ready'||sendOk)return
+         if(message.type==='interrupt'){
+          silence()
+          if(phone&&!awaitsGreeting){clearTimeout(replyDeadline);canResume=true;listen()}
+          return
+         }
+         if(phone&&(message.type==='greeting-complete'||message.type==='turn-complete')){
+          const wasGreeting=awaitsGreeting
+          awaitsGreeting=false;clearTimeout(replyDeadline);canResume=true
+          listen(!wasGreeting&&!turnSpoke);return
+         }
+         if((message.type!=='ready'&&message.type!=='ready-call')||sendOk)return
+         phone=message.type==='ready-call';awaitsGreeting=phone;canResume=!phone;micSend=!phone
+         if(!phone)stopRing()
+         setPhase(phone?'greeting':'listening')
+         if(phone)endUtterance.current=()=>{
+          if(!ws||ended||!micSend||ws.readyState!==1||sentBytes<3200)return
+          micSend=false;canResume=false;turnSpoke=false;setPhase('waiting')
+          ws.send(OWNER_END_AUDIO)
+          replyDeadline=setTimeout(()=>finish('no-answer'),9000)
+         }
          const resample=createPcmResampler(active.sampleRate)
          input=active.createMediaStreamSource(stream);proc=active.createScriptProcessor(2048,1,1);limiter=active.createGain();limiter.gain.value=0
          proc.onaudioprocess=e=>{
-          if(!ws||ended||ws.readyState!==1||ws.bufferedAmount>131072)return
+          if(!ws||ended||!micSend||ws.readyState!==1||ws.bufferedAmount>131072)return
           const bytes=pcm16(resample(e.inputBuffer.getChannelData(0)))
-          if(bytes.length&&bytes.length<=6400)ws.send(bytes)
+          if(bytes.length&&bytes.length<=6400){ws.send(bytes);sentBytes+=bytes.length}
          }
          input.connect(proc);proc.connect(limiter);limiter.connect(active.destination)
          sendOk=true;setStatus('speaking')
          return
         }
         if(!(e.data instanceof ArrayBuffer)||e.data.byteLength%2!==0||!sendOk)return
+        stopRing()
+        if(phone){micSend=false;canResume=false;turnSpoke=true;if(!awaitsGreeting)setPhase('answering')}
         const src=active.createBufferSource(), pcm=new DataView(e.data)
         const out=active.createBuffer(1,pcm.byteLength/2,24000),mono=out.getChannelData(0)
         for(let i=0;i<mono.length;i++)mono[i]=pcm.getInt16(i*2,true)/32768
         const at=next<active.currentTime+.012?active.currentTime+.22:next
         if(at-active.currentTime>25||sources.size>100){finish('denied');return}
         receivedAudio=true;next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
-        src.onended=()=>{sources.delete(src);src.disconnect();if(draining&&!sources.size)finish('ended')};src.start(at)
+        src.onended=()=>{sources.delete(src);src.disconnect();if(draining&&!sources.size)finish('ended');else if(phone)listen()};src.start(at)
        }catch{finish('denied')}
       })
       ws.addEventListener('error',()=>finish('denied'))
@@ -117,7 +149,8 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       {status === 'no-answer' && <p role="status">Inget röstsvar kom fram.</p>}
       {status === 'ended' && <p role="status">Gemini-provet är avslutat.</p>}
       {(status === 'starting' || status === 'speaking' || status === 'draining') && <>
-        <p role="status">{status === 'starting' ? 'Ansluter till Charon…' : status === 'draining' ? 'Spelar upp klart…' : 'Mikrofonen är redo.'}</p>
+        <p role="status">{status === 'starting' ? 'Ringer Atlas…' : status === 'draining' ? 'Spelar upp klart…' : phase === 'greeting' ? 'Atlas ansluter…' : phase === 'waiting' ? 'Väntar på Atlas…' : phase === 'answering' ? 'Atlas svarar…' : phase === 'retry' ? 'Inget röstsvar på förra frågan. Prova igen.' : 'Mikrofonen är redo.'}</p>
+        {status==='speaking' && (phase==='listening'||phase==='retry') && endUtterance.current && <button type="button" className={styles.liveTrialSecondary} onClick={()=>endUtterance.current?.()}>Jag har pratat klart</button>}
         <button type="button" className={styles.liveTrialSecondary} onClick={()=>stop.current?.()}>Avsluta Atlas Live</button>
       </>}
     </section>

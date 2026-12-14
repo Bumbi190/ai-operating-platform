@@ -183,10 +183,43 @@ jobs:
           fi
           echo "PostgreSQL fixtures verified: primary=$primary, secondary=$secondary"
 
+          # Supabase's service_role bypasses RLS, but still needs object-level
+          # grants. Seed the role split before Vitest workers create databases
+          # on these two disposable containers. No migrations or ACLs change.
+          fixture_roles='CREATE ROLE anon NOLOGIN NOBYPASSRLS;
+            CREATE ROLE authenticated NOLOGIN NOBYPASSRLS;
+            CREATE ROLE service_role NOLOGIN BYPASSRLS;'
+          role_check="select string_agg(rolname || ':' || rolbypassrls::text || ':' || rolcanlogin::text, ',' order by rolname)
+            from pg_roles where rolname in ('anon', 'authenticated', 'service_role')"
+          for fixture in "$PRIMARY_POSTGRES_ID" "$SECONDARY_POSTGRES_ID"; do
+            docker exec "$fixture" psql -X -w -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$fixture_roles"
+            roles=$(docker exec "$fixture" psql -X -w -v ON_ERROR_STOP=1 -t -A -U postgres -d postgres -c "$role_check")
+            if [[ "$roles" != 'anon:false:false,authenticated:false:false,service_role:true:false' ]]; then
+              echo "::error::PostgreSQL test fixture roles do not match the expected Supabase split"
+              exit 1
+            fi
+          done
+          echo "PostgreSQL fixture role split verified on both servers"
+
       # Match the focused SDF-1C gate: provision the immutable probe image on
       # the disposable runner before Vitest. The broker still uses --pull=never.
       - name: Provision the pinned SDF-1 sandbox probe image
         run: docker pull docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+
+      # The analysis-draft verifier never pulls and starts an owned container
+      # with networking disabled. Cache its exact reviewed version on the runner.
+      - name: Provision the pinned analysis-draft PostgreSQL fixture image
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          image=public.ecr.aws/supabase/postgres
+          digest=sha256:e85bc10ac5b141223b289e1e8dc8d448cf3df92501917149db0366b9c5aaf053
+          for delay in 3 6; do
+            if docker pull --platform linux/amd64 "$image@$digest"; then break; fi
+            sleep "$delay"
+          done
+          docker image inspect "$image@$digest" >/dev/null
+          docker tag "$image@$digest" "$image:17.11.0.004"
 
       # The whole suite. No path filter, no project selection — this is the
       # broad regression proof that previously ran locally.

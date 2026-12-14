@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines } from 'lucide-react'
 import styles from './AtlasHomeVNext.module.css'
-import { createPcmResampler, ownerVoiceClosePlan, pcm16 } from '@/lib/atlas/voice-pilot/pcm'
+import { createPcmResampler, ownerVoiceClosePlan, pcm16, waitForOwnerAudioPlayback } from '@/lib/atlas/voice-pilot/pcm'
 
 export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>void}) {
   const [durationSeconds,setDurationSeconds]=useState(45)
   const [freeOnly,setFreeOnly]=useState(false)
   const [paidDemo,setPaidDemo]=useState(false)
-  const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'draining'|'ended'|'no-answer'>('idle')
+  const [status,setStatus]=useState<'idle'|'checking'|'preview'|'denied'|'ready'|'starting'|'speaking'|'draining'|'ended'|'no-answer'|'audio-unavailable'>('idle')
   const launchButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{if(status==='ready')launchButton.current?.focus()},[status])
   const stop=useRef<null|(()=>void)>(null)
@@ -33,7 +33,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
     let ended=false,sendOk=false,receivedAudio=false,draining=false,next=0,timer:ReturnType<typeof setTimeout>|undefined
     const sources=new Set<AudioBufferSourceNode>()
     function silence(){for(const src of sources){try{src.stop()}catch{}src.disconnect()}sources.clear();next=0}
-    function finish(state:'ended'|'denied'|'no-answer'){
+    function finish(state:'ended'|'denied'|'no-answer'|'audio-unavailable'){
       if(ended)return
       ended=true;clearTimeout(timer);silence()
       proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
@@ -44,10 +44,12 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
     stop.current=()=>finish('ended')
     try{
       ctx=new AudioContext()
-      void ctx.resume().catch(()=>{})
+      const playbackResume=ctx.resume().catch(()=>{})
       const stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})
       if(ended){stream.getTracks().forEach(t=>t.stop());return}
       mic=stream
+      if(!await waitForOwnerAudioPlayback(ctx,playbackResume)){finish('audio-unavailable');return}
+      if(ended)return
       const u=new URL('/api/atlas/gemini-owner/stream',location.href);u.protocol=u.protocol==='https:'?'wss:':'ws:'
       ws=new WebSocket(u.href);ws.binaryType='arraybuffer'
       const active=ctx
@@ -111,6 +113,7 @@ export function AtlasGeminiOwnerEntry({onActive}:{onActive?:(active:boolean)=>vo
       {status === 'idle' && <p>Privat röstprov med Gemini.</p>}
       {status === 'preview' && <p role="status">{freeOnly ? 'Google kunde inte bekräfta gratisläget. Inget samtal startades.' : 'Privat åtkomst verifierad. Röstprovet är inte öppet just nu.'}</p>}
       {status === 'denied' && <p role="status">Det privata förhandsprovet är inte tillgängligt.</p>}
+      {status === 'audio-unavailable' && <p role="status">Webbläsaren kunde inte starta ljudet. Inget samtal startades. Försök igen med fliken aktiv.</p>}
       {status === 'no-answer' && <p role="status">Inget röstsvar kom fram.</p>}
       {status === 'ended' && <p role="status">Gemini-provet är avslutat.</p>}
       {(status === 'starting' || status === 'speaking' || status === 'draining') && <>

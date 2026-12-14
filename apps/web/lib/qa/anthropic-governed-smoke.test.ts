@@ -13,6 +13,7 @@ vi.mock('@/lib/ai/anthropic', () => ({
 }))
 import { GET, POST } from '@/app/api/system/provider-check/anthropic/smoke/route'
 import { SpendRefusedError } from '@/lib/cost/governed-spend'
+import { ExecutionStoppedError, resolveExecutionStopForContract, type ExecutionContract } from '@/lib/governance/execution-stop'
 
 const url = 'https://app.omniraos.se/api/system/provider-check/anthropic/smoke'
 function request(origin = 'https://app.omniraos.se', body = '') {
@@ -79,6 +80,29 @@ describe('Anthropic single-use governed production inference smoke', () => {
     expect(mock.generate).not.toHaveBeenCalled()
   })
 
+  it.each(['paused', 'unavailable'] as const)('does not dispatch inference while platform stop is %s', async state => {
+    const physicalDispatch = vi.fn(async () => ({
+      stop_reason: 'end_turn', content: [{ type: 'text', text: 'READY' }],
+      usage: { input_tokens: 12, output_tokens: 4 },
+    }))
+    const stopDb = { rpc: vi.fn(async () => state === 'paused'
+      ? { data: [{ global_paused: true, project_found: false }], error: null }
+      : { data: null, error: { message: 'synthetic stop lookup error' } }) }
+    mock.generate.mockImplementationOnce(async ({ execution }: { execution: ExecutionContract }) => {
+      const decision = await resolveExecutionStopForContract(stopDb as never, execution, async () => null)
+      if (!decision.allowed) throw new ExecutionStoppedError({
+        reason: decision.reason ?? 'stop_state_unavailable',
+        context: execution.context, scopeKind: execution.scope.kind, decision,
+      })
+      return physicalDispatch()
+    })
+    const response = await POST(request())
+    expect(stopDb.rpc).toHaveBeenCalledTimes(1)
+    expect(physicalDispatch).not.toHaveBeenCalled()
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ provider: 'anthropic', status: 'execution_stopped' })
+  })
+
   it('makes exactly one governed low-token Haiku request with immutable dispatch identity', async () => {
     const res = await POST(request())
     expect(res.status).toBe(200)
@@ -90,7 +114,7 @@ describe('Anthropic single-use governed production inference smoke', () => {
     const [ctx, params] = mock.generate.mock.calls[0]
     expect(ctx).toMatchObject({
       project: { projectSlug: 'ai-media-automation' },
-      execution: { context: 'OPERATOR_INTERACTIVE', scope: expect.anything() },
+      execution: { context: 'OPERATOR_EXECUTION', scope: { kind: 'GLOBAL_ONLY' } },
       agent: 'Provider Diagnostics', operation: 'Anthropic Production Smoke',
       idempotencyKey: 'omnira-anthropic-production-smoke-20261023-v1',
     })

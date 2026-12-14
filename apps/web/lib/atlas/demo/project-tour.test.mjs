@@ -26,3 +26,17 @@ test('a broad Swedish question explicitly asks for all four projects and an accu
 test('the spoken overview also covers building, Trading, Crypto Lab and Office',()=>{
   for(const name of ['Bygg med Atlas','Trading','Crypto Lab','Office']) assert.ok(OMNIRA_DEMO_SCRIPT.includes(name))
 })
+
+test('owner live uses a compact fixed answer that names every project before extras',async()=>{
+ const {OMNIRA_LIVE_OVERVIEW,OMNIRA_LIVE_CONTEXT}=await import('./project-tour.mjs')
+ assert.match(OMNIRA_LIVE_CONTEXT,/vad Omnira är eller gör/)
+ assert.ok(OMNIRA_LIVE_CONTEXT.includes(OMNIRA_LIVE_OVERVIEW))
+ const first=OMNIRA_LIVE_OVERVIEW.split('.')[0]
+ for(const {name} of OMNIRA_DEMO_PROJECTS) assert.ok(first.includes(name),name)
+ for(const name of ['Bygg med Atlas','Trading','Crypto Lab','Office']) assert.ok(OMNIRA_LIVE_OVERVIEW.includes(name),name)
+ assert.ok(first.split(/\s+/).length<=21)
+ assert.ok(OMNIRA_LIVE_OVERVIEW.split(/\s+/).length<=36)
+ const {readFile}=await import('node:fs/promises')
+ const server=await readFile(new URL('../voice-pilot/owner-gemini-stream.ts',import.meta.url),'utf8')
+ assert.match(server,/text:\s*OMNIRA_LIVE_CONTEXT/)
+})

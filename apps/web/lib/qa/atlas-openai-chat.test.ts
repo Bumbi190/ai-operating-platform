@@ -8,6 +8,19 @@ const ctx={project:{projectId:'p'},execution:{context:'OPERATOR_INTERACTIVE' as 
 const input={model:'gpt-5.4-mini',max_tokens:150,system:'System',tools:[{name:'get_current_time',description:'Time',input_schema:{type:'object' as const,properties:{}}}],tool_choice:{type:'any' as const},messages:[{role:'user' as const,content:'Tid?'}]}
 function chunks(items:any[]){return {async *[Symbol.asyncIterator](){for(const x of items)yield {choices:[{index:0,...x}]}}}}
 beforeEach(()=>vi.clearAllMocks())
+it('passes the request signal to the provider and propagates abort without retry',async()=>{
+ const cancellation=new AbortController()
+ const reason=new Error('Synthetic request disconnected')
+ call.mockImplementation((_ctx,_input,opts:{signal?:AbortSignal})=>{
+  const signal=opts.signal
+  if(signal!==cancellation.signal)return Promise.reject(new Error('Request signal missing'))
+  return new Promise<never>((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+ })
+ const rejected=expect(openAIAtlasStream(ctx,input,cancellation.signal)).rejects.toBe(reason)
+ cancellation.abort(reason)
+ await rejected
+ expect(call).toHaveBeenCalledTimes(1)
+})
 it('streams text and reconstructs fragmented tool arguments before exposing a tool call',async()=>{
  call.mockResolvedValue(chunks([{delta:{content:'Kollar ',tool_calls:[{index:0,id:'call-1',function:{name:'get_current_time',arguments:'{"zone"'}}]}},{delta:{content:'nu',tool_calls:[{index:0,function:{arguments:':"UTC"}'}}]},finish_reason:'tool_calls'}]))
  const stream=await openAIAtlasStream(ctx,input)

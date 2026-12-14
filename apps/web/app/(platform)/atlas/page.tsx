@@ -59,7 +59,7 @@ export default async function AtlasHome({ searchParams }: AtlasHomeProps) {
     const model = await loadAtlasHomeViewModel()
     if (!model) redirect('/login')
     const [owner,preview] = await Promise.all([projectVoiceOwner(user.id).catch(()=>null),resolveOwnerGeminiPreview(user.id)])
-    return <AtlasHomeVNext projectVoice={!!owner} geminiOwnerPreview={preview} model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} showTradingLinks={isPlatformOperatorEmail(user.email)} />
+    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} projectVoice={!!owner} geminiOwnerPreview={preview} showTradingLinks={isPlatformOperatorEmail(user.email)} />
   }
 
 

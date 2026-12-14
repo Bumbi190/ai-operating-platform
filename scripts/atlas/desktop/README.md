@@ -1,12 +1,13 @@
 # Atlas på Hultgren
 
-Det här är ett tillägg till **Fråga Atlas** och den separata lokala rösten. Det ändrar inga Gemini-inställningar. Windows, Node 22, Python 3.12 och Brave på de granskade sökvägarna krävs för alla kommandon.
+I **Atlas Live** kan du prata om projekt, styra datorn och få mejl upplästa i samma samtal. Windows, Node 22, Python 3.12 och Brave på de granskade sökvägarna krävs för alla kommandon.
 
 1. Kör `node --test control.test.mjs` och starta `node control.mjs` från den här mappen. På Hultgren finns genvägen **Atlas Styrning**. Starta den befintliga rösttjänsten om den inte redan körs.
 2. För flikläsning, öppna tillägg i Brave, aktivera utvecklarläge och välj **Läs in okomprimerat**. Välj endast mappen `mejl` som innehåller manifestet och worker.js. Ladda om [Atlas](https://app.omniraos.se/atlas?ui=vnext) i samma profil.
-3. Öppna **Fråga Atlas**, välj **Anslut Hultgren** och kontrollera att koden matchar dialogen i Windows innan du godkänner. Välj **Starta lokal röst**. Tillåt lokalt nätverk och mikrofon för app.omniraos.se om webbläsaren frågar.
+3. Öppna **Atlas Live**, välj **Anslut Hultgren** och kontrollera att koden matchar dialogen i Windows innan du godkänner. Tillåt lokalt nätverk och mikrofon för app.omniraos.se om webbläsaren frågar.
 4. Välj **Koppla mejlflikar**. Klicka på tillägget **Atlas – läs mejl** i varje önskad flik inom 90 sekunder. Välj rätt konto i Gmail och Handlarbörsens konto i Strato Webmail. Om du kopplar igen behöver du välja båda på nytt.
-5. Säg ”Hej Atlas” före varje kommando. **Koppla från och stoppa** avslutar. Klick på tillägget igen i en kopplad flik avslutar båda flikdelningarna. Den som hörs vid mikrofonen kan ge kommandon. Använd hörlurar i delade rum.
+5. Välj **Starta Atlas Live**. När Hultgren är ansluten tolkas talet först lokalt. Om Gemini är valt skickas ljudet från det som tolkas som allmänna frågor till Gemini i högst 45 sekunder. Undvik att säga privata uppgifter. Dator, mejl och projekt fortsätter lokalt i samma panel i upp till tio minuter totalt. Utan ansluten dator går samtalsljudet direkt till Gemini om det alternativet är valt.
+6. Säg ”Hej Atlas” före varje dator- eller mejlkommando. **Avsluta Atlas Live** avslutar. Klick på tillägget igen i en kopplad flik avslutar båda flikdelningarna. Den som hörs vid mikrofonen kan ge kommandon. Använd hörlurar i delade rum.
 
 | Säg efter ”Hej Atlas” | Resultat |
 | --- | --- |

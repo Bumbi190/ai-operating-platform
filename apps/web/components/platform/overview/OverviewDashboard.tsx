@@ -9,9 +9,11 @@ import s from './desk.module.css'
 export function OverviewDashboard({
   model,
   operatorName,
+  live=false,
 }: {
   model: OverviewModel
   operatorName?: string
+  live?: boolean
 }) {
   const { projects, totals } = model
   const hour = Number(
@@ -47,7 +49,7 @@ export function OverviewDashboard({
             'Inget väntar på granskning.'
           )}
         </p>
-        <AtlasTalk />
+        <AtlasTalk live={live} />
       </AtlasScene>
       <section aria-label="Dina projekt">
         <h2>Dina projekt</h2>

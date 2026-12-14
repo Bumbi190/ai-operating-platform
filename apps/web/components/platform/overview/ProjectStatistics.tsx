@@ -6,7 +6,7 @@ import { formatSek } from './OverviewCharts'
 import { AtlasTalk } from './AtlasTalk'
 import s from './desk.module.css'
 
-export function ProjectStatistics({ stats }: { stats: Statistics }) {
+export function ProjectStatistics({ stats, live=false }: { stats: Statistics; live?:boolean }) {
   const [selected, select] = useState<string | null>(null)
   const { costs, agents } = stats
   const day = costs?.days.find((d) => d.date === selected)
@@ -141,7 +141,7 @@ export function ProjectStatistics({ stats }: { stats: Statistics }) {
             : 'Agentlistan kunde inte läsas.'}
         </p>
       )}
-      <AtlasTalk />
+      <AtlasTalk live={live} />
     </div>
   )
 }

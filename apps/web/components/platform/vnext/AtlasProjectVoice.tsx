@@ -11,7 +11,7 @@ import {
   type Reading,
 } from '@/lib/atlas/voice-pilot/project-commands'
 import type { projectMicrophone } from '@/lib/atlas/voice-pilot/project-local'
-import { DesktopVoice, desktopCommand } from '@/lib/atlas/voice-pilot/desktop-voice'
+import { DesktopVoice, desktopCommand, pairingMessage } from '@/lib/atlas/voice-pilot/desktop-voice'
 import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
 import { isGeneralQuestion, type LiveUplink } from '@/lib/atlas/voice-pilot/live-turn'
 import css from './AtlasProjectVoice.module.css'
@@ -28,6 +28,7 @@ export function AtlasProjectVoice({
   gemini?: boolean
   trigger?: React.RefObject<HTMLButtonElement>
 }) {
+  const [exhausted, setExhausted] = useState(false)
   const [cloud, setCloud] = useState(true)
   const [inCall, setInCall] = useState(false)
   const [ready, setReady] = useState(false)
@@ -85,12 +86,10 @@ export function AtlasProjectVoice({
       if (desktop.current !== bridge) return
       setConnected(true)
       setPairing(0)
-    } catch {
+    } catch (error) {
       if (desktop.current !== bridge) return
       release()
-      setHint(
-        'Anslutningen nekades eller saknas. Starta Atlas Styrning på Hultgren och tillåt lokalt nätverk i Brave.',
-      )
+      setHint(pairingMessage(error))
     }
   }
   async function arm() {
@@ -148,6 +147,7 @@ export function AtlasProjectVoice({
   function close() {
     stop()
     setOpen(false)
+    setExhausted(false)
     setCloud(true)
     onActive(false)
     previous.current = ''
@@ -192,7 +192,10 @@ export function AtlasProjectVoice({
     let text = raw.trim().slice(0, 200)
     if (voice && (wake || uplink.current)) {
       const phrase = wakePhrase(text, !!uplink.current || Date.now() <= listenUntil.current)
-      if (!phrase) return
+      if (!phrase) {
+        if (connected) setAnswer('Jag hörde inte Atlas i början. Prova ”Hej Atlas, öppna kalkylatorn”.')
+        return
+      }
       text = phrase
     }
     if (voice && pcm && uplink.current && isGeneralQuestion(raw, previous.current)) {
@@ -302,7 +305,10 @@ export function AtlasProjectVoice({
       session.current = mic
       if (shared) mic.pauseForLive(true)
       await mic.start()
-      if (generation.current === n) return mic
+      if (generation.current === n) {
+        if (!shared) mic.speak('Hej André, det är Atlas. Vad vill du göra idag?')
+        return mic
+      }
     } catch {
       if (generation.current === n) stop('Det gick inte att starta mikrofonen.')
     }
@@ -327,12 +333,18 @@ export function AtlasProjectVoice({
           {connected ? (
             <>
               <strong>Hultgren är ansluten</strong>
-              <small>Börja med ”Hej Atlas” för dator och mejl.</small>
+              <small>
+                Börja med ”Hej Atlas” för dator och mejl. När du startar kan Windows också be om tillgång till
+                den lokala rösten.
+              </small>
             </>
           ) : pairing ? (
             <>
               <strong role="status">Godkänn kod {pairing} på Hultgren</strong>
-              <small>Välj Nej om koden i Windows skiljer sig.</small>
+              <small>
+                Jämför koden med rutan ”Atlas på Hultgren” i Windows inom en minut. Välj Nej om koderna
+                skiljer sig.
+              </small>
               <button onClick={() => stop()}>Avbryt</button>
             </>
           ) : (
@@ -350,7 +362,13 @@ export function AtlasProjectVoice({
         </div>
       )}
 
-      {local && gemini && !calling && (
+      {exhausted && !calling && (
+        <small role="status">
+          Geminis sex demosamtal är använda. Atlas Live fungerar lokalt för projekt, dator och mejl. Allmänna
+          frågor är pausade.
+        </small>
+      )}
+      {local && gemini && !exhausted && !calling && (
         <label>
           <input type="checkbox" checked={cloud} onChange={(e) => setCloud(e.target.checked)} />
           Låt Gemini svara på allmänna frågor
@@ -367,6 +385,10 @@ export function AtlasProjectVoice({
         <AtlasGeminiOwnerEntry
           onActive={setInCall}
           call={{
+            onExhausted: () => {
+              setExhausted(true)
+              setCloud(false)
+            },
             startLocal: connected ? () => start(true) : undefined,
             startWithoutGemini: connected ? () => void start() : undefined,
             uplink,
@@ -378,7 +400,7 @@ export function AtlasProjectVoice({
           }}
         />
       )}
-      {local && (!gemini || !cloud) && !listening && (
+      {local && (!gemini || !cloud) && !listening && !pairing && (
         <>
           <label>
             <input type="checkbox" checked={wake} onChange={(e) => setWake(e.target.checked)} /> Börja med
@@ -400,7 +422,7 @@ export function AtlasProjectVoice({
           Avsluta Atlas Live
         </button>
       )}
-      {status && (!inCall || ready) && <small role="status">{status}</small>}
+      {status && (!inCall || ready || status.startsWith('Godkänn')) && <small role="status">{status}</small>}
       {connected && (
         <div className={css.desktop}>
           <small>Prova ”öppna kalkylatorn”, ”höj volymen”, ”läs nummer två” eller ”läs vidare”.</small>
@@ -409,7 +431,7 @@ export function AtlasProjectVoice({
           </button>
           {hint && <small role="status">{hint}</small>}
           <small>
-            Gmail hör till ”läs mina privata mejl” och Strato till ”läs mina jobbmejl”. Andra i rummet kan
+            Gmail hör till ”läs min privata inkorg” och Strato till ”läs mina jobbmejl”. Andra i rummet kan
             höra mejlen.
           </small>
           <div className={css.grid}>

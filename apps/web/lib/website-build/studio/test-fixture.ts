@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { initializeWorkerDb, testSql } from '../test-db'
 import type { BuildPrincipal } from '../types'
 
 export const sqlJson = (value: unknown) => "'" + JSON.stringify(value).replaceAll("'", "''") + "'::jsonb"
-export function createStudioFixture() {
+export function createStudioFixture({ beforeOutputAllowance = false } = {}) {
   const db = initializeWorkerDb()
+  // The worker scaffold starts at Studio v1; ordinary Studio callers use v2.
+  // The migration suite alone seeds its records before this upgrade.
+  if (!beforeOutputAllowance) {
+    testSql(readFileSync(resolve(process.cwd(), 'supabase/migrations/20261015122500_atlas_builder_output_allowance_v2.sql'), 'utf8'))
+  }
   const ownerId = randomUUID(), foreignId = randomUUID()
   const projectId = randomUUID(), otherProjectId = randomUUID(), foreignProjectId = randomUUID()
   testSql(`insert into auth.users(id) values('${ownerId}'),('${foreignId}');

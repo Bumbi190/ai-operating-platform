@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-14T15:53:23.870Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Gemini function calling med projektstatus, röstkommandon och lokal skrivbordskoppling",
+  "workId": "ATLAS-TOOLS-20261214",
+  "proposedBranch": "feat/atlas-live-project-tools",
+  "mainSha": "01f21a28618f358da3784b6b197c0266554b19aa",
+  "openPrCount": 127,
+  "worktreeCount": 293,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Separate from previous demo and Nova pilots. Adds scoped runtime project reads and a local voice command surface.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

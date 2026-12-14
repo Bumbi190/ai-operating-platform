@@ -19,7 +19,7 @@ import styles from './AtlasHomeVNext.module.css'
  * proportions from a laptop to a 49" ultrawide. The backdrop fills whatever is
  * left around it.
  */
-export function AtlasHomeVNext({ model, collaboratorReadOnly = false, voiceHref, geminiOwnerPreview = false, showTradingLinks = false }: { model: AtlasHomeViewModel; collaboratorReadOnly?: boolean; voiceHref?: string; geminiOwnerPreview?: boolean; showTradingLinks?: boolean }) {
+export function AtlasHomeVNext({ model, collaboratorReadOnly = false, voiceHref, projectVoice = false, geminiOwnerPreview = false, showTradingLinks = false }: { model: AtlasHomeViewModel; collaboratorReadOnly?: boolean; voiceHref?: string; projectVoice?: boolean; geminiOwnerPreview?: boolean; showTradingLinks?: boolean }) {
   return (
     <div className={styles.page}>
       <div className={styles.backdropNebula} aria-hidden="true" />
@@ -28,7 +28,7 @@ export function AtlasHomeVNext({ model, collaboratorReadOnly = false, voiceHref,
       <AtlasMobileNav showTradingLinks={showTradingLinks && !collaboratorReadOnly} />
       <div className={styles.stageFrame}>
         <div className={styles.stage}>
-          <AtlasCommandCore readOnly={collaboratorReadOnly} voiceHref={voiceHref} geminiOwnerPreview={geminiOwnerPreview && !collaboratorReadOnly} />
+          <AtlasCommandCore projectVoice={projectVoice && !collaboratorReadOnly} readOnly={collaboratorReadOnly} voiceHref={voiceHref} geminiOwnerPreview={geminiOwnerPreview && !collaboratorReadOnly} />
 
           <blockquote className={styles.quote}>
             <p>”Större förståelse.<br />Större möjligheter.”</p>

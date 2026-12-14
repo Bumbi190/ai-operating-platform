@@ -1,3 +1,4 @@
+import { readProject } from '@/lib/atlas/voice-pilot/owner-projects'
 import { upgradeWebSocket } from '@vercel/functions'
 import { readAtlasRuntimeFreeSubject, reportAtlasRuntimeFreeFailure } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
 import { runtimeFreeConfig, runtimePaidDemoConfig, openVerifiedPaidDemo, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
@@ -15,6 +16,8 @@ export async function GET(req:Request){
  const unavailable=()=>new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}})
  if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('upgrade')?.toLowerCase()!=='websocket'||req.signal.aborted)return unavailable()
  const phone=new URL(req.url).searchParams.get('call')==='1'
+ // The paid owner explicitly opts in for this call. Free and preview grants stay audio-only.
+ const shareProjects=phone && new URL(req.url).searchParams.get('projects')==='1'
  const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
  const paidSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_PAID_DEMO==='1'
  const paid=runtimePaidDemoConfig(process.env)
@@ -38,7 +41,8 @@ export async function GET(req:Request){
      const result=await openVerifiedPaidDemo({config:paid,signal:access.signal,
       verify:()=>getVerifiedFreeKey(paid,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
       admit:async c=>socket.readyState===1?admitAtlasRuntimePaidDemo(c):null,
-      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone});return true},
+      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone,
+        read:shareProjects ? (slug,signal)=>readProject(userId,slug,signal) : undefined});return true},
      })
      if(!result&&socket.readyState===1)socket.close(1008)
      return

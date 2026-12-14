@@ -2,7 +2,7 @@ export const OWNER_RING_PULSES = Object.freeze([0,1.05])
 export const OWNER_END_AUDIO = '{"type":"audio-stream-end"}'
 
 export function atlasGreetingRequest() {
-  return {clientContent:{turns:[{role:'user',parts:[{text:'Hälsa nu kort på svenska. Säg: Hej! Det är Atlas. Vad vill du prata om?'}]}],turnComplete:true}}
+  return {clientContent:{turns:[{role:'user',parts:[{text:'Hälsa nu kort på svenska. Säg: Hej André, det är Atlas. Vad vill du göra idag?'}]}],turnComplete:true}}
 }
 
 export function ownerCallControl(frame:Uint8Array) {

@@ -63,7 +63,9 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
     } catch {
       if (desktop.current !== bridge) return
       release()
-      setHint('Anslutningen nekades eller saknas. Starta Atlas Styrning på Hultgren och försök igen.')
+      setHint(
+        'Anslutningen nekades eller saknas. Starta Atlas Styrning på Hultgren och tillåt lokalt nätverk i Brave.',
+      )
     }
   }
   async function arm() {
@@ -74,7 +76,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
       if (desktop.current === bridge)
         setHint(
           armed
-            ? 'Klicka på tillägget Atlas – läs mejl i varje vald Gmail- eller Strato-flik inom 90 sekunder. Säg sedan ”Hej Atlas, läs Gmail” eller ”Hej Atlas, läs Strato”.'
+            ? 'Klicka på tillägget Atlas – läs mejl i varje vald Gmail- eller Strato-flik inom 90 sekunder. Välj sedan en inkorg med rösten eller knapparna.'
             : 'Ladda tillägget från Atlas-Desktop → mejl i Brave. Ladda sedan om Omnira.',
         )
     } catch {
@@ -352,15 +354,27 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
               <>
                 <strong>Hultgren är ansluten</strong>
                 <small>
-                  Säg alltid ”Hej Atlas” före ”höj volymen”, ”öppna Brave”, ”läs Handlarbörsens mejl”, ”läs
-                  Gmail” eller ”läs mejl nummer två”.
-                </small>
-                <small>
-                  ”Läs Strato” och ”läs Gmail” läser från valda flikar. ”Läs Handlarbörsens mejl” hämtar
-                  sparade mejl i Omnira. Mejlen kan höras av andra i rummet.
+                  Börja med ”Hej Atlas”. Prova ”öppna kalkylatorn”, ”höj volymen”, ”läs nummer två” eller ”läs
+                  vidare”.
                 </small>
                 <button disabled={busy} onClick={arm}>
                   Koppla mejlflikar
+                </button>
+                {hint && <small role="status">{hint}</small>}
+                <small>
+                  Gmail hör till ”läs mina privata mejl” och Strato till ”läs mina jobbmejl”. Andra i rummet
+                  kan höra mejlen.
+                </small>
+                <div className={css.grid}>
+                  <button disabled={busy} onClick={() => ask('Läs Gmail')}>
+                    Läs Gmail
+                  </button>
+                  <button disabled={busy} onClick={() => ask('Läs Strato')}>
+                    Läs Strato
+                  </button>
+                </div>
+                <button disabled={busy} onClick={() => ask('Läs Handlarbörsens mejl')}>
+                  Handlarbörsens sparade mejl
                 </button>
                 <button onClick={() => stop('Dator och mejl har kopplats från.')}>
                   Koppla från och stoppa
@@ -383,7 +397,7 @@ export function AtlasProjectVoice({ onActive }: { onActive: (active: boolean) =>
                 </small>
               </>
             )}
-            {hint && <small role="status">{hint}</small>}
+            {!connected && hint && <small role="status">{hint}</small>}
           </div>
         </>
       )}

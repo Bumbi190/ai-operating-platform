@@ -19,6 +19,8 @@ import { resolveOrganizationReadScope } from '@/lib/auth/organization-project-re
 import { isPlatformOperatorEmail } from '@/lib/auth/platform-operator'
 import { OPERATOR_DISPLAY_NAME } from '@/lib/atlas/identity'
 import { AtlasProjectReturnShortcut } from '@/components/platform/vnext/AtlasProjectReturnShortcut'
+import { AtlasGuidedTour } from '@/components/platform/vnext/AtlasGuidedTour'
+import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
 import { AtlasInboxProvider } from '@/components/platform/vnext/AtlasInboxProvider'
 import { competitorInboxEnabled } from '@/lib/atlas/project-analytics/handlarborsen-candidate-inbox-service'
@@ -73,6 +75,7 @@ export default async function PlatformLayout({
   const isCollaborator = organizationScope?.role.active
     && organizationScope.role.role === 'collaborator'
   const showTradingLinks = !isCollaborator && isPlatformOperatorEmail(user.email)
+  const showGuidedTour = showTradingLinks && isVNext(uiGeneration) && await resolveOwnerGeminiPreview(user.id)
   const displayProjectIds = isCollaborator ? [...organizationScope.projectIds] : ownedProjectIds
   const scopedProjectIds = scopeProjectFilter(displayProjectIds)
   const allowedProjects = new Set(displayProjectIds)
@@ -380,6 +383,7 @@ export default async function PlatformLayout({
           {/* Page canvas */}
           <div className="relative z-content" data-shell-page>
             {children}
+            {showGuidedTour && <AtlasGuidedTour />}
           </div>
 
           {/* ─── Keyboard hints ────────────────────────────────────────────

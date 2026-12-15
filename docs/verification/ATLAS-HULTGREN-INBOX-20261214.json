@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-14T16:20:09.725Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas koppla lokala röstkommandon till Hultgren och skrivskyddad mejluppläsning",
+  "workId": "ATLAS-HULTGREN-INBOX-20261214",
+  "proposedBranch": "feat/atlas-hultgren-inbox",
+  "mainSha": "82ba4471d8ebe0d7a4bf42367eff53fd6ca2ee4b",
+  "openPrCount": 127,
+  "worktreeCount": 293,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 700 merged project status and local speech. This extension adds an isolated paired computer controller and spoken inbox reader with independent consent. Nova automation and Strato sales tools have separate ownership.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

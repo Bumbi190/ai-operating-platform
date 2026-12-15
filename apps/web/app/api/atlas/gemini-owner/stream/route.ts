@@ -1,7 +1,8 @@
+import { readProject } from '@/lib/atlas/voice-pilot/owner-projects'
 import { upgradeWebSocket } from '@vercel/functions'
 import { readAtlasRuntimeFreeSubject, reportAtlasRuntimeFreeFailure } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
-import { runtimeFreeConfig, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
-import { readAtlasRuntimeFreeGrant, claimAtlasRuntimeFreeGrant } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-store'
+import { runtimeFreeConfig, runtimePaidDemoConfig, openVerifiedPaidDemo, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
+import { readAtlasRuntimeFreeGrant, claimAtlasRuntimeFreeGrant, admitAtlasRuntimePaidDemo } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-store'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { resolveOwnerGeminiGrant, claimOwnerGeminiSession } from '@/lib/atlas/voice-pilot/owner-gemini-session.mjs'
@@ -14,27 +15,44 @@ export const maxDuration=75
 export async function GET(req:Request){
  const unavailable=()=>new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}})
  if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('upgrade')?.toLowerCase()!=='websocket'||req.signal.aborted)return unavailable()
+ const phone=new URL(req.url).searchParams.get('call')==='1'
+ // The paid owner explicitly opts in for this call. Free and preview grants stay audio-only.
+ const shareProjects=phone && new URL(req.url).searchParams.get('projects')==='1'
  const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
- const free=runtimeFreeConfig(process.env)
- const grant=freeSelected?null:resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)
- const userId=free?.owner??grant?.userId
+ const paidSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_PAID_DEMO==='1'
+ const paid=runtimePaidDemoConfig(process.env)
+ if(paidSelected&&!paid)return unavailable()
+ const free=paidSelected?null:runtimeFreeConfig(process.env)
+ const runtime=paid??free
+ const grant=(freeSelected||paidSelected)?null:resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)
+ const userId=runtime?.owner??grant?.userId
  if(!userId||!await resolveOwnerGeminiPreview(userId)||req.signal.aborted)return unavailable()
  // Capture the short-lived Vercel identity from the admitted request context,
  // not from configuration or a browser-provided credential.
- const freeSubject=free?await readAtlasRuntimeFreeSubject():null
- if(free&&!freeSubject){reportAtlasRuntimeFreeFailure('vercel-oidc');return unavailable()}
+ const freeSubject=runtime?await readAtlasRuntimeFreeSubject():null
+ if(runtime&&!freeSubject){reportAtlasRuntimeFreeFailure('vercel-oidc');return unavailable()}
  try{
   return await upgradeWebSocket(async socket=>{
    const access=watchAtlasVoiceSession(userId,req.signal)
    try{
     await access.ready
     if(access.signal.aborted||socket.readyState!==1){socket.close(1008);return}
+    if(paid){
+     const result=await openVerifiedPaidDemo({config:paid,signal:access.signal,
+      verify:()=>getVerifiedFreeKey(paid,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
+      admit:async c=>socket.readyState===1?admitAtlasRuntimePaidDemo(c):null,
+      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone,
+        read:shareProjects ? (slug,signal)=>readProject(userId,slug,signal) : undefined});return true},
+     })
+     if(!result&&socket.readyState===1)socket.close(1008)
+     return
+    }
     if(free){
      const result=await claimVerifiedFreeGrant({
       grant:await readAtlasRuntimeFreeGrant(free),signal:access.signal,
       verify:()=>getVerifiedFreeKey(free,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
       claim:async lease=>socket.readyState===1&&await claimAtlasRuntimeFreeGrant(lease) && socket.readyState===1,
-      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live'});return true},
+      open:async (key,deadline)=>{await serveOwnerGeminiVoice(socket,key,deadline,access.signal,{model:'gemini-3.8-live',phone});return true},
      })
      if(!result&&socket.readyState===1)socket.close(1008)
      return
@@ -47,7 +65,7 @@ export async function GET(req:Request){
       const {error}=await (db as any).from('atlas_gemini_preview_claims').insert({grant_id:id,user_id:userId})
       return !error && socket.readyState===1
      },
-     open:async deadline=>{await serveOwnerGeminiVoice(socket,grant.key,deadline,access.signal);return true},
+     open:async deadline=>{await serveOwnerGeminiVoice(socket,grant.key,deadline,access.signal,{phone});return true},
     })
     if(!result&&socket.readyState===1)socket.close(1008)
    }finally{access.dispose()}

@@ -27,6 +27,8 @@ import { HandlarborsenOwnerBrief } from '@/components/platform/vnext/Handlarbors
 import { ProjectCommandCenter, ProjectCommandCenterLoading } from '@/components/platform/vnext/ProjectCommandCenter'
 import { OMNIRA_UI_COOKIE, isVNext, resolveUiGeneration } from '@/lib/ui/generation'
 import { ProjectLegacy } from './ProjectLegacy'
+import { readProjectStatistics } from '@/lib/overview/project-statistics-reader'
+import { ProjectCommandMetrics } from '@/components/platform/vnext/ProjectCommandMetrics'
 
 /**
  * `/projects/[slug]` — the project.
@@ -71,14 +73,25 @@ async function LoadedProjectCommandCenter({ project }: { project: ResolvedProjec
       : loadHandlarborsenMarketplaceReport(project, { allowedProjectIds: [project.id] })
     : null
   const model = await loadProjectCommandCenter(project)
-
-  if (!reportPromise) return <ProjectCommandCenter model={model} />
-
-  return (
-    <Suspense fallback={<ProjectCommandCenter model={model} overview={<HandlarborsenStatsLoading />} />}>
-      <LoadedHandlarborsenCommandCenter reportPromise={reportPromise} model={model} project={project} />
+  const metrics = (
+    <Suspense fallback={<p role="status">Läser projektstatistik…</p>}>
+      <LoadedProjectMetrics project={project} />
     </Suspense>
   )
+
+  if (!reportPromise) return <ProjectCommandCenter model={model} metrics={metrics} />
+
+  return (
+    <Suspense fallback={<ProjectCommandCenter model={model} overview={<HandlarborsenStatsLoading />} metrics={metrics} />}>
+      <LoadedHandlarborsenCommandCenter reportPromise={reportPromise} model={model} project={project} metrics={metrics} />
+    </Suspense>
+  )
+}
+
+async function LoadedProjectMetrics({ project }: { project: ResolvedProject }) {
+  // The reader repeats the authenticated project/owner check before using service reads.
+  const stats = await readProjectStatistics(project.slug, 7, [project.id]).catch(() => null)
+  return <ProjectCommandMetrics stats={stats} href={'/projects/' + encodeURIComponent(project.slug) + '/statistics'} />
 }
 
 /** One report feeds both slots after authorization. Until then the boundary
@@ -87,12 +100,14 @@ async function LoadedHandlarborsenCommandCenter({
   reportPromise,
   model,
   project,
+  metrics,
 }: {
   reportPromise:
     | ReturnType<typeof loadHandlarborsenMarketplaceReport>
     | ReturnType<typeof loadHandlarborsenAnalysisSource>
   model: ProjectCommandCenterModel
   project: ResolvedProject
+  metrics: React.ReactNode
 }) {
   const result = await reportPromise
   const now = new Date(),
@@ -136,7 +151,7 @@ async function LoadedHandlarborsenCommandCenter({
       />
     ) : undefined
   const briefing = result.status === 'ok' ? <HandlarborsenOwnerBrief model={model} report={result.report} /> : undefined
-  return <ProjectCommandCenter model={model} overview={overview} briefing={briefing} />
+  return <ProjectCommandCenter model={model} overview={overview} briefing={briefing} metrics={metrics} />
 }
 
 function HandlarborsenStatsLoading() {

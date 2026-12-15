@@ -44,7 +44,7 @@ export async function readProjectStatistics(
   const owned = await getAllowedProjectIds(db, user.id)
   if (!owned.includes(project.id)) return null
   const range = stockholmPeriod(period, new Date())
-  const [cost, agents, runs] = await Promise.all([
+  const [cost, agents, runs, publicationRows] = await Promise.all([
     readOverviewPages<CostRecord>((from, to) =>
       db
         .from('cost_events')
@@ -74,12 +74,22 @@ export async function readProjectStatistics(
         .order('id')
         .range(from, to),
     ),
+    project.slug === 'ai-media-automation'
+      ? db.from('media_scripts')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', project.id)
+          .eq('status', 'published')
+          .gte('published_at', range.startIso)
+          .lt('published_at', range.endIso)
+          .or('instagram_url.not.is.null,youtube_url.not.is.null,facebook_url.not.is.null')
+      : null,
   ])
   const activeAgentIds = new Set(runs.rows.flatMap(namedAgents))
   return {
     name: project.name,
     slug: project.slug,
     period,
+    ...(publicationRows ? { recordedPublishedMedia: publicationRows.error ? null : publicationRows.count } : {}),
     dates: range.dayKeys,
     costs: summarizeProjectCosts(cost, project.id, range.dayKeys),
     running: runs.state === 'complete' ? runs.rows.length : null,

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-14T16:40:08.303Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Swedish speech recognition regression for transcribed inbox phrasing and word boundaries in newly released PR 701",
+  "workId": "ATLAS-SPEECH-PHRASES-20261214",
+  "proposedBranch": "fix/atlas-swedish-speech-phrases",
+  "mainSha": "27946e87380590ec4fab31b7d802bd0da7fbbcc7",
+  "openPrCount": 127,
+  "worktreeCount": 293,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 701 merged and is live. Post-release Swedish speech roundtrip found new reproducible phrase recognition failures affecting desktop-voice.ts; no active desktop voice patch.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

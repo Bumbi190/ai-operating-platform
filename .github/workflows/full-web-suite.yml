@@ -148,6 +148,11 @@ jobs:
           fi
           echo "HEAD matches expected_sha — proceeding"
 
+      - name: Fetch merge history for the Phase 11 and 12 tests
+        # The Phase 12 merge's first parent is Phase 11. Depth 3 includes
+        # both merges and the parent needed to diff Phase 11.
+        run: git fetch --no-tags --depth=3 origin 9337100a556aaa9829a735f74c16ce08a0b56eba
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20 # package.json engines: node >=20

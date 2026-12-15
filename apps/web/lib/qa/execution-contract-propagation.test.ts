@@ -156,6 +156,8 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
    * one exemption had been handed to execution.
    */
   const READ_ONLY_STOP_PROBES = [
+    'app/api/atlas/desktop-voice/route.ts', // owner-only status and scoped inbox reads
+    'lib/atlas/voice-pilot/owner-projects.ts', // owner-only project snapshot
     'app/api/system/stop-authority/route.ts', // console read
     'lib/atlas/voice-pilot/stream-authority.ts', // stop-state and identity recheck, never transport
   ]
@@ -188,6 +190,8 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
         // These observe stop authority. Neither constructs a spend contract
         // nor opens a provider transport.
         expect(body).toContain('resolveExecutionStop(')
+        expect(body.match(/context:\s*'OPERATOR_INTERACTIVE'/g), rel).toHaveLength(1)
+        expect(body, rel).not.toMatch(/\.(?:insert|upsert|update|delete)\s*\(|\bfetch\s*\(/)
         expect(body).not.toMatch(/withGovernedSpend|openAtlasSwedishRealtime|getAnthropic|openAIChatCompletion|new WebSocket/)
         continue
       }

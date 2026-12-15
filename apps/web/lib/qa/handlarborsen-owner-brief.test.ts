@@ -144,7 +144,7 @@ describe('Handlarbörsen owner brief', () => {
     const page = source('app/(platform)/projects/[slug]/page.tsx')
     expect(page).toContain('isHandlarborsenProject(project)')
     expect(page).toMatch(/result.status === 'ok'[\s\S]*?<HandlarborsenOwnerBrief/)
-    expect(page).toContain('<ProjectCommandCenter model={model} overview={overview} briefing={briefing} />')
+    expect(page).toContain('<ProjectCommandCenter model={model} overview={overview} briefing={briefing} metrics={metrics} />')
     const generic = source('components/platform/vnext/ProjectCommandCenter.tsx')
     expect(generic).toContain('{briefing ?? null}')
     expect(generic).not.toContain('HandlarborsenOwnerBrief')

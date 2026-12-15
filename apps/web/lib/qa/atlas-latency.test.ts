@@ -214,21 +214,20 @@ describe('Atlas latency · timing never becomes visible content', () => {
   })
 
   it('keeps the visible reply fed only by text events', () => {
-    // The single accumulation point for what the operator reads and hears.
-    const replyAppends = runtimeSrc.match(/reply \+= /g) ?? []
-    expect(replyAppends).toHaveLength(1)
-    expect(runtimeSrc).toContain("if (d.event === 'text' && d.text) {")
+    const textBranch = /if\s*\(\s*d\.event\s*===\s*'text'\s*&&\s*typeof\s+d\.text\s*===\s*'string'\s*\)\s*\{([^{}]*)\}/.exec(runtimeSrc)
+    expect(textBranch?.[1]).toMatch(/\breply\s*\+=\s*d\.text\b/)
+    expect(textBranch?.[1]).toMatch(/\bsetResponse\(\s*reply\s*\)/)
+    expect(runtimeSrc.match(/\breply\s*\+=/g)).toHaveLength(1)
+    // Apart from clearing it at the start of a turn, the runtime renders the
+    // text buffer as the visible reply.
+    expect(runtimeSrc.match(/\bsetResponse\s*\(/g)).toHaveLength(2)
+    expect(runtimeSrc).toMatch(/\bsetResponse\(\s*''\s*\)/)
   })
 
-  it('does not touch the reply from the timing branch', () => {
-    const timingBranch = runtimeSrc.slice(
-      runtimeSrc.indexOf("} else if (d.event === 'timing') {"),
-      runtimeSrc.indexOf("} else if (d.event === 'navigate'"),
-    )
-    expect(timingBranch.length).toBeGreaterThan(0)
-    expect(timingBranch).toContain('mergeServerTiming')
-    expect(timingBranch).not.toContain('reply')
-    expect(timingBranch).not.toContain('setResponse')
+  it('keeps the timing event confined to server timing', () => {
+    const timingBranch = /\}\s*else\s+if\s*\(\s*d\.event\s*===\s*'timing'\s*\)\s*\{([\s\S]*?)\}\s*else\s+if\s*\(\s*d\.event\s*===\s*'navigate'/.exec(runtimeSrc)
+    expect(timingBranch?.[1]).toContain('mergeServerTiming')
+    expect(timingBranch?.[1]).not.toMatch(/\breply\b|\bsetResponse\b/)
   })
 
   it('leaves first audio bound to the playback module\'s playing event', () => {

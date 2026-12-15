@@ -201,12 +201,14 @@ const READERS = [
   // it — which is precisely what that guard is for.
   'lib/workflows/advance-completed.ts',
   'app/(platform)/releases/page.tsx',
+  // The calendar preview reads the same evidence for its informational checklist.
+  'lib/calendar/production-preview.ts',
 ] as const
 
 describe('B — every workflow evidence reader, pinned', () => {
   const sources = () => READERS.map(f => [f, readFileSync(join(process.cwd(), f), 'utf8')] as const)
 
-  it('the inventory is COMPLETE — no sixth reader exists', () => {
+  it('the inventory covers every workflow evidence reader', () => {
     // Regenerate the list from the repository rather than trusting this file.
     const { execSync } = require('node:child_process') as typeof import('node:child_process')
     const hits = execSync(

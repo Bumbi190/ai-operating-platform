@@ -1641,7 +1641,7 @@ describe('Phase 2C — inertness', () => {
     expect(offenders, `unexpected runtime consumers: ${offenders.join(', ')}`).toEqual([])
   })
 
-  it('52. no other atlas subsystem consumes the licence MACHINERY', () => {
+  it('52. only reviewed Atlas modules consume licence machinery', () => {
     // Scan the WHOLE atlas tree, which is strictly stronger than checking the
     // subsystems the brief names by hand: the existing guards say Work Package
     // and Delegation must not IMPLEMENT autonomy licensing and that the Survival
@@ -1693,10 +1693,9 @@ describe('Phase 2C — inertness', () => {
       // NONE. The platform-reader layer has no business touching licence
       // machinery at all.
       'lib/atlas/autonomy-runtime/platform-survival.ts': [],
-      // Phase 3B1B — the bind admission, reviewed DELIBERATELY with NO licence
-      // machinery at all: licensed kinds fail closed at bind until their
-      // authority inputs can be serialized with the bind commit.
-      'lib/atlas/autonomy-runtime/bind.ts': [],
+      // M4: licensed bind preflight can read the effective licence. The
+      // licensed bind RPC independently proves authority in its transaction.
+      'lib/atlas/autonomy-runtime/bind.ts': ['resolve'],
     }
 
     /** The `autonomy-license/<name>` specifiers a file actually imports. */

@@ -66,6 +66,7 @@ export default async function CryptoLabPage() {
         <p className="text-sm text-slate-400 mt-2 max-w-2xl">BTC och ETH · läsbart paper trading-system med separata analysagenter. Ingen riktig handel, ingen börsnyckel och inga insättningar.</p>
       </div>
       <div className="flex items-center gap-3">
+        <Link href="/crypto-lab/research" className="text-sm font-semibold text-cyan-300 hover:underline">Forskningsportföljer</Link>
         <Link href="/trading" className="text-sm text-sky-300 hover:underline">Axels tradingmiljö</Link>
         <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-200">PAPER ONLY</span>
       </div>

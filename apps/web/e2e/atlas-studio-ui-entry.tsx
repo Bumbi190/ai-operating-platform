@@ -5,6 +5,7 @@ import {PlatformWorkspace} from '../components/platform/os/PlatformWorkspace'
 import type {StudioView} from '../lib/website-build/studio/types'
 import '../app/globals.css'
 import {BuildPreviewPane} from '../components/website-build/BuildPreviewPane'
+import {ProjectEffects} from '../components/website-build/StudioEffects'
 import {StudioLayout} from '../components/website-build/StudioLayout'
 import studioStyles from '../components/website-build/AtlasBuilderStudio.module.css'
 import {previewSession} from './atlas-preview-fixture'
@@ -12,9 +13,11 @@ import {previewSession} from './atlas-preview-fixture'
 function PreviewFixture(){
  return <section className={studioStyles.studio} aria-label="Bygg med Atlas">
   <header className={studioStyles.header}><h1>Testprojekt</h1></header>
+  <ProjectEffects operatorId="test" projectId={previewSession.projectId} name="Testprojekt" disabled={false}>
   <StudioLayout chat={<label>Chattutkast<input aria-label="Chattutkast"/></label>}
    website={<BuildPreviewPane initialSession={previewSession} embedded onRenderedRevision={()=>{}} onSession={()=>{}}/>}
    desktop={null} files={null} tasks={null}/>
+  </ProjectEffects>
  </section>
 }
 const model:StudioView={state:'ok',operatorId:'ui-fixture',projects:[],selected:null,conversation:null,plan:null,session:null,include:'active',canCreateProject:true}

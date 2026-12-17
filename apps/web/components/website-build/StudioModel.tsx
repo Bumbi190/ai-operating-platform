@@ -4,12 +4,13 @@ import {useEffect, useRef, useState} from 'react'
 import {maxModelBytes, modelBrief} from '@/lib/website-build/studio/model-preview'
 import {finishes,shots,lookBrief} from '@/lib/website-build/studio/showroom'
 import type {createStage} from '@/lib/website-build/studio/model-stage'
+import {localScene,type LocalScene,type StudioScope} from '@/lib/website-build/studio/local-showroom'
 import styles from './StudioEffects.module.css'
 
-type Props = {value:string; disabled:boolean; onChange:(text:string)=>void}
+type Props = {scope?:StudioScope;value:string; disabled:boolean; onChange:(text:string)=>void}
 type Stage = Awaited<ReturnType<typeof createStage>>
 
-export function StudioModel({value,disabled,onChange}:Props) {
+export function StudioModel({scope,value,disabled,onChange}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null)
   const stage=useRef<Stage | null>(null)
   const drag=useRef<{x:number;angle:number} | null>(null)
@@ -27,6 +28,10 @@ export function StudioModel({value,disabled,onChange}:Props) {
   const [shot,setShot]=useState(0)
   const [night,setNight]=useState(false)
   const [tour,setTour]=useState(false)
+  const [present,setPresent]=useState(false)
+  const [pending,setPending]=useState(false)
+  const [notice,setNotice]=useState('')
+  const restore=useRef<LocalScene|null>(null)
   const [retry,reload]=useState(0)
 
   useEffect(()=>{
@@ -47,7 +52,17 @@ export function StudioModel({value,disabled,onChange}:Props) {
       if (signal.aborted) return next.dispose()
       stage.current=next
       setSlots(next.slots)
-      setLooks(next.slots.map(()=>0))
+      const saved=restore.current
+      const choices=next.slots.map((_,i)=>saved?.looks[i]??0)
+      if(saved){
+        choices.forEach((v,i)=>{if(v)next.changeMaterial(i,v)})
+        next.light(saved.night)
+        next.move(saved.shot,true)
+        next.render(saved.turn,saved.zoom)
+        restore.current=null
+        setNotice('Sparad vy öppnad.')
+      }
+      setLooks(choices)
       setAnimated(next.animated)
       setState('ready')
     }).catch(fail)
@@ -81,29 +96,51 @@ export function StudioModel({value,disabled,onChange}:Props) {
     setShot(i)
     stage.current?.move(i)
   }
-  function open(next:File|null,kind:'car'|'bottle'='car') {
+  function open(next:File|null,kind:'car'|'bottle'='car',saved?:LocalScene) {
     if (next && (!/\.glb$/i.test(next.name) || next.size>maxModelBytes || !next.size)) {
       setError('Välj en GLB-fil på högst 20 MB.')
       return
     }
-    setNight(false)
+    setNotice('')
+    restore.current=saved??null
+    setNight(saved?.night??false)
     setDemo(kind)
     setState('loading')
     setSlot(0)
-    setShot(0)
+    setShot(saved?.shot??0)
     setSlots([])
     setTour(false)
     setError('')
-    rotate(kind==='bottle'?18:0)
-    setZoom(100)
+    rotate(saved?.turn??(kind==='bottle'?18:0))
+    setZoom(saved?.zoom??100)
     setScroll(false)
     setFile(next)
     reload(n=>n+1)
   }
 
+  async function local(action:'save'|'load'|'delete'){
+    if(!scope || pending || disabled) return
+    if(action==='delete' && !window.confirm('Ta bort projektets lokala kopia från den här webbläsaren?'))return
+    setPending(true)
+    setNotice('')
+    try {
+      if(action==='load'){
+        const saved=await localScene(scope)
+        if(saved) open(saved.file,saved.demo,saved)
+        else setNotice('Ingen lokal kopia för projektet i den här webbläsaren.')
+      } else {
+        await localScene(scope,action==='delete'?null:{file,demo,turn,zoom,looks,shot,night})
+        setNotice(action==='delete'?'Lokal kopia borttagen.':'Projektets vy är sparad i den här webbläsaren.')
+      }
+    } catch {setNotice('Lokal lagring misslyckades. Kontrollera ledigt utrymme och webbläsarens inställningar.')}
+    finally {setPending(false)}
+  }
+
   const brief=(!file && demo==='bottle' ? 'Parfym · tjockt slipat glas, bärnstensfärgad vätska och räfflad kork med mässingsdetaljer.\n' : '')+modelBrief(turn,zoom,animated)+'\n'+lookBrief(shot,looks)+(night?'\nKvällsljus med varm kantbelysning.':'')
   const ready=state==='ready'
-  return <section className={styles.model} aria-label="3D-förhandsvisning">
+  return <section className={styles.model} data-present={present} aria-label="3D-förhandsvisning">
+    <button type="button" disabled={!ready&&!present} aria-pressed={present}
+      onClick={()=>setPresent(!present)}>{present?'Tillbaka till redigering':'Visa kundvy'}</button>
     <div className={styles.sources}>
       <button type="button" aria-pressed={!file&&demo==='car'} onClick={()=>open(null)}>Coupé</button>
       <button type="button" aria-pressed={!file&&demo==='bottle'} onClick={()=>open(null,'bottle')}>Parfym</button>
@@ -140,7 +177,7 @@ export function StudioModel({value,disabled,onChange}:Props) {
       {scroll && <div className={styles.distance} aria-hidden="true"/>}
     </div>
     {scroll && <p>Skrolla i modellrutan för att vrida ett varv.</p>}
-    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Car Concept · GT':'Ambre · Eau de parfum')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
+    <p hidden={present} role="status">{ready ? (file?.name ?? (demo==='car'?'Car Concept · GT':'Ambre · Eau de parfum')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
     {!file && demo==='car' && <details><summary>Om bilmodellen</summary>
       <p><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noreferrer">Car Concept</a> av Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH.
       {' '}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Komprimerad för webben med anpassat ljus och material. Logotyper tillhör Khronos Group.</p>
@@ -195,10 +232,21 @@ export function StudioModel({value,disabled,onChange}:Props) {
     </label>
     </div>
     </div>
-    <p>Betrodd GLB med inbäddade bilder, högst 20 MB. Bara instruktionerna läggs i utkastet. Filen stannar lokalt tills du stänger vyn.</p>
+    {!present && <>
+    <p>GLB med inbäddade bilder, högst 20 MB. Bara instruktionerna skickas med utkastet.</p>
+    {scope && <>
+      <p>En lokal kopia per projekt på den här enheten. Sparar du igen ersätts kopian. Använd bara en privat webbläsarprofil.</p>
+      <div className={styles.actions}>
+        <button type="button" disabled={disabled||pending||!ready||tour} onClick={()=>void local('save')}>Spara lokalt</button>
+        <button type="button" disabled={disabled||pending||tour} onClick={()=>void local('load')}>Öppna sparad vy</button>
+        <button type="button" disabled={disabled||pending} onClick={()=>void local('delete')}>Ta bort kopia</button>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+    </>}
     <button type="button" className={styles.add} disabled={disabled||!ready||value.includes(brief)}
       onClick={()=>onChange(value.trim()?value+'\n\n'+brief:brief)}>
       {value.includes(brief)?'Finns i utkastet':'Lägg till 3D-instruktioner'}
     </button>
+    </>}
   </section>
 }

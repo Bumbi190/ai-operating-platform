@@ -4,11 +4,11 @@ import {ArrowUp,Loader2,Mic,Square} from 'lucide-react'
 import {COMPOSER_HINT,COMPOSER_PLACEHOLDER,DISCLAIMER} from '@/lib/os/chat-shared'
 import {StudioEffects} from '@/components/website-build/StudioEffects'
 import styles from './AtlasChat.module.css'
-export function AtlasConversationComposer({value,onChange,onSend,disabled,capturing,onVoice,onStopSpeech,inputSource='text',captureAvailable=true,captureError,inputRef,pending=false,sendDisabled=false,variant='default'}:{value:string;onChange:(value:string)=>void;onSend:()=>void;disabled:boolean;capturing:boolean;onVoice:()=>void;onStopSpeech:()=>void;inputSource?:'text'|'voice';captureAvailable?:boolean;captureError?:string|null;inputRef?:RefObject<HTMLTextAreaElement>;pending?:boolean;sendDisabled?:boolean;variant?:'default'|'studio'}){
+export function AtlasConversationComposer({scope,value,onChange,onSend,disabled,capturing,onVoice,onStopSpeech,inputSource='text',captureAvailable=true,captureError,inputRef,pending=false,sendDisabled=false,variant='default'}:{scope?:{operator:string;project:string};value:string;onChange:(value:string)=>void;onSend:()=>void;disabled:boolean;capturing:boolean;onVoice:()=>void;onStopSpeech:()=>void;inputSource?:'text'|'voice';captureAvailable?:boolean;captureError?:string|null;inputRef?:RefObject<HTMLTextAreaElement>;pending?:boolean;sendDisabled?:boolean;variant?:'default'|'studio'}){
  const local=useRef<HTMLTextAreaElement>(null),ref=inputRef??local
  return <div className={[styles.dock,variant==='studio'?styles.studioComposer:''].filter(Boolean).join(' ')}>
   {(captureAvailable||variant==='studio')&&<div className={styles.voiceControls}>
-    {variant==='studio'&&<StudioEffects value={value} disabled={disabled||pending||capturing} onChange={text=>{
+    {variant==='studio'&&<StudioEffects scope={scope} value={value} disabled={disabled||pending||capturing} onChange={text=>{
       onChange(text)
       requestAnimationFrame(()=>{
         const field=ref.current

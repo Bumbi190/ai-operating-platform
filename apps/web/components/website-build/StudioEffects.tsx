@@ -5,9 +5,10 @@ import {appendEffect, effects, keyframes, stylesheet, type Effect} from '@/lib/w
 import {StudioModel} from './StudioModel'
 import styles from './StudioEffects.module.css'
 
-type Props = {value: string; disabled: boolean; onChange: (text: string) => void}
+import type {StudioScope} from '@/lib/website-build/studio/local-showroom'
+type Props = {scope?:StudioScope;value: string; disabled: boolean; onChange: (text: string) => void}
 
-export function StudioEffects({value, disabled, onChange}: Props) {
+export function StudioEffects({scope,value, disabled, onChange}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [effect, select] = useState<Effect>(effects[0])
   const [progress, seek] = useState(45)
@@ -32,7 +33,7 @@ export function StudioEffects({value, disabled, onChange}: Props) {
           onClick={() => {setModel(false); select(item)}}>{item.title}</button>)}
         <button type="button" aria-pressed={model} onClick={()=>setModel(true)}>3D-modell · GLB</button>
       </div>}
-      {model ? <StudioModel value={value} disabled={disabled} onChange={text=>{
+      {model ? <StudioModel key={JSON.stringify(scope)} scope={scope} value={value} disabled={disabled} onChange={text=>{
         onChange(text)
         dialog.current?.close()
       }}/> : <>

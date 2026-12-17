@@ -79,3 +79,7 @@ dialog.library[open] .actions button {padding:.25rem;font-size:.78rem}
   background:radial-gradient(ellipse at 32% 80%,#ffe4b1,transparent 48%),linear-gradient(115deg,#533729,#ceaa87 39%,#e0c29f 57%,#785140 92%);
 }
 .left .viewport[data-perfume=true][data-night=true] {background:radial-gradient(ellipse at 60% 75%,#c77d42,#45241a 48%,#100e12 85%)}
+.model[data-present=true] .sources,.model[data-present=true] .controls {display:none}
+.model[data-present=true] .layout {display:block;margin-top:.7rem}
+.model[data-present=true] .viewport {height:clamp(210px,55dvh,620px)}
+.model[data-present=true] .actions {margin-top:.7rem}

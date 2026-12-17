@@ -86,7 +86,7 @@ export function AtlasBuilderStudio({model}:{model:StudioView}){
    {!selected&&<label className={styles.projectName}>Projektnamn (valfritt)<input aria-label="Projektnamn (valfritt)" value={name} onChange={e=>setName(e.target.value)} maxLength={120} placeholder="Namn från din idé" disabled={busy}/></label>}
    {!view.canCreateProject&&!selected&&<p>Be projektägaren öppna byggstudion eller skapa ditt första projekt från projektöversikten.</p>}
   </div>
-  <AtlasConversationComposer variant="studio" value={draft.text} onChange={draft.setText} onSend={()=>void start()} disabled={busy||loading||readOnly||view.state!=='ok'||!selected&&!view.canCreateProject} pending={busy} capturing={draft.capturing} onVoice={draft.toggleCapture} onStopSpeech={()=>atlas?.stopAudio()} inputSource={draft.inputSource} captureAvailable={!!atlas} captureError={atlas?.captureError}/>
+  <AtlasConversationComposer scope={selected&&model.operatorId?{operator:model.operatorId,project:selected.id}:undefined} variant="studio" value={draft.text} onChange={draft.setText} onSend={()=>void start()} disabled={busy||loading||readOnly||view.state!=='ok'||!selected&&!view.canCreateProject} pending={busy} capturing={draft.capturing} onVoice={draft.toggleCapture} onStopSpeech={()=>atlas?.stopAudio()} inputSource={draft.inputSource} captureAvailable={!!atlas} captureError={atlas?.captureError}/>
  </div>
  return <section className={styles.studio} aria-label="Bygg med Atlas">
   <header className={styles.header} data-controls-open={controlsExpanded}>

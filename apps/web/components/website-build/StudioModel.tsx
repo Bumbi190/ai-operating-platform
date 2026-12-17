@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState} from 'react'
 import {maxModelBytes, modelBrief} from '@/lib/website-build/studio/model-preview'
+import {finishes,shots,lookBrief} from '@/lib/website-build/studio/showroom'
 import type {createStage} from '@/lib/website-build/studio/model-stage'
 import styles from './StudioEffects.module.css'
 
@@ -19,6 +20,13 @@ export function StudioModel({value,disabled,onChange}:Props) {
   const [zoom,setZoom]=useState(100)
   const [animated,setAnimated]=useState(false)
   const [scroll,setScroll]=useState(false)
+  const [demo,setDemo]=useState<'car'|'bottle'>('car')
+  const [slots,setSlots]=useState<string[]>([])
+  const [slot,setSlot]=useState(0)
+  const [looks,setLooks]=useState<number[]>([])
+  const [shot,setShot]=useState(0)
+  const [night,setNight]=useState(false)
+  const [tour,setTour]=useState(false)
   const [retry,reload]=useState(0)
 
   useEffect(()=>{
@@ -35,9 +43,11 @@ export function StudioModel({value,disabled,onChange}:Props) {
     node.addEventListener('webglcontextlost',fail)
     import('@/lib/website-build/studio/model-stage').then(async ({createStage})=>{
       if (signal.aborted) return
-      const next=await createStage(node,file,signal)
+      const next=await createStage(node,file,signal,demo)
       if (signal.aborted) return next.dispose()
       stage.current=next
+      setSlots(next.slots)
+      setLooks(next.slots.map(()=>0))
       setAnimated(next.animated)
       setState('ready')
     }).catch(fail)
@@ -47,17 +57,42 @@ export function StudioModel({value,disabled,onChange}:Props) {
       stage.current?.dispose()
       stage.current=null
     }
-  },[file,retry])
+  },[file,retry,demo])
 
   useEffect(()=>{
     if (state==='ready') stage.current?.render(turn,zoom)
   },[state,turn,zoom])
 
-  function open(next:File|null) {
+  useEffect(()=>{
+    if(!tour || state!=='ready') return
+    const timer=window.setTimeout(()=>{
+      if(shot===0) setTour(false)
+      else {
+        const next=(shot+1)%shots.length
+        setShot(next)
+        stage.current?.move(next)
+      }
+    },2450)
+    return ()=>window.clearTimeout(timer)
+  },[tour,shot,state])
+
+  function camera(i:number) {
+    setTour(false)
+    setShot(i)
+    stage.current?.move(i)
+  }
+  function open(next:File|null,kind:'car'|'bottle'='car') {
     if (next && (!/\.glb$/i.test(next.name) || next.size>maxModelBytes || !next.size)) {
       setError('Välj en GLB-fil på högst 20 MB.')
       return
     }
+    setNight(false)
+    setDemo(kind)
+    setState('loading')
+    setSlot(0)
+    setShot(0)
+    setSlots([])
+    setTour(false)
     setError('')
     rotate(0)
     setZoom(100)
@@ -66,18 +101,23 @@ export function StudioModel({value,disabled,onChange}:Props) {
     reload(n=>n+1)
   }
 
-  const brief=modelBrief(turn,zoom,animated)
+  const brief=modelBrief(turn,zoom,animated)+'\n'+lookBrief(shot,looks)+(night?'\nKvällsljus med varm kantbelysning.':'')
   const ready=state==='ready'
   return <section className={styles.model} aria-label="3D-förhandsvisning">
-    <label className={styles.file}>Öppna GLB · högst 20 MB
-      <input type="file" accept=".glb" onChange={event=>{
-        const chosen=event.target.files?.[0]
-        event.target.value=''
-        if (chosen) open(chosen)
-      }}/>
-    </label>
-    <p>Välj en betrodd GLB med inbäddade texturer. Filen stannar i webbläsaren tills du stänger vyn.</p>
-    <div className={styles.viewport} data-scroll={scroll} tabIndex={scroll?0:undefined}
+    <div className={styles.sources}>
+      <button type="button" aria-pressed={!file&&demo==='car'} onClick={()=>open(null)}>Coupé</button>
+      <button type="button" aria-pressed={!file&&demo==='bottle'} onClick={()=>open(null,'bottle')}>Parfym</button>
+      <label className={styles.file}>Öppna GLB
+        <input type="file" accept=".glb" onChange={event=>{
+          const chosen=event.target.files?.[0]
+          event.target.value=''
+          if (chosen) open(chosen)
+        }}/>
+      </label>
+    </div>
+    <div className={styles.layout}>
+    <div className={styles.left}>
+    <div className={styles.viewport} data-night={night} data-scroll={scroll} tabIndex={scroll?0:undefined}
       aria-label={scroll?'Skrolla här för ett helt varv':'Modellvy'}
       onScroll={event=>{
         const el=event.currentTarget
@@ -100,21 +140,58 @@ export function StudioModel({value,disabled,onChange}:Props) {
       {scroll && <div className={styles.distance} aria-hidden="true"/>}
     </div>
     {scroll && <p>Skrolla i modellrutan för att vrida ett varv.</p>}
-    <p role="status">{ready ? (file?.name ?? 'Provmodell · Parfym') + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
+    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Nova GT · Konceptbil':'Provmodell · Parfym')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
     {error && <p role="alert">{error}</p>}
-    <div className={styles.options}>
+    <div className={styles.actions}>
       <button type="button" disabled={!ready} aria-pressed={scroll} onClick={()=>{rotate(0);setScroll(!scroll)}}>
         {scroll?'Avsluta scroll':'Prova scroll'}
       </button>
-      <button type="button" onClick={()=>open(null)}>Visa provflaska</button>
+      <button type="button" disabled={!ready} aria-pressed={night} onClick={()=>{
+        stage.current?.light(!night)
+        setNight(!night)
+      }}>Kvällsljus</button>
+      <button type="button" disabled={!ready} aria-pressed={tour} onClick={()=>{
+        if(tour) {setTour(false);stage.current?.move(shot,true);return}
+        rotate(0)
+        setZoom(100)
+        setScroll(false)
+        const first=shot===1?2:1
+        camera(first)
+        setTour(true)
+      }}>{tour?'Stoppa tur':'Spela visning'}</button>
     </div>
+    </div>
+    <div className={styles.controls}>
+    <strong>Kameravy</strong>
+    <div className={styles.views}>
+      {shots.map((s,i)=><button type="button" key={s.name} disabled={!ready} aria-pressed={shot===i} onClick={()=>camera(i)}>{s.name}</button>)}
+    </div>
+    {ready && (slots.length ? <>
+      <label>Material
+        <select value={slot} onChange={e=>setSlot(Number(e.target.value))}>
+          {slots.map((name,i)=><option key={i} value={i}>{i+1} · {name}</option>)}
+        </select>
+      </label>
+      <div className={styles.swatches}>
+        {finishes.map((f,i)=><button type="button" key={f.name} aria-label={f.name} title={f.name}
+          aria-pressed={looks[slot]===i} onClick={()=>{
+            stage.current?.changeMaterial(slot,i)
+            setLooks(current=>current.map((x,j)=>j===slot?i:x))
+          }}>
+          <span style={{backgroundColor:f.color||undefined}}>{i===0?'↺':''}</span>
+        </button>)}
+      </div>
+      <p>{finishes[looks[slot]??0].name} · {looks[slot]?'Återställ med ↺':'Ursprungligt material'}</p>
+    </> : <p>Modellen saknar redigerbara standardmaterial.</p>)}
     <label>Vinkel · {turn}°
       <input type="range" min="0" max="360" value={turn} disabled={!ready||scroll} onChange={e=>rotate(+e.target.value)}/>
     </label>
     <label>Zoom · {zoom} %
       <input type="range" min="60" max="175" value={zoom} disabled={!ready} onChange={e=>setZoom(+e.target.value)}/>
     </label>
-    <p>Enbart visningsinstruktionerna läggs till i utkastet. Filen följer inte med.</p>
+    </div>
+    </div>
+    <p>Betrodd GLB med inbäddade bilder, högst 20 MB. Bara instruktionerna läggs i utkastet. Filen stannar lokalt tills du stänger vyn.</p>
     <button type="button" className={styles.add} disabled={disabled||!ready||value.includes(brief)}
       onClick={()=>onChange(value.trim()?value+'\n\n'+brief:brief)}>
       {value.includes(brief)?'Finns i utkastet':'Lägg till 3D-instruktioner'}

@@ -1,5 +1,6 @@
 import { createServer as httpServer } from 'node:http'
 import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'vite'
 const root = process.cwd()
 const server = httpServer()
@@ -36,7 +37,22 @@ const vite = await createServer({
   },
   server: { middlewareMode: true, host: '127.0.0.1', hmr: { server } }
 })
-server.on('request', (req, res) =>
+// Serve the speech detector's pinned ES modules unchanged, as Next does in production.
+server.on('request', async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://127.0.0.1:59137')
+  const assets = {
+    '/atlas-vad/ort.wasm.min.mjs': 'application/javascript',
+    '/atlas-vad/ort-wasm-simd-threaded.mjs': 'application/javascript',
+    '/atlas-vad/ort-wasm-simd-threaded.wasm': 'application/wasm',
+    '/atlas-vad/silero_vad_v5.onnx': 'application/octet-stream',
+  }
+  if (Object.hasOwn(assets, pathname)) {
+    try {
+      const file = await readFile(resolve(root, 'public' + pathname))
+      res.writeHead(200, { 'content-type': assets[pathname] }).end(file)
+    } catch { res.writeHead(404).end() }
+    return
+  }
   vite.middlewares(req, res, async () => {
     res.setHeader('content-type', 'text/html')
     res.end(
@@ -46,7 +62,7 @@ server.on('request', (req, res) =>
       )
     )
   })
-)
+})
 server.on('error', (error) => {
   console.error(error)
   process.exit(1)

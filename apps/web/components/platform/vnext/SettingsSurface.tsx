@@ -35,6 +35,7 @@ import {ProjectWebsiteBuilderSettings,type WebsiteBuilderSettingsModel} from './
 import { SettingsBrokerPanel } from './SettingsBrokerPanel'
 import { SettingsCredentialForm } from './SettingsCredentialForm'
 import { SettingsVerifyButton } from './SettingsVerifyButton'
+import { SettingsFacebookWebhookStatus } from './SettingsFacebookWebhookStatus'
 import { SettingsYouTubeConnect } from './SettingsYouTubeConnect'
 import { SettingsHiggsfieldConnect } from './SettingsHiggsfieldConnect'
 import styles from './SettingsSurface.module.css'
@@ -286,6 +287,9 @@ function ChannelCard({ project, channel, canAct }: { project: SettingsProject; c
         <>
           {bound ? (
             <SettingsVerifyButton projectId={project.id} projectName={project.name} platform={channel.id} />
+          ) : null}
+          {bound && channel.id === 'facebook' ? (
+            <SettingsFacebookWebhookStatus projectId={project.id} projectName={project.name} />
           ) : null}
           <SettingsCredentialForm
             projectId={project.id}

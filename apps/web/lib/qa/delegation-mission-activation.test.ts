@@ -66,6 +66,7 @@ const AUTH_AMEND = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const T0 = '2026-08-20T08:00:00.000Z'
 const T1 = '2026-08-20T09:00:00.000Z'
 const T2 = '2026-08-20T10:00:00.000Z'
+// Evaluate delegation reads on the same timeline as the fixture's write acts.
 const T3 = '2026-08-20T11:00:00.000Z'
 const DEADLINE = '2026-09-20T08:00:00.000Z'
 
@@ -292,7 +293,7 @@ describe('Mission activation through an accepted Delegation', () => {
     expect(decided.state!.status).toBe('accepted')
 
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations,
+      now: T3, store: delegations,
       mission: { store, projectMode, availability: toolRegistrySource },
       source: toolRegistrySource,
     })
@@ -321,7 +322,7 @@ describe('Mission activation through an accepted Delegation', () => {
     })
     expect(revoked.state!.status).toBe('revoked')
 
-    const proof = availabilityFromAcceptedDelegation(envelopeId, { store: delegations, mission, source: toolRegistrySource })
+    const proof = availabilityFromAcceptedDelegation(envelopeId, { now: T3, store: delegations, mission, source: toolRegistrySource })
     const activated = await tryActivate(store, missionId, proof, [approveGrant])
     expect(activated.status).toBe('activation_incomplete')
     expect(store.appended.some(r => r.type === 'activated')).toBe(false)
@@ -347,7 +348,7 @@ describe('Mission activation through an accepted Delegation', () => {
     expect(`${amended.status}${amended.detail ? `:${amended.detail}` : ''}`).toBe('ok')
     expect(amended.state!.version).toBe(2)
 
-    const proof = availabilityFromAcceptedDelegation(envelopeId, { store: delegations, mission, source: toolRegistrySource })
+    const proof = availabilityFromAcceptedDelegation(envelopeId, { now: T3, store: delegations, mission, source: toolRegistrySource })
     // The v1 acceptance must not carry into v2.
     const answer = await proof({
       projectId: PROJECT_P, missionId, missionVersion: 2,
@@ -373,7 +374,7 @@ describe('Mission activation through an accepted Delegation', () => {
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(store, missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     // The Mission is approved and the delegation proof is perfectly good. The
     // ONLY thing withheld is the mission.activate grant.
@@ -399,7 +400,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
 
     const mine = await proof(query({ missionId: a.missionId }))
@@ -414,7 +415,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     const answer = await proof(query({ missionId: 'other', projectId: PROJECT_P }))
     expect(answer.tools).toBe(false)
@@ -425,7 +426,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     const answer = await proof(query({ missionId: a.missionId, missionVersion: 2 }))
     expect(answer.tools).toBe(false)
@@ -437,7 +438,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     const answer = await proof(query({ missionId: a.missionId, projectId: 'zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz' }))
     expect(answer.tools).toBe(false)
@@ -457,7 +458,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     })
     expect(decided.state!.status).toBe('rejected')
 
-    const proof = availabilityFromAcceptedDelegation(envelopeId, { store: delegations, mission, source: toolRegistrySource })
+    const proof = availabilityFromAcceptedDelegation(envelopeId, { now: T3, store: delegations, mission, source: toolRegistrySource })
     const answer = await proof(query({ missionId: a.missionId }))
     expect(answer.tools).toBe(false)
     expect(answer.unavailable).toContain('delegation_rejected')
@@ -469,7 +470,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
     const mission = { store: a.store, projectMode, availability: toolRegistrySource }
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     await revokeDelegation({ envelopeId, reason: 'executive_withdrew', store: delegations, now: T2, mission })
-    const proof = availabilityFromAcceptedDelegation(envelopeId, { store: delegations, mission, source: toolRegistrySource })
+    const proof = availabilityFromAcceptedDelegation(envelopeId, { now: T3, store: delegations, mission, source: toolRegistrySource })
     const answer = await proof(query({ missionId: a.missionId }))
     expect(answer.tools).toBe(false)
     expect(answer.unavailable).toContain('delegation_revoked')
@@ -478,7 +479,7 @@ describe('accepted-delegation availability is Mission- and version-specific', ()
   it('an unknown envelope proves nothing', async () => {
     const a = await approvedMission()
     const proof = availabilityFromAcceptedDelegation('11111111-2222-4333-8444-555555555555', {
-      store: new DelegationStore(),
+      now: T3, store: new DelegationStore(),
       mission: { store: a.store, projectMode, availability: toolRegistrySource },
       source: toolRegistrySource,
     })
@@ -498,7 +499,7 @@ describe('coverage: a narrowed envelope proves only what it covers (§21.13)', (
     expect(decided.state!.status).toBe('accepted')
 
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     // The mission still requires BOTH tools.
     const answer = await proof({
@@ -516,7 +517,7 @@ describe('coverage: a narrowed envelope proves only what it covers (§21.13)', (
       tools: [{ tool: 'repo_read', restriction: 'apps/web only' }],
     })
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store: a.store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     const activated = await tryActivate(a.store, a.missionId, proof, [a.approveGrant])
     expect(activated.status).toBe('activation_incomplete')
@@ -571,7 +572,7 @@ describe('the underlying availability source still has to say yes', () => {
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     // Production default: no tool registry exists, so no tool is provable.
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations,
+      now: T3, store: delegations,
       mission: { store: a.store, projectMode, availability: toolRegistrySource },
       source: registryAvailability,
     })
@@ -587,7 +588,7 @@ describe('the underlying availability source still has to say yes', () => {
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations,
+      now: T3, store: delegations,
       mission: { store: a.store, projectMode, availability: toolRegistrySource },
       source: async () => { throw new Error('registry down') },
     })
@@ -604,7 +605,7 @@ describe('the underlying availability source still has to say yes', () => {
     const delegations = new DelegationStore()
     const mission = { store: a.store, projectMode, availability: toolRegistrySource }
     const { envelopeId } = await acceptedDelegation(a.store, a.missionId, delegations)
-    const proof = availabilityFromAcceptedDelegation(envelopeId, { store: delegations, mission, source: toolRegistrySource })
+    const proof = availabilityFromAcceptedDelegation(envelopeId, { now: T3, store: delegations, mission, source: toolRegistrySource })
     const query = {
       projectId: PROJECT_P, missionId: a.missionId, missionVersion: 1,
       tools: BRIEF.tools, dataScope: BRIEF.dataScope,
@@ -629,10 +630,23 @@ describe('live Mission invalidation collapses the proof (§21.14)', () => {
     return { store, missionId, approveGrant, delegations, mission, envelopeId }
   }
 
+  it('stops proving availability once the parent Mission deadline passes', async () => {
+    const { missionId, delegations, mission, envelopeId } = await provenChain()
+    const args = { store: delegations, mission, source: toolRegistrySource }
+    const before = availabilityFromAcceptedDelegation(envelopeId, { ...args, now: T3 })
+    expect(await before(query(missionId))).toMatchObject({ tools: true, data: true })
+
+    const afterDeadline = new Date(Date.parse(DEADLINE) + 1).toISOString()
+    const after = availabilityFromAcceptedDelegation(envelopeId, { ...args, now: afterDeadline })
+    expect(await after(query(missionId))).toEqual({
+      tools: false, data: false, unavailable: ['delegation_mission_not_authorized'],
+    })
+  })
+
   it('a revoked APPROVE authorization invalidates the proof', async () => {
     const c = await provenChain()
     const proof = availabilityFromAcceptedDelegation(c.envelopeId, {
-      store: c.delegations, mission: c.mission, source: toolRegistrySource,
+      now: T3, store: c.delegations, mission: c.mission, source: toolRegistrySource,
     })
     expect((await proof(query(c.missionId))).tools).toBe(true)
     // §27.207 — the grant behind the mission's approval stops being effective.
@@ -648,7 +662,7 @@ describe('live Mission invalidation collapses the proof (§21.14)', () => {
     expect(decided.state!.status).toBe('accepted')
     const c = { store, missionId, delegations, mission, envelopeId }
     const proof = availabilityFromAcceptedDelegation(c.envelopeId, {
-      store: c.delegations, mission: c.mission, source: toolRegistrySource,
+      now: T3, store: c.delegations, mission: c.mission, source: toolRegistrySource,
     })
     expect((await proof(query(c.missionId))).tools).toBe(true)
     // §20.137 — the decision the mission implements is reversed. Nothing in the
@@ -669,14 +683,14 @@ describe('live Mission invalidation collapses the proof (§21.14)', () => {
     const { envelopeId } = await acceptedDelegation(store, missionId, delegations)
 
     const usable = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: live, source: toolRegistrySource,
+      now: T3, store: delegations, mission: live, source: toolRegistrySource,
     })
     expect((await usable(query(missionId))).tools).toBe(true)
 
     // §20.75 — the project moves to observer: collect and analyse, no execution.
     const observer = { store, projectMode: async () => 'observer', availability: toolRegistrySource }
     const blocked = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: observer, source: toolRegistrySource,
+      now: T3, store: delegations, mission: observer, source: toolRegistrySource,
     })
     expect((await blocked(query(missionId))).tools).toBe(false)
   })
@@ -687,7 +701,7 @@ describe('live Mission invalidation collapses the proof (§21.14)', () => {
     const { envelopeId } = await acceptedDelegation(store, missionId, delegations)
     const archived = { store, projectMode: async () => 'archived', availability: toolRegistrySource }
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: archived, source: toolRegistrySource,
+      now: T3, store: delegations, mission: archived, source: toolRegistrySource,
     })
     expect((await proof(query(missionId))).tools).toBe(false)
   })
@@ -706,7 +720,7 @@ describe('R2 — a terminal Mission ends the handoff (§21.27)', () => {
     const { envelopeId } = await acceptedDelegation(store, missionId, delegations)
 
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission, source: toolRegistrySource,
+      now: T3, store: delegations, mission, source: toolRegistrySource,
     })
     expect((await proof(query(missionId))).tools).toBe(true)
 
@@ -735,7 +749,7 @@ describe('R2 — a terminal Mission ends the handoff (§21.27)', () => {
     await failMission({ missionId, reason: 'trial abandoned', store, now: T3, projectMode, availability: toolRegistrySource })
 
     const pr = await import('@/lib/atlas/delegation/principal-read')
-    const { evaluation } = await pr.resolveDelegationEvaluation(envelopeId, { store: delegations, mission })
+    const { evaluation } = await pr.resolveDelegationEvaluation(envelopeId, { now: T3, store: delegations, mission })
     expect(evaluation!.lifecycleStatus).toBe('accepted')
     expect(evaluation!.effectiveStatus).toBe('invalidated')
     expect(evaluation!.reason).toBe('mission_ended')
@@ -750,7 +764,7 @@ describe('R2 — a terminal Mission ends the handoff (§21.27)', () => {
     await failMission({ missionId, reason: 'trial abandoned', store, now: T3, projectMode, availability: toolRegistrySource })
 
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
     const activated = await tryActivate(store, missionId, proof, [approveGrant])
     expect(activated.status).not.toBe('ok')
@@ -770,9 +784,11 @@ describe('no execution regression', () => {
     const delegations = new DelegationStore()
     const { envelopeId } = await acceptedDelegation(store, missionId, delegations)
     const proof = availabilityFromAcceptedDelegation(envelopeId, {
-      store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
+      now: T3, store: delegations, mission: { store, projectMode, availability: toolRegistrySource }, source: toolRegistrySource,
     })
-    await tryActivate(store, missionId, proof, [approveGrant])
+    const activated = await tryActivate(store, missionId, proof, [approveGrant])
+    expect(activated.status).toBe('ok')
+    expect(store.appended.filter(r => r.type === 'activated')).toHaveLength(1)
     expect(store.appended.every(r => typeof r.missionId === 'string')).toBe(true)
     expect(delegations.appended.every(r => r.actType.startsWith('delegation.'))).toBe(true)
   })

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
 import * as React from 'react'
-import { createElement, isValidElement, Suspense, type ReactElement } from 'react'
+import { Children, createElement, isValidElement, Suspense, type ReactElement } from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 // vitest compiles JSX with the classic transform: components need React in scope.
@@ -225,11 +225,22 @@ describe('project page', () => {
   const HB = { id: HB_ID, slug: 'handlarborsen', name: 'Handlarbörsen', color: '#2563EB', settings: {}, executionPaused: false, pausedAt: null, pausedReason: null }
   const OTHER = { ...HB, id: '22222222-2222-2222-2222-222222222222', slug: 'the-prompt', name: 'The Prompt' }
 
+  function workspaceChild(page: ReactElement<{ children: React.ReactNode }>, project: typeof HB) {
+    expect(page.type).toBe(Suspense)
+    const children = Children.toArray(page.props.children).filter(isValidElement)
+    const links = children.filter(child => (child.props as { href?: unknown }).href === '/projects/' + encodeURIComponent(project.slug) + '/statistics')
+    expect(links).toHaveLength(1)
+    const loaders = children.filter(child => typeof child.type === 'function' && (child.props as { project?: unknown }).project === project)
+    expect(loaders).toHaveLength(1)
+    expect(children).toHaveLength(2)
+    return loaders[0]
+  }
+
   async function loaded(project: typeof HB): Promise<ReactElement<{ overview?: unknown; briefing?: ReactElement; model: unknown }>> {
     getProjectBySlug.mockResolvedValue(project)
     const { default: Page } = await import('@/app/(platform)/projects/[slug]/page')
-    const suspense = await Page({ params: { slug: project.slug } }) as ReactElement<{ children: ReactElement }>
-    const child = suspense.props.children as ReactElement<{ project: unknown }>
+    const suspense = await Page({ params: { slug: project.slug } }) as ReactElement<{ children: React.ReactNode }>
+    const child = workspaceChild(suspense, project)
     const typeFn = child.type as (p: unknown) => Promise<ReactElement<{ overview?: unknown; briefing?: ReactElement; model: unknown }>>
     const workspace = await typeFn(child.props)
     if (workspace.type !== Suspense) return workspace
@@ -289,8 +300,8 @@ describe('project page', () => {
     loadReport.mockReturnValue(new Promise((resolve) => { resolveReport = resolve }))
     getProjectBySlug.mockResolvedValue(HB)
     const { default: Page } = await import('@/app/(platform)/projects/[slug]/page')
-    const page = await Page({ params: { slug: HB.slug } }) as ReactElement<{ children: ReactElement }>
-    const workspaceLoader = page.props.children
+    const page = await Page({ params: { slug: HB.slug } }) as ReactElement<{ children: React.ReactNode }>
+    const workspaceLoader = workspaceChild(page, HB)
     const boundary = await (workspaceLoader.type as (p: unknown) => Promise<ReactElement>)(workspaceLoader.props)
     expect(boundary.type).toBe(Suspense)
     const { fallback, children } = boundary.props as { fallback: ReactElement; children: ReactElement }

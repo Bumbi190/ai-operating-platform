@@ -6,7 +6,7 @@ import {ensureStudioWorkspace,requestStudioWorkspace} from '@/lib/website-build/
 import {approvedTestBuild} from '@/lib/website-build/planning/test-fixture'
 import {testSql,resetWorkerDb} from '@/lib/website-build/test-db'
 import {compileWebsiteArtifact} from '@/lib/website-build/artifact'
-import {commitBuildRevision,loadBuildSnapshot,readBuildSession,appendBuildFeedback} from '@/lib/website-build/store'
+import {commitBuildRevision,loadBuildSnapshot,readBuildSession,readBuildArtifact,appendBuildFeedback} from '@/lib/website-build/store'
 import type {WriterRef} from '@/lib/website-build/types'
 import {readProjectLifecycle,changeProjectLifecycle} from './store'
 
@@ -14,17 +14,19 @@ async function fixture(){
  const f=createStudioFixture();resetWorkerDb();const ref=await ensureStudioWorkspace(f.db,f.owner,{kind:'new',name:'Lifecycle',idempotencyKey:randomUUID()}),p={...f.owner,allowedProjectIds:[...f.owner.allowedProjectIds,ref.projectId]},agent=await f.builder(ref.projectId)
  testSql(`insert into project_budgets(project_id,monthly_sek) values('${ref.projectId}',100);`)
  const session=await approvedTestBuild(f.db,p,{...ref,agentId:agent.id,brief:'En svensk hemsida',idempotencyKey:randomUUID()})
- const claim=()=>{testSql(`update runs set status='running',claim_id=gen_random_uuid(),claimed_at=now(),lease_until=now()+interval '5 minutes',attempts=attempts+1 where id='${session.currentRunId}';`);return JSON.parse(testSql(`select jsonb_build_object('projectId',project_id,'sessionId','${session.sessionId}','runId',id,'claimId',claim_id,'generation',input->'generation') from runs where id='${session.currentRunId}';`)) as WriterRef}
+ // Raw SQL race participants use the same design protocol as the app's writer RPCs.
+ const claim=()=>{testSql(`update runs set status='running',claim_id=gen_random_uuid(),claimed_at=now(),lease_until=now()+interval '5 minutes',attempts=attempts+1 where id='${session.currentRunId}';`);return JSON.parse(testSql(`select jsonb_build_object('projectId',project_id,'sessionId','${session.sessionId}','runId',id,'claimId',claim_id,'generation',input->'generation','designVersion',1) from runs where id='${session.currentRunId}';`)) as WriterRef}
  const change=(action:'archive'|'trash'|'restore',expectedVersion:number,idempotencyKey=randomUUID())=>({projectId:ref.projectId,action,expectedVersion,idempotencyKey})
  return {...f,p,ref,session,claim,change}
 }
 const artifact=()=>compileWebsiteArtifact({format:'static-website.v1',title:'Sparad',pages:[{key:'index',title:'Hem',bodyHtml:'<h1>Bevara mig</h1>',css:'',behaviors:[]}]})
-/** Independent psql transactions, held by input rather than sleeps. */
+/** Independent psql transactions, held by input rather than sleeps.
+ * Wait for close rather than exit so stdout and stderr have drained. */
 function connection(){
  const database=process.env.WEBSITE_BUILD_TEST_DATABASE_NAME;if(!/^website_test_[0-9]+$/.test(database??''))throw Error('Owned DB required')
  const name='atlas-lifecycle-'+randomUUID()
  const child=spawn('docker',['exec','-i','omnira-website-build-test-20261014','psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','postgres','-d',database!]);let out='',err='',readyResolve!:()=>void
- const ready=new Promise<void>(r=>readyResolve=r),done=new Promise<{code:number|null;out:string;err:string}>((resolve,reject)=>{child.on('error',reject);child.on('exit',code=>resolve({code,out,err}))})
+ const ready=new Promise<void>(r=>readyResolve=r),done=new Promise<{code:number|null;out:string;err:string}>((resolve,reject)=>{child.on('error',reject);child.on('close',code=>resolve({code,out,err}))})
  child.stdin.write("set application_name='"+name+"';\n")
  child.stdout.on('data',b=>{out+=b;if(out.includes('HELD'))readyResolve()});child.stderr.on('data',b=>err+=b)
  return {name,async hold(sql:string){child.stdin.write('begin;\n'+sql+'\n\\echo HELD\n');await Promise.race([ready,done.then(x=>{throw Error(x.err||'SQL connection ended before hold')})])},finish(sql='commit;'){child.stdin.end(sql+'\n');return done},done}
@@ -79,11 +81,13 @@ describe('owner lifecycle and real static worker fences',()=>{
   expect(testSql(`select count(*) from website_preview_revisions where project_id='${f.ref.projectId}';`)).toBe('0')
  },30000)
  it('commit winning the project lock finishes before archive and its verified artifact stays readable',async()=>{
-  const f=await fixture(),writer=f.claim(),a=connection(),b=connection()
-  await a.hold(`select website_build_commit_revision(${sqlJson(writer)},${sqlJson(artifact())});`)
+  const f=await fixture(),writer=f.claim(),a=connection(),b=connection(),expected=artifact()
+  await a.hold(`select website_build_commit_revision(${sqlJson(writer)},${sqlJson(expected)});`)
   const result=b.finish(`select project_lifecycle_change(${sqlJson(f.p)},${sqlJson(f.change('archive',0))});`)
   await waitBlocked(b,a);expect((await a.finish()).code).toBe(0);expect((await result).code).toBe(0)
-  expect((await readBuildSession(f.db,f.p,f.session)).revisions).toHaveLength(1)
+  const {revisions}=await readBuildSession(f.db,f.p,f.session)
+  expect(revisions).toHaveLength(1)
+  await expect(readBuildArtifact(f.db,f.p,f.session,revisions[0].id)).resolves.toEqual(expected)
  },30000)
  it('serializes actual claim and archive in both orders without claiming paused work',async()=>{
   const f=await fixture(),a=connection(),b=connection()

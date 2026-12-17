@@ -23,9 +23,11 @@ import { atlasVoiceConversationEntryEnabled } from '@/lib/atlas/voice-pilot/entr
 import { NightlyFindings } from '@/components/platform/os/NightlyFindings'
 import { AgenticButton } from '@/components/platform/os'
 import { getMorningBugDigest } from '@/lib/bugs/digest'
-import { resolvePlatformOperator } from '@/lib/auth/platform-operator'
+import { isPlatformOperatorEmail, resolvePlatformOperator } from '@/lib/auth/platform-operator'
 import { AlertTriangle, ArrowRight, Clock } from 'lucide-react'
 import { loadAtlasHomeViewModel } from '@/lib/atlas/home-view-model'
+import { projectVoiceOwner } from '@/lib/atlas/voice-pilot/owner-projects'
+import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { AtlasHomeVNext } from '@/components/platform/vnext/AtlasHomeVNext'
 import { cookies } from 'next/headers'
 import { OMNIRA_UI_COOKIE, isVNext, resolveUiGeneration } from '@/lib/ui/generation'
@@ -56,7 +58,8 @@ export default async function AtlasHome({ searchParams }: AtlasHomeProps) {
   if (isVNext(generation)) {
     const model = await loadAtlasHomeViewModel()
     if (!model) redirect('/login')
-    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} />
+    const [owner,preview] = await Promise.all([projectVoiceOwner(user.id).catch(()=>null),resolveOwnerGeminiPreview(user.id)])
+    return <AtlasHomeVNext model={model} voiceHref={atlasVoiceConversationEntryEnabled(user.email) ? '/atlas/rost' : undefined} projectVoice={!!owner} geminiOwnerPreview={preview} showTradingLinks={isPlatformOperatorEmail(user.email)} />
   }
 
 

@@ -1,0 +1,59 @@
+name: Project dashboard review
+on:
+  pull_request:
+    paths:
+      - 'apps/web/app/(platform)/dashboard/**'
+      - 'apps/web/app/(platform)/projects/**/page.tsx'
+      - 'apps/web/components/platform/overview/**'
+      - 'apps/web/components/platform/vnext/MobileMenuLink.tsx'
+      - 'apps/web/lib/nav/breadcrumbs.ts'
+      - 'apps/web/lib/qa/chat-workflow-read-isolation.test.ts'
+      - 'apps/web/lib/overview/**'
+      - 'apps/web/app/api/chat/route.ts'
+      - 'apps/web/lib/atlas/runtime.tsx'
+      - 'apps/web/components/platform/Sidebar.tsx'
+      - 'apps/web/components/platform/vnext/AtlasMobileNav.tsx'
+      - 'apps/web/lib/atlas/voice-pilot/use-voice-session.ts'
+      - 'apps/web/e2e/atlas-overview-messenger-server.mjs'
+      - 'apps/web/e2e/atlas-overview-messenger-entry.tsx'
+      - 'apps/web/lib/qa/project-statistics.test.ts'
+      - 'apps/web/e2e/atlas-overview-dashboard.spec.ts'
+      - 'apps/web/e2e/atlas-voice-pilot.spec.ts'
+      - '.github/workflows/project-dashboard-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: dashboard-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck --workspace web
+      - name: Check project metrics, navigation and isolation
+        working-directory: apps/web
+        run: npx vitest run lib/qa/project-statistics.test.ts lib/qa/overview-*.test.ts lib/qa/breadcrumbs.test.ts lib/qa/chat-workflow-read-isolation.test.ts
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Review desktop, mobile and conversation navigation
+        working-directory: apps/web
+        run: |
+          node scripts/build-voice-vad.mjs
+          npx playwright test --config playwright.atlas-overview-messenger.config.ts e2e/atlas-overview-dashboard.spec.ts
+      - name: Check spoken turns, playback and microphone denial
+        working-directory: apps/web
+        run: npx playwright test --config playwright.atlas-voice-pilot.config.ts --timeout 90000 -g 'three consecutive spoken questions|native worklet input reaches|persistent voice permission denial'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-review
+          path: .superpowers/sdd/2026-10-15-atlas-overview-messenger-plan/overview-*.png
+          include-hidden-files: true

@@ -196,6 +196,11 @@ async function run(fn: () => Promise<Response>) {
   CURRENT = fakeDb(seed())
   CALLS = []
   const res = await fn()
+  // The publish route returns headers before its SSE work finishes. Drain a
+  // clone before inspecting provider calls; ordinary refusal responses are unchanged.
+  if (res.headers.get('content-type')?.includes('text/event-stream')) {
+    await res.clone().text()
+  }
   return { res, calls: CALLS, seen: CURRENT.seen }
 }
 

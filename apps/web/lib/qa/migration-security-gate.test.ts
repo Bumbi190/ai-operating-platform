@@ -605,6 +605,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['   auth.role() = authenticated — a population', "auth.role() = 'authenticated'"],
     ['   NOT IN the owner set — everyone else', 'project_id not in (select id from projects where owner_id = auth.uid())'],
     ['   unbounded subquery', 'project_id in (select id from projects)'],
+    ['scalar output alias does not hide a FROM clause', 'user_id = (select auth.uid() as uid from projects)'],
+    ['aliased role still describes a population', " (select auth.role() as role) = 'authenticated'"],
+    ['aliased owner arm does not bound its OR sibling', 'project_id is null or user_id = (select auth.uid() as uid)'],
     ['   auth.uid() mentioned but only in the other branch', `status = 'published' or owner_id = auth.uid()`],
   ])('%s → CALLER_INDEPENDENT', (_name, sql) => {
     expect(v(sql)).toBe('CALLER_INDEPENDENT')
@@ -614,6 +617,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['owner_id = auth.uid()', 'owner_id = auth.uid()'],
     ['auth.uid() = owner_id', 'auth.uid() = owner_id'],
     ['(select auth.uid())', 'user_id = (select auth.uid())'],
+    ['Postgres scalar output alias', '(user_id = ( SELECT auth.uid() AS uid))'],
+    ['aliased scalar on the left', '(select auth.uid() as "Viewer") = user_id'],
+    ['aliased scalar in an owner subquery', 'project_id in (select p.id from projects p where p.owner_id = (select auth.uid() as uid))'],
     ['owner subquery', OWNER],
     ['Postgres-normalised owner subquery', '(project_id IN ( SELECT projects.id FROM projects WHERE (projects.owner_id = auth.uid())))'],
     ['join ON bound', 'asset_id in (select a.id from assets a join projects p on p.id = a.project_id where p.owner_id = auth.uid())'],
@@ -810,5 +816,32 @@ describe('Reconciled discovery history retains its intended server-only boundary
       expect(FULL.findings.filter(finding => finding.migration === path && finding.blocking)).toEqual([])
       expect(ALLOWLIST.exceptions.filter(exception => exception.migration === path)).toEqual([])
     }
+  })
+})
+
+describe('Office visit private schema — exact reviewed boundary', () => {
+  it('models exactly two RLS-protected tables with no direct API-role privilege or policy', () => {
+    const tables = [...FULL.model.rels.values()].filter(rel => rel.schema === 'office_private')
+    expect(tables.map(rel => rel.key).sort()).toEqual(['office_private.create_attempts', 'office_private.visits'])
+    for (const table of tables) {
+      expect(table.rls, table.key).toBe(true)
+      for (const role of ['public', 'anon', 'authenticated', 'service_role']) {
+        expect(table.grants.get(role)?.size ?? 0, table.key + ':' + role).toBe(0)
+      }
+    }
+    expect([...FULL.model.pols.values()].filter(policy => policy.table.startsWith('office_private.'))).toHaveLength(0)
+  })
+
+  it('still blocks every client schema or table grant after the schema is classified', () => {
+    for (const role of ['public', 'anon', 'authenticated']) {
+      const schema = probe('grant usage on schema office_private to ' + role + ';')
+      const table = probe('grant select on office_private.visits to ' + role + ';')
+      expect(schema.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+      expect(table.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+    }
+  })
+
+  it('does not admit similarly named unreviewed schemas', () => {
+    expect(probe('create table office_private_shadow.visits(id uuid);').blocking).toContain('UNKNOWN_SCHEMA')
   })
 })

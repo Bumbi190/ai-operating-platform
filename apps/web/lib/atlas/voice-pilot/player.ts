@@ -22,7 +22,7 @@ type Sink = { prepare(): Promise<void>; push(samples: Float32Array): void; stop(
 type RequestSpeech = (text: string, voice: AtlasSwedishVoice, signal: AbortSignal) => Promise<Response>
 
 /** Serial paid requests with immediate chunk playback and generation-safe stop. */
-export function createPcmSpeechPlayer(options: { notice(message: string): void; playing?(value: boolean): void; outputActive?(value: boolean): void }, dependencies?: { request: RequestSpeech; sink: Sink }) {
+export function createPcmSpeechPlayer(options: { notice(message: string): void; playing?(value: boolean): void; outputActive?(value: boolean): void }, dependencies?: { request?: RequestSpeech; sink?: Sink }) {
   const sink = dependencies?.sink ?? browserPcmSink(value => options.playing?.(value), value => options.outputActive?.(value))
   const request: RequestSpeech = dependencies?.request ?? ((text, voice, signal) => fetch('/api/atlas/voice-pilot/speech', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }), signal,
@@ -69,7 +69,7 @@ export function createPcmSpeechPlayer(options: { notice(message: string): void; 
   return {
     prepare: () => sink.prepare(),
     enqueue(text: string, voice: AtlasSwedishVoice) {
-      if (disposed || !text.trim()) return
+      if (disposed || voice === 'silent' || !text.trim()) return
       // No silent truncation: the route accepts at most 600 characters.
       for (let i = 0; i < text.length; i += 600) queue.push({ text: text.slice(i, i + 600), voice })
       if (!running) void drain(generation)

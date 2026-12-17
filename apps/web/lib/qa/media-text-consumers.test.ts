@@ -6,6 +6,7 @@ vi.mock('@/lib/media/image-client', () => ({ generateIdeogramV3: mocks.image }))
 import { claudeEditorialPick } from '@/lib/media/news-hunter'
 import { scoreScript, shouldRegenerate } from '@/lib/media/quality'
 import { generateSceneImages } from '@/lib/media/ideogram'
+import { PROMPT_IDEOGRAM_DISABLED } from '@/lib/media/prompt-image-policy'
 import { projectScope } from '@/lib/governance/execution-stop'
 
 const execution = { context: 'AUTONOMOUS' as const, scope: projectScope({ projectSlug: 'ai-media-automation' }) }
@@ -37,6 +38,7 @@ describe('The Prompt media consumers with exhausted Anthropic credits', () => {
     expect(result.candidates[0].story.url).toBe(story.url)
     expect(result.candidates[0].editorialNote).toBe('A reported event')
     expect(mocks.openai.mock.calls[0][0]).toMatchObject({ execution, agent: 'News Hunter' })
+    expect(mocks.openai.mock.calls[0][1]).not.toHaveProperty('response_format')
   })
 
   it('keeps a failing factual-safety verdict as a required rewrite', async () => {
@@ -49,15 +51,30 @@ describe('The Prompt media consumers with exhausted Anthropic credits', () => {
     expect(quality.hallucination_risk).toBe(4)
     expect(quality.passed).toBe(false)
     expect(shouldRegenerate(quality)).toBe(true)
+    expect(mocks.openai.mock.calls[0][1]).toMatchObject({response_format:{type:'json_object'}})
   })
 
-  it('accepts the scene array and renders each planned scene through the existing image client', async () => {
+  it('blocks The Prompt scene generation before text planning or image dispatch', async () => {
+    await expect(generateSceneImages('A sourced script', 'A hook', execution))
+      .rejects.toMatchObject({ code: PROMPT_IDEOGRAM_DISABLED })
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.image).not.toHaveBeenCalled()
+  })
+})
+
+describe('Media scene planning for an execution project with Ideogram enabled', () => {
+  it('accepts the reserve scene array and forwards each prompt with the execution scope', async () => {
+    const allowedExecution = { ...execution, scope: projectScope({ projectSlug: 'fixture-media-project' }) }
     const scenes = Array.from({ length: 8 }, (_, i) => ({ scene: i + 1, prompt: 'Source-specific scene ' + (i + 1) }))
     mocks.openai.mockResolvedValue(response(scenes))
-    const result = await generateSceneImages('A sourced script', 'A hook', execution)
-    expect(result).toHaveLength(8)
+    const result = await generateSceneImages('A sourced script', 'A hook', allowedExecution)
+    expect(result).toEqual(scenes.map(({ prompt }) => ({ url: 'https://example.test/scene.png', prompt })))
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
     expect(mocks.image).toHaveBeenCalledTimes(8)
-    expect(mocks.image.mock.calls[0][0]).toMatchObject({ execution, operation: 'Scene Image' })
-    expect(mocks.image.mock.calls[0][1].prompt).toBe(scenes[0].prompt)
+    for (const [index, call] of mocks.image.mock.calls.entries()) {
+      expect(call[0]).toMatchObject({ execution: allowedExecution, operation: 'Scene Image' })
+      expect(call[1].prompt).toBe(scenes[index].prompt)
+    }
   })
 })

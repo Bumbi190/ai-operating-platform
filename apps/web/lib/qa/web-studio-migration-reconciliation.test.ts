@@ -14,7 +14,7 @@ describe('exact canonical cross-track migration reconciliation',()=>{
  })
  it('recognizes the three canonical names but still rejects a genuinely unknown ledger name',()=>{
   const state=inspectCanonicalMigrationFiles(readdirSync(directory))
-  expect(state.sqlFiles).toHaveLength(174);expect(state.enforcedNames).toHaveLength(160)
+  expect(state.sqlFiles).toHaveLength(188);expect(state.enforcedNames).toHaveLength(174)
   for(const name of known)expect(state.enforcedNames).toContain(name)
   const ledger=[...state.enforcedNames,...GRANDFATHERED_MIGRATION_NAMES,...LEGACY_ONLY_PRODUCTION_LEDGER_NAMES]
   expect(()=>evaluateAppliedMigrationLedger(ledger,state)).not.toThrow()
@@ -32,9 +32,10 @@ it('validates the actual read-only ledger snapshot without weakening missing/unk
  const current=JSON.parse(readFileSync(resolve(root,'docs/verification/2026-11-04-web-studio-initial-send-observation.json'),'utf8'))
  // The immutable real195-name capture predates the proposed allowance.
  expect(()=>evaluateAppliedMigrationLedger(current.migration_names,state)).toThrow(/project_total_allowance/)
- // The historical allowance extension is still incomplete; the separately observed PostHog ledger passes.
+ // The historical allowance extension is still incomplete; the PostHog capture also predates the prospects migration.
  expect(()=>evaluateAppliedMigrationLedger([...current.migration_names,'project_total_allowance'],state)).toThrow(/posthog_approved_read/)
- expect(evaluateAppliedMigrationLedger(observedPosthog,state)).toMatchObject({enforcedCount:160,appliedLedgerCount:197,unknownLedgerNames:[],duplicateLedgerNames:[]})
+ expect(observedPosthog).toHaveLength(197)
+ expect(()=>evaluateAppliedMigrationLedger(observedPosthog,state)).toThrow(/webbuilder_prospects/)
  for(const name of known)expect(()=>evaluateAppliedMigrationLedger(current.migration_names.filter((n:string)=>n!==name),state)).toThrow(new RegExp(name))
 })
 
@@ -43,7 +44,8 @@ it('preserves the historical post-install ledger and exact reviewed allowance SQ
  const state=inspectCanonicalMigrationFiles(readdirSync(directory))
  expect(receipt.migration_names).toHaveLength(196)
  expect(()=>evaluateAppliedMigrationLedger(receipt.migration_names,state)).toThrow(/posthog_approved_read/)
- expect(evaluateAppliedMigrationLedger(observedPosthog,state)).toMatchObject({enforcedCount:160,appliedLedgerCount:197,unknownLedgerNames:[],duplicateLedgerNames:[]})
+ expect(observedPosthog).toHaveLength(197)
+ expect(()=>evaluateAppliedMigrationLedger(observedPosthog,state)).toThrow(/webbuilder_prospects/)
  const sql=readFileSync(resolve(directory,'20261104110000_project_total_allowance.sql'),'utf8').replaceAll('\r\n','\n')
  expect(receipt.migration[0].statement_sha256).toBe(createHash('sha256').update(sql).digest('hex'))
  expect(receipt.active_caps).toBe(0)

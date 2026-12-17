@@ -3,7 +3,7 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import {assertSameOrigin} from '@/lib/atlas/executive/http';
 import {resolveCalendarAccess} from './access';
 import {readCalendarWeek} from './read';
-import {mutateCalendarEvent} from './store';
+import {linkCalendarRun,mutateCalendarEvent} from './store';
 import {requestCalendarSourceMove} from './source-changes';
 import {CalendarError,type CalendarActor,type CalendarReadDeps,type CalendarRange,type CalendarSourceRef,type CalendarFailure} from './types';
 import {calendarFields,calendarId,parseCalendarMutation,parseCalendarRange} from './validate';
@@ -49,6 +49,9 @@ export async function calendarApi(request:Request):Promise<Response>{
    calendarFields(body,['operation','source','localMinute','idempotencyKey']);
    const result=await requestCalendarSourceMove(deps.adminDb,access.actor,{source:body.source as CalendarSourceRef,localMinute:body.localMinute as string,idempotencyKey:body.idempotencyKey as string});
    return calendarResponse(result,result.ok?200:statuses[result.code]);
+  }
+  if(body&&typeof body==='object'&&(body as {operation?:unknown}).operation==='link_run'){
+   return calendarResponse(await linkCalendarRun(access.sessionDb,body));
   }
   return calendarResponse(await mutateCalendarEvent(access.sessionDb,parseCalendarMutation(body)));
  }catch(error){

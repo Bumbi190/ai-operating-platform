@@ -91,8 +91,33 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Their exact SQL body hashes were matched to the production ledger before inclusion.
 // Source-only reconciliation: posthog_approved_read already applied 20261104135920.
 // Exact installed statement SHA c40c2a05a06e09beea1667665d4b7aa43a4813bf1c4215a6d03354260d3d242b.
-export const EXPECTED_CANONICAL_SQL_COUNT = 174
-export const EXPECTED_ENFORCED_COUNT = 160
+// Source-only reconciliation, 2026-11-13: WebBuilder prospects SQL was ALREADY
+// applied in production as ledger 20261109111500_webbuilder_prospects. The exact
+// canonical source (file 20261108094559_) has SHA-256
+// 03dfd37e3749030523094dbdbca20b86a54b410b7be4acfa79f2ed6592b6014c
+// matching the CRLF-normalized applied statement. No SQL replay, history edit,
+// legacy allowlist expansion, emergency override, or frozen baseline adjustment.
+// Office visit sessions is applied as ledger 20261113122811; canonical filename unchanged.
+// Office step activity adds one enforced migration; local only until separately approved apply.
+// Reconciled with the already-applied Family social migration restored in PR #638.
+// Workflow reservation adds one further enforced, pending migration.
+// 2026-11-21 source-only reconciliation: atlas_bedrock_pooled_gross_cap_20261121
+// is ALREADY applied in production as ledger version 20261121090418.
+// The exact 12617-byte applied SQL was restored as canonical source with
+// SHA-256 6b2c7486824c757ee60629a55b658385478e5b066d3084ac4f30c4738a813204.
+// 179/165 -> 180/166. NO SQL replay, no legacy/grandfathered expansion,
+// no bypass, no migration ledger mutation, no data changes.
+// Calendar run linking is additive and enforced; the target ledger must contain calendar_run_link.
+// Atlas Sanna speech adds one required migration. No bypass or grandfathering.
+// Crypto Lab owner-only paper snapshot: one additional enforced canonical migration,
+// applied as ledger 20261205110950_crypto_paper_owner_snapshots_20261205.
+// Frozen grandfathered/legacy sets and SHA-256 commitments remain unchanged.
+// The Prompt OpenAI image reserve monthly cap is already applied in production.
+// Gemini owner preview one-time claims, applied as 20261209072742.
+// Runtime Gemini free trial grants add one enforced canonical migration.
+// Crypto research snapshot v1: already applied as ledger version 20261215150505 (no bypass).
+export const EXPECTED_CANONICAL_SQL_COUNT = 188
+export const EXPECTED_ENFORCED_COUNT = 174
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

@@ -37,3 +37,6 @@ apps/web/lib/website-build/studio/cinematic-assets/roadster-v2-viewerRuntime.bin
 
 # Preserve the exact already-installed parallel PostHog statement.
 apps/web/supabase/migrations/20261104135920_posthog_approved_read.sql -text
+
+# Keep the byte-identical, already-applied Bedrock pooled cap migration (no CRLF conversion).
+apps/web/supabase/migrations/20261121090418_atlas_bedrock_pooled_gross_cap_20261121.sql -text

@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Atlas – läs mejl",
+  "version": "1.0.0",
+  "description": "Dela valda Gmail- och Strato-flikar med Fråga Atlas i högst tio minuter.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnBaeKh3pwJLPjCsvjWfjE7tpyC3Gb9xdQomE6K87T5i/ObZiJxT7DQ1qVo8hEkfnKbtHiWrn3HlC4Hnj1dDEnHrNebqmXVF3L/WjNQ/YXqd6PNxunr+IRQJRwOtcw0CApswF8gLwrQsfbbpN/Tdcb3vX1TMfTsqAaW0Binteo+1/Q8KJB4fogZkw27ARegodbNongD6QTl6BTOespXB10XliNv0yzFCsUYW5pBX+jFKntidTbtvBdt/VAJmnwYsmyq/3xkvLO1MHfrtj04T52zDRJdyuWO0YC6IUr3VsRD9SY7KH8SLfrZgo+MaM/B+Rzp1H/NzNlT+Zn8j1DUgTIQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "action": {
+    "default_title": "Dela mejlfliken med Atlas eller koppla från"
+  },
+  "externally_connectable": {
+    "matches": [
+      "https://app.omniraos.se/*"
+    ]
+  },
+  "background": {
+    "service_worker": "worker.js"
+  }
+}

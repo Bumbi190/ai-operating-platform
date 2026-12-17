@@ -11,7 +11,7 @@ import { parseSaga } from '@/lib/ebook/sagaParser'
 import { buildMonthlyPdfHtml } from '@/lib/ebook/monthlyPdfTemplate'
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: { id: string } },
 ) {
   const supabase = await createClient()
@@ -35,7 +35,6 @@ export async function GET(
   }
 
   const saga = parseSaga(sagaText)
-  const baseUrl = request.nextUrl.origin
 
   // Referensbilderna används ENBART som stil-guider i images.edit() för att generera
   // NYA bilder — de ska aldrig visas direkt i PDF:en som bakgrunder.
@@ -51,10 +50,10 @@ export async function GET(
     bilder:           context['bilder']             ?? context['färgläggningsbilder'] ?? context['farglaggningsbilder'],
     sagabilder:       context['sagabilder'],
     aktivitetsbilder: context['aktivitetsbilder'],
-    runId:            params.id,
+    runId:            run.id,
     sagaTitle:        saga.title,
     sagaSubtitle:     saga.subtitle,
-  }, baseUrl)
+  })
 
   return new NextResponse(html, {
     status: 200,

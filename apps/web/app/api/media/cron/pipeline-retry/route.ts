@@ -22,6 +22,7 @@ import { sendPipelineAlert } from '@/lib/media/alert'
 import { PLATFORM_SOCIAL_PROJECT_SLUG } from '@/lib/media/social-destination'
 import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
 import { validatedVoiceOrphanRecoveryStartAt } from '@/lib/media/voice-orphan-recovery-policy'
+import { IDEOGRAM_RETIREMENT_RENDER_FILTER, isThePromptImageProject, THE_PROMPT_IMAGE_PROJECT } from '@/lib/media/prompt-image-policy'
 
 export const dynamic     = 'force-dynamic'
 export const maxDuration = 300
@@ -73,6 +74,7 @@ export async function GET(request: Request) {
   const { data: voiceDue } = await db.from('media_scripts')
     .select('id')
     .eq('voice_status', 'failed').eq('status', 'approved')
+    .neq('project_id', THE_PROMPT_IMAGE_PROJECT)
     .lt('voice_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .or(`pipeline_next_retry_at.is.null,pipeline_next_retry_at.lte.${nowIso}`)
@@ -103,6 +105,39 @@ export async function GET(request: Request) {
   results.voiceOrphanCandidates = 0
   const { data: voiceProject, error: voiceProjectError } = await db.from('projects')
     .select('id').eq('slug', PROMPT_SLUG).maybeSingle()
+
+  // A technically failed editorial gate must never silently kill both daily
+  // publications. Recheck ONE recent draft in a separate budgeted request.
+  // The recheck route uses a single versioned CAS claim and never bypasses QA.
+  results.qualityRechecked = []
+  results.qualityRecoveryVoice = []
+  if (!voiceProjectError && voiceProject?.id) {
+    const { data: qualityDue, error: qualityFindError } = await db.from('media_scripts')
+      .select('id')
+      .eq('project_id', voiceProject.id)
+      .eq('status', 'pending_review').in('version', [1, 2])
+      .gte('generated_at', sixHoursAgo).lt('generated_at', tenMinAgo)
+      .order('generated_at', { ascending: false }).limit(1)
+    if (!qualityFindError) {
+      for (const script of qualityDue ?? []) {
+        const result = await callStep('/api/media/cron/quality-recheck', script.id)
+        ;(results.qualityRechecked as unknown[]).push(result)
+        if (result.ok) {
+          const { data: rechecked } = await db.from('media_scripts')
+            .select('status').eq('id', script.id)
+            .eq('project_id', voiceProject.id).maybeSingle()
+          if (rechecked?.status === 'approved' && !isThePromptImageProject(voiceProject.id)) {
+            // The original step2 slot may already have passed. Its CAS claim
+            // prevents double audio/image spending against a concurrent cron.
+            ;(results.qualityRecoveryVoice as unknown[]).push(
+              await callStep('/api/media/cron/step2', script.id),
+            )
+          }
+        }
+      }
+    }
+  }
+
   if (!voiceProjectError && voiceProject?.id) {
     let voiceQuery = db.from('media_scripts')
       .select('id')
@@ -113,7 +148,8 @@ export async function GET(request: Request) {
       .lt('voice_attempts', MAX_ATTEMPTS)
       .gte('generated_at', sixHoursAgo)
       .lt('generated_at', tenMinAgo)
-    if (voiceRescueMayDispatch && voiceRescueCutover) {
+    const eligibleVoiceRescue = voiceRescueMayDispatch && !isThePromptImageProject(voiceProject.id)
+    if (eligibleVoiceRescue && voiceRescueCutover) {
       voiceQuery = voiceQuery.gte('generated_at', voiceRescueCutover)
     }
     const { data: voiceOrphans, error: voiceOrphanError } = await voiceQuery
@@ -121,7 +157,7 @@ export async function GET(request: Request) {
       .limit(PER_TICK)
     if (!voiceOrphanError) {
       results.voiceOrphanCandidates = voiceOrphans?.length ?? 0
-      if (voiceRescueMayDispatch) {
+      if (eligibleVoiceRescue) {
         for (const s of (voiceOrphans ?? [])) {
           log(`Rescue newly approved voice orphan (step2) för ${s.id}`)
           ;(results.voiceOrphanRescued as unknown[]).push(await callStep('/api/media/cron/step2', s.id))
@@ -134,6 +170,7 @@ export async function GET(request: Request) {
   const { data: renderDue } = await db.from('media_scripts')
     .select('id')
     .eq('video_status', 'failed').eq('voice_status', 'ready').eq('status', 'approved')
+    .or(IDEOGRAM_RETIREMENT_RENDER_FILTER)
     .lt('render_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .or(`pipeline_next_retry_at.is.null,pipeline_next_retry_at.lte.${nowIso}`)
@@ -156,6 +193,7 @@ export async function GET(request: Request) {
     .or('video_status.eq.none,video_status.is.null')
     .eq('voice_status', 'ready').eq('status', 'approved')
     .is('published_at', null)
+    .or(IDEOGRAM_RETIREMENT_RENDER_FILTER)
     .lt('render_attempts', MAX_ATTEMPTS)
     .gte('generated_at', freshCutoff)
     .lt('generated_at', tenMinAgo)
@@ -216,7 +254,10 @@ export async function GET(request: Request) {
         log('Inget script genererat idag — kör om step1')
         const r = await callStep('/api/media/cron/step1', '')   // step1 ignorerar scriptId, kör hela hunten
         results.step1Guard = r
-        if (!r.ok) {
+        // Give the 5-minute recovery loop 15 minutes before declaring an incident.
+        // One mail per checkpoint instead of a false alarm on the first 504.
+        const minute = new Date().getUTCMinutes()
+        if (!r.ok && minute >= 15 && minute < 20) {
           await sendPipelineAlert({
             cronRoute: 'cron/pipeline-retry', step: 'step1_guard',
             error: `step1 producerade inget innehåll idag och omkörning misslyckades (HTTP ${r.status ?? '?'})`,

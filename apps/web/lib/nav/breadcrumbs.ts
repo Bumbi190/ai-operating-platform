@@ -90,6 +90,8 @@ const PROJECTS_LABEL = 'Projekt'
  */
 const SEGMENT_LABELS: Readonly<Record<string, string>> = {
   agents: 'Agenter',
+  office: 'Omnira Office',
+  statistics: 'Projektstatistik',
   workflows: 'Workflows',
   runs: 'Körningar',
   outputs: 'Utdata',

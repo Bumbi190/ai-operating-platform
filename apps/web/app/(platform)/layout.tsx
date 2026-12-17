@@ -12,11 +12,15 @@ import {
 import { resolveDestination, type DestinationId } from '@/lib/nav/registry'
 import { AtlasConversationProvider } from '@/lib/atlas/conversation/provider'
 import { AtlasRuntimeProvider } from '@/lib/atlas/runtime'
+import { atlasLocalVoiceRequired } from '@/lib/atlas/voice-pilot/deployment'
 import { atlasVoiceConversationEntryEnabled } from '@/lib/atlas/voice-pilot/entry'
 import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
 import { resolveOrganizationReadScope } from '@/lib/auth/organization-project-read'
+import { isPlatformOperatorEmail } from '@/lib/auth/platform-operator'
 import { OPERATOR_DISPLAY_NAME } from '@/lib/atlas/identity'
 import { AtlasProjectReturnShortcut } from '@/components/platform/vnext/AtlasProjectReturnShortcut'
+import { AtlasGuidedTour } from '@/components/platform/vnext/AtlasGuidedTour'
+import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
 import { AtlasInboxProvider } from '@/components/platform/vnext/AtlasInboxProvider'
 import { competitorInboxEnabled } from '@/lib/atlas/project-analytics/handlarborsen-candidate-inbox-service'
@@ -70,6 +74,8 @@ export default async function PlatformLayout({
     : null
   const isCollaborator = organizationScope?.role.active
     && organizationScope.role.role === 'collaborator'
+  const showTradingLinks = !isCollaborator && isPlatformOperatorEmail(user.email)
+  const showGuidedTour = showTradingLinks && isVNext(uiGeneration) && await resolveOwnerGeminiPreview(user.id)
   const displayProjectIds = isCollaborator ? [...organizationScope.projectIds] : ownedProjectIds
   const scopedProjectIds = scopeProjectFilter(displayProjectIds)
   const allowedProjects = new Set(displayProjectIds)
@@ -239,7 +245,7 @@ export default async function PlatformLayout({
     <AtlasConversationProvider>
     <AtlasRuntimeProvider projects={isCollaborator ? [] : projects}
       voiceConversationEnabled={atlasVoiceConversationEntryEnabled(user.email, Boolean(isCollaborator))}
-      voiceReadOnly={Boolean(isCollaborator)}>
+      voiceReadOnly={Boolean(isCollaborator)} legacyVoiceDisabled={atlasLocalVoiceRequired()}>
     <OperatorModeProvider uiGeneration={uiGeneration}>
       {/* Presentation preferences are applied before first paint.
           Without this the provider would only reach the DOM after hydration, so
@@ -296,6 +302,7 @@ export default async function PlatformLayout({
           recentConversations={conversations}
           uiGeneration={uiGeneration}
           readOnly={Boolean(isCollaborator)}
+          showTradingLinks={showTradingLinks}
         />
 
         {/* ─── Column 2 · Operating Canvas (fluid 1fr) ──────────────────── */}
@@ -356,7 +363,7 @@ export default async function PlatformLayout({
               sits in normal flow, so nothing is overlapped or obscured, and CSS
               alone hides it from 1024px up. */}
           <ShellMobileNav uiGeneration={uiGeneration}>
-            <AtlasMobileNav />
+            <AtlasMobileNav showTradingLinks={showTradingLinks} />
           </ShellMobileNav>
 
           {/* ─── Breadcrumbs ───────────────────────────────────────────────
@@ -376,6 +383,7 @@ export default async function PlatformLayout({
           {/* Page canvas */}
           <div className="relative z-content" data-shell-page>
             {children}
+            {showGuidedTour && <AtlasGuidedTour />}
           </div>
 
           {/* ─── Keyboard hints ────────────────────────────────────────────

@@ -8,6 +8,7 @@
  */
 
 import { redactSecrets } from './meta-errors'
+import { isPromptIdeogramDisabled } from './prompt-image-policy'
 
 export interface RetryOpts {
   attempts?: number   // totalt antal försök (default 2 — drainern tar resten)
@@ -35,6 +36,7 @@ export interface RetryOpts {
  * The rule itself is unchanged.
  */
 export function isPermanentByStatusText(err: unknown): boolean {
+  if (isPromptIdeogramDisabled(err)) return true
   const m = (err instanceof Error ? err.message : String(err)).toLowerCase()
   // Klara klientfel (ej 429) = permanenta → ingen mening att återförsöka.
   return /\b(400|401|403|404|409|422)\b/.test(m) && !/\b429\b/.test(m)
@@ -50,7 +52,7 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOpts = {}): 
       return await fn()
     } catch (err) {
       lastErr = err
-      if (i === attempts - 1 || permanent(err)) break
+      if (i === attempts - 1 || isPromptIdeogramDisabled(err) || permanent(err)) break
       const delay = base * Math.pow(3, i) + Math.random() * 250
       // Redaktion krävs: felmeddelanden från externa API:er kan innehålla den
       // URL eller header som anropet skickades med. Ett Facebook-fel loggade

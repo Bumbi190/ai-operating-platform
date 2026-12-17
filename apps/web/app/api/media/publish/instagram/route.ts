@@ -26,6 +26,8 @@
 import { getAllowedProjectIds, scopeProjectFilter } from '@/lib/atlas/isolation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { postReelToInstagram, buildInstagramCaption } from '@/lib/media/instagram'
 import { postReelToFacebook } from '@/lib/media/facebook'
 import { createCredentialResolver } from '@/lib/media/social-credentials'
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
 
   const { data: script, error: scriptError } = await db
     .from('media_scripts')
-    .select('id, project_id, hook, script, cta, hashtags, video_url, video_status, status, instagram_media_id, instagram_url, facebook_post_id, facebook_url, published_at, media_news_items(url, source_name)')
+    .select('id, project_id, news_item_id, hook, script, cta, hashtags, video_url, video_status, status, instagram_media_id, instagram_url, facebook_post_id, facebook_url, published_at, media_news_items(url, source_name)')
     .eq('id', scriptId)
     .in('project_id', scopeProjectFilter(allowedProjectIds))
     .maybeSingle()
@@ -142,13 +144,16 @@ export async function POST(request: Request) {
           ? script.media_news_items[0]
           : script.media_news_items
 
-        const caption = buildInstagramCaption({
+        const articleAdditions = await readPublishingArticleAdditions(db, script)
+        const baseCaption = buildInstagramCaption({
           hook:        script.hook ?? '',
           cta:         script.cta ?? undefined,
           hashtags:    Array.isArray(script.hashtags) ? script.hashtags as string[] : [],
           sourceUrl:   newsItem?.url ?? undefined,
           sourceName:  newsItem?.source_name ?? undefined,
         })
+        const caption = appendPublishingArticleCaption(baseCaption, articleAdditions.instagram)
+        const facebookCaption = appendPublishingArticleCaption(baseCaption, articleAdditions.facebook, 5_000)
 
         const hasFacebook = facebookConfigured
 
@@ -224,7 +229,7 @@ export async function POST(request: Request) {
             fbResult = await postReelToFacebook(
               facebook.credential,
               videoUrl,
-              caption,
+              facebookCaption,
               (step, pct) => {
                 emit({
                   step,

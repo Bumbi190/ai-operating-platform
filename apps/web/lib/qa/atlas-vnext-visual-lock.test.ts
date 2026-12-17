@@ -45,7 +45,9 @@ describe('atlas home · is the vNext landing surface', () => {
   it('/atlas renders AtlasHomeVNext for the vNext generation', () => {
     expect(ATLAS_PAGE).toContain('AtlasHomeVNext')
     expect(ATLAS_PAGE).toMatch(/isVNext\(generation\)/)
-    expect(ATLAS_PAGE).toMatch(/<AtlasHomeVNext\s+model=\{model\}\s+voiceHref=\{atlasVoiceConversationEntryEnabled\(user\.email\) \? '\/atlas\/rost' : undefined\}\s*\/>/)
+    const renderedHome = /return\s+<AtlasHomeVNext\b([\s\S]*?)\/>/.exec(ATLAS_PAGE)?.[1]
+    expect(renderedHome).toMatch(/\bmodel=\{model\}/)
+    expect(renderedHome).toMatch(/\bvoiceHref=\{atlasVoiceConversationEntryEnabled\(user\.email\)\s*\?\s*'\/atlas\/rost'\s*:\s*undefined\}/)
   })
 
   it('resolves the generation through the one canonical resolver', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { vnextNavItemsFor } from '@/lib/nav/vnext-nav'
@@ -9,6 +9,9 @@ import * as React from 'react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
+import { Sidebar } from '@/components/platform/Sidebar'
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/crypto-lab', useRouter: () => ({}) }))
 
 ;(globalThis as unknown as { React: typeof React }).React = React
 
@@ -28,6 +31,7 @@ import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
  */
 
 const read = (rel: string) => readFileSync(resolve(__dirname, '../..', rel), 'utf8')
+const renderedLink = (markup: string, href: string) => markup.match(new RegExp(`<a\\b[^>]*href="${href}"[^>]*>[\\s\\S]*?</a>`))?.[0]
 
 const MOBILE = read('components/platform/vnext/AtlasMobileNav.tsx')
 const MOBILE_CODE = MOBILE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -38,12 +42,12 @@ describe('mobile nav · portfolio quick jump', () => {
       .map((id) => resolveDestination(id as never)!.href)
     const current = vnextNavItemsFor('mobile').map((i) => i.href)
     expect(original.every((href) => current.includes(href))).toBe(true)
-    expect(original).toEqual(current.filter((href) => href !== '/projects' && href !== '/build' && href !== '/dashboard' && href !== '/calendar' && href !== '/settings'))
+    expect(original).toEqual(current.filter((href) => ['/atlas', '/chat', '/approvals', '/agent-activity', '/memory'].includes(href)))
   })
 
   it('includes the builder and portfolio index, never an individual project', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
+      '/dashboard', '/atlas', '/atlas/office', '/chat', '/build', '/projects', '/approvals', '/agent-activity', '/calendar', '/memory', '/settings',
     ])
     expect(vnextNavItemsFor('mobile').map((i) => i.href).filter((href) => href.startsWith('/projects/'))).toEqual([])
   })
@@ -57,21 +61,61 @@ describe('mobile nav · portfolio quick jump', () => {
 
   it('exposes Inställningar as one accessible mobile link', () => {
     const markup = renderToStaticMarkup(createElement(AtlasMobileNav))
-    expect(markup).toMatch(/href="\/settings"[^>]*>Inställningar<\/a>/)
+    expect(renderedLink(markup, '/settings')).toContain('>Inställningar</span>')
     expect(markup.match(/href="\/settings"/g)).toHaveLength(1)
   })
 
   it('renders one actual, tappable Projekt link in the mobile header', () => {
     const markup = renderToStaticMarkup(createElement(AtlasMobileNav))
-    expect(markup).toMatch(/href="\/projects"[^>]*>Projekt<\/a>/)
+    expect(renderedLink(markup, '/projects')).toContain('>Projekt</span>')
     expect(markup.match(/href="\/projects"/g)).toHaveLength(1)
+  })
+
+  it('shows Axels Trading and Crypto Lab as separate links in the visible Trading group', () => {
+    const operator = renderToStaticMarkup(createElement(AtlasMobileNav, { showTradingLinks: true }))
+    const other = renderToStaticMarkup(createElement(AtlasMobileNav))
+    const axel = renderedLink(operator, '/trading')
+    const lab = renderedLink(operator, '/crypto-lab')
+    expect(axel).toContain('>Axels Trading</span>')
+    expect(axel).toContain('Axels strategi · futures')
+    expect(lab).toContain('>Crypto Lab</span>')
+    expect(lab).toContain('Demo · BTC och ETH')
+    expect(lab).toContain('aria-current="page"')
+    expect(operator.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(operator.match(/href="\/trading"/g)).toHaveLength(1)
+    expect(operator.indexOf('>Trading</h2>')).toBeLessThan(operator.indexOf('href="/trading"'))
+    expect(operator.indexOf('href="/trading"')).toBeLessThan(operator.indexOf('href="/crypto-lab"'))
+    expect(operator.indexOf('href="/crypto-lab"')).toBeLessThan(operator.indexOf('>Verktyg</h2>'))
+    expect(operator.match(/<details/g)).toHaveLength(1)
+    expect(other).not.toContain('href="/crypto-lab"')
+    expect(other).not.toContain('href="/trading"')
+  })
+})
+
+describe('Crypto Lab · desktop quick jump', () => {
+  it('renders exactly one active vNext link before Mer', () => {
+    const markup = renderToStaticMarkup(createElement(Sidebar, { projects: [], showTradingLinks: true }))
+    expect(markup.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(renderedLink(markup, '/trading')).toContain('Axels Trading')
+    expect(markup).toMatch(/aria-current="page" data-active="true" href="\/crypto-lab"/)
+    expect(markup.indexOf('href="/crypto-lab"')).toBeLessThan(markup.indexOf('>Mer</summary>'))
+  })
+
+  it('keeps the existing legacy list for everyone else and never shows the private link in read-only mode', () => {
+    const markup = renderToStaticMarkup(createElement(Sidebar, { projects: [], uiGeneration: 'legacy', showTradingLinks: true }))
+    const readOnly = renderToStaticMarkup(createElement(Sidebar, { projects: [], showTradingLinks: true, readOnly: true }))
+    const other = renderToStaticMarkup(createElement(Sidebar, { projects: [] }))
+    expect(markup.match(/href="\/crypto-lab"/g)).toHaveLength(1)
+    expect(readOnly).not.toContain('href="/crypto-lab"')
+    expect(other).not.toContain('href="/crypto-lab"')
+    expect(readOnly).not.toContain('href="/trading"')
   })
 })
 
 describe('mobile nav · identity is now canonical', () => {
   it('uses the desktop labels, including the portfolio quick jump', () => {
     expect(vnextNavItemsFor('mobile').map((i) => i.label)).toEqual([
-      'Översikt', 'Atlas', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
+      'Översikt', 'Atlas', 'Omnira Office', 'Chat', 'Bygg med Atlas', 'Projekt', 'Granskningar', 'Aktivitet', 'Kalender', 'Minne', 'Inställningar',
     ])
   })
 
@@ -127,7 +171,7 @@ describe('mobile nav · scope was not broadened', () => {
 describe('mobile nav · the component consumes the model', () => {
   it('imports the canonical model and no longer builds its own list', () => {
     expect(MOBILE).toContain("from '@/lib/nav/vnext-nav'")
-    expect(MOBILE).toContain("vnextNavItemsFor('mobile')")
+    expect(MOBILE).toContain("vnextNavItemsFor('mobile', showTradingLinks)")
     expect(MOBILE).not.toContain('resolveDestination')
   })
 
@@ -178,7 +222,7 @@ describe('mobile nav · the component consumes the model', () => {
     expect(MOBILE).not.toContain('vnextNavGroupsFor')
   })
 
-  it('renders no group headings — mobile stays a flat quick-jump list', () => {
+  it('uses short mobile group headings without importing desktop group presentation', () => {
     expect(MOBILE).not.toContain('section.label')
     expect(MOBILE).not.toContain('VNEXT_NAV')
   })

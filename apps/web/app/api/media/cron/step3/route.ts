@@ -14,6 +14,7 @@ import { dispatchedGenerationIsNotRetryable } from '@/lib/media/orchestrator/ret
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateNewsImages } from '@/lib/media/ideogram'
+import { IDEOGRAM_RETIREMENT_RENDER_FILTER, isThePromptImageProject, PROMPT_IDEOGRAM_DISABLED } from '@/lib/media/prompt-image-policy'
 import { uploadSceneImage } from '@/lib/media/storage'
 import { buildVideoInputProps } from '@/lib/media/video-props'
 import { startLambdaRender } from '@/lib/media/lambda-render'
@@ -73,6 +74,7 @@ export async function GET(request: Request) {
     // Automatic cron — only look at last 60 min, images not yet generated
     const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString()
     query = query
+      .or(IDEOGRAM_RETIREMENT_RENDER_FILTER)
       .or('video_status.eq.none,video_status.is.null')
       .gte('generated_at', cutoff)
   }
@@ -81,6 +83,11 @@ export async function GET(request: Request) {
 
   if (!script) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'No script waiting for images in last 30 min' })
+  }
+
+  if (isThePromptImageProject(script.project_id) &&
+      (!Array.isArray(script.images) || script.images.length === 0)) {
+    return NextResponse.json({ status: 'blocked', reason: PROMPT_IDEOGRAM_DISABLED })
   }
 
   console.log(`[cron/step3] Generating images + starting render for script ${script.id}`)

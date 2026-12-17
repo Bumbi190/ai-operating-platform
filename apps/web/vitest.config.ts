@@ -16,10 +16,14 @@ export default defineConfig({
   test: {
     environment: "node",
     exclude: ["lib/qa/website-reference-auth.integration.test.ts", "**/node_modules/**"],
+    setupFiles: process.env.OMNIRA_FULL_WEB_SQL_TEMPLATE !== undefined ||
+      process.env.OMNIRA_FULL_WEB_SQL_CONTAINER_ID !== undefined
+      ? ['./scripts/full-web-sql-fixture.setup.ts'] : [],
     include: [
       'lib/calendar/**/*.test.{ts,tsx}',
       'lib/review-content/**/*.test.{ts,tsx}',
       'lib/local-text/**/*.test.ts',
+      'lib/media/quality-fail-closed.test.ts',
       'lib/website-build/**/*.test.ts',
       'lib/social-launch/**/*.test.ts',
       'lib/social-connections/**/*.test.ts',

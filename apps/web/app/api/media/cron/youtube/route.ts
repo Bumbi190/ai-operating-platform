@@ -42,6 +42,8 @@
 
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { uploadShort, buildYouTubeMeta } from '@/lib/media/youtube'
 import { sendPipelineAlert } from '@/lib/media/alert'
 import { projectScope, type ExecutionContract } from '@/lib/governance/execution-stop'
@@ -64,6 +66,7 @@ const MAX_PER_RUN  = 3    // tak per körning för att hålla oss inom maxDurati
 type ScriptRow = {
   id: string
   project_id: string
+  news_item_id: string | null
   hook: string | null
   cta: string | null
   hashtags: unknown
@@ -84,6 +87,7 @@ async function uploadOne(db: ReturnType<typeof createAdminClient>, script: Scrip
     ? script.media_news_items[0]
     : script.media_news_items
 
+  const articleAdditions = await readPublishingArticleAdditions(db, script)
   const { title, description, tags } = buildYouTubeMeta({
     hook:       script.hook ?? 'AI news update',
     cta:        script.cta ?? undefined,
@@ -99,7 +103,10 @@ async function uploadOne(db: ReturnType<typeof createAdminClient>, script: Scrip
     { system: 'youtube', operation: 'upload_short' },
   )
 
-  const { videoId, url, channelId } = await uploadShort(credential, { videoUrl: script.video_url!, title, description, tags })
+  const { videoId, url, channelId } = await uploadShort(credential, {
+    videoUrl: script.video_url!, title, tags,
+    description: appendPublishingArticleCaption(description, articleAdditions.youtube_shorts, 5_000),
+  })
   const channelPublishedAt = new Date().toISOString()
 
   // The upload happened, whatever channel it landed on: record it, so the video is
@@ -141,7 +148,7 @@ export async function GET(request: Request) {
   // ── Hämta kandidater ──────────────────────────────────────────────────────
   let query = db
     .from('media_scripts')
-    .select('id, project_id, hook, cta, hashtags, video_url, youtube_video_id, media_news_items ( url, source_name ), projects!inner ( slug )')
+    .select('id, project_id, news_item_id, hook, cta, hashtags, video_url, youtube_video_id, media_news_items ( url, source_name ), projects!inner ( slug )')
     .not('video_url', 'is', null)
     .is('youtube_video_id', null)
     // DESTINATION (Phase 9AC, A6-3): the platform's channel posts only the

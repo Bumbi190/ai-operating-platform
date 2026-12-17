@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-14T17:44:21.168Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Live Hultgren pairing window visibility, connection errors and spoken fallback on exhausted demo admission",
+  "workId": "ATLAS-LIVE-ADMISSION-20261214",
+  "proposedBranch": "fix/atlas-live-admission-fallback",
+  "mainSha": "5f35335a610ce21e4c7d6f6ed1559059afcc7935",
+  "openPrCount": 127,
+  "worktreeCount": 294,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 688 (d484d057), 690 (d9370db6, free provider verification) and 703 merged. Reviewed PRs 578 and 266 on Nova and legacy latency, neither handles the native consent dialog or owner demo admission. Owner reproduced Windows prompt on wrong monitor. Fix existing paired desktop consent and avoid inactive voice. Production shows six demo admissions but still offers an unavailable call. Keep admission limits and avoid silent fallback.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

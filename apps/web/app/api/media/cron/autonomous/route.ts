@@ -31,6 +31,8 @@
 
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { readPublishingArticleAdditions } from '@/lib/media/article-caption-publishing'
+import { appendPublishingArticleCaption } from '@/lib/media/article-caption-preview'
 import { checkDailyRenderLimit } from '@/lib/media/safeguards'
 import { resolveExecutionEligibility } from '@/lib/governance/execution-preflight'
 import { assertExecutionDispatchAllowed, isExecutionStopped } from '@/lib/governance/execution-dispatch'
@@ -39,7 +41,8 @@ import { runNewsHunter } from '@/lib/media/news-hunter'
 import { generateVoiceover } from '@/lib/media/elevenlabs'
 import { uploadAudio, uploadTimingData, uploadSceneImage } from '@/lib/media/storage'
 import { generateNewsImages } from '@/lib/media/ideogram'
-import { scoreScript, shouldRegenerate } from '@/lib/media/quality'
+import { scoreScript } from '@/lib/media/quality'
+import { reviewFinalMediaScript } from '@/lib/media/quality-evaluation'
 import { getBackgroundMusicUrl } from '@/lib/media/music'
 import { buildVideoInputProps } from '@/lib/media/video-props'
 import { startLambdaRender, getLambdaRenderProgress } from '@/lib/media/lambda-render'
@@ -330,14 +333,15 @@ Angle: ${news.content_angle}`,
   }))
   const scriptRaw   = scriptRes.content[0].type === 'text' ? scriptRes.content[0].text : ''
   const scriptClean = scriptRaw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
-  let   script      = JSON.parse(scriptClean) as ScriptWriterOutput
+  const draft       = JSON.parse(scriptClean) as ScriptWriterOutput
 
   // ── 6. Quality gate ───────────────────────────────────────────────────────────
   log('quality', 'Scoring script...')
   const sourceContext = `${news.title}\n${news.summary}\n${news.key_insight}`
-  const qualityScore  = await scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope({ projectId: project.id }) }, script.hook, script.script, sourceContext)
-
-  if (shouldRegenerate(qualityScore)) {
+  const reviewExecution = { context: 'AUTONOMOUS' as const, scope: projectScope({ projectId: project.id }) }
+  const { script, qualityScore } = await reviewFinalMediaScript(draft, (candidate) =>
+    scoreScript(reviewExecution, candidate.hook, candidate.script, sourceContext),
+  async (script, qualityScore) => {
     log('quality', `Weak hook (${qualityScore.hook_strength}/10) — regenerating...`)
     const rewriteRes = await withRetry(() => claude.messages.create({
       model:      'claude-sonnet-4-6',
@@ -361,8 +365,8 @@ Write a significantly stronger version. Fix every weak spot. The hook must score
     }))
     const rewriteRaw   = rewriteRes.content[0].type === 'text' ? rewriteRes.content[0].text : ''
     const rewriteClean = rewriteRaw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
-    script = JSON.parse(rewriteClean) as ScriptWriterOutput
-  }
+    return JSON.parse(rewriteClean) as ScriptWriterOutput
+  })
 
   log('quality', `Quality: ${qualityScore.overall.toFixed(1)}/10 — "${script.hook}"`)
 
@@ -539,13 +543,16 @@ Write a significantly stronger version. Fix every weak spot. The hook must score
   log('publish', 'Publishing to Instagram...')
 
   const newsItemRow = Array.isArray(newsItem) ? newsItem[0] : newsItem
-  const caption = buildInstagramCaption({
+  const articleAdditions = await readPublishingArticleAdditions(db, { project_id: project.id, news_item_id: newsItem?.id ?? null })
+  const baseCaption = buildInstagramCaption({
     hook:       script.hook,
     cta:        script.cta ?? undefined,
     hashtags:   Array.isArray(script.hashtags) ? script.hashtags as string[] : [],
     sourceUrl:  top.story.url ?? undefined,
     sourceName: top.story.sourceLabel ?? undefined,
   })
+  const caption = appendPublishingArticleCaption(baseCaption, articleAdditions.instagram)
+  const facebookCaption = appendPublishingArticleCaption(baseCaption, articleAdditions.facebook, 5_000)
 
   let igResult: { mediaId: string; permalink?: string }
   try {
@@ -598,7 +605,7 @@ Write a significantly stronger version. Fix every weak spot. The hook must score
         { context: 'AUTONOMOUS', scope: projectScope({ projectId: project.id }) },
         { system: 'facebook', operation: 'post_reel' },
       )
-      fbResult = await postReelToFacebook(facebook.credential, videoUrl, caption)
+      fbResult = await postReelToFacebook(facebook.credential, videoUrl, facebookCaption)
       log('publish', `Facebook OK: ${fbResult.url}`)
     } catch (fbErr) {
       if (isExecutionStopped(fbErr)) {

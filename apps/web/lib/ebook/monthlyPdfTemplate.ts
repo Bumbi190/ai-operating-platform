@@ -724,7 +724,8 @@ function buildContentsPage(
 </div>`
 }
 
-function buildSagaInfoPage(ctx: MonthlyContext, bgUrl: string, baseUrl: string, hasBakedTitle = false): string {
+function buildSagaInfoPage(ctx: MonthlyContext, bgUrl: string, hasBakedTitle = false): string {
+  const runPath = esc(`/api/runs/${encodeURIComponent(ctx.runId)}`)
   if (hasBakedTitle && bgUrl) {
     // Dedicated saga cover — title is baked in the illustration (bright cartoon, Juni-style).
     // Show only the two action buttons at the bottom.
@@ -732,8 +733,8 @@ function buildSagaInfoPage(ctx: MonthlyContext, bgUrl: string, baseUrl: string, 
 <div class="page">
   <img class="page-bg" src="${esc(bgUrl)}" alt="Saga omslag"/>
   <div class="saga-btns no-print" style="position:absolute;bottom:2.5rem;left:50%;transform:translateX(-50%);display:flex;gap:1rem;z-index:10;">
-    <a href="${baseUrl}/api/runs/${ctx.runId}/ebook?format=pdf" target="_blank" style="display:inline-flex;align-items:center;gap:.5rem;padding:.75rem 1.8rem;border-radius:999px;background:#e91e8c;color:#fff;font-family:'Arial Black',Arial,sans-serif;font-size:.9rem;font-weight:900;text-decoration:none;box-shadow:0 4px 16px rgba(233,30,140,.5);letter-spacing:.03em;">📖 Läs sagan</a>
-    <a href="${baseUrl}/api/runs/${ctx.runId}/mp3-manus" target="_blank" style="display:inline-flex;align-items:center;gap:.5rem;padding:.75rem 1.8rem;border-radius:999px;background:#059669;color:#fff;font-family:'Arial Black',Arial,sans-serif;font-size:.9rem;font-weight:900;text-decoration:none;box-shadow:0 4px 16px rgba(5,150,105,.5);letter-spacing:.03em;">🎙️ Lyssna</a>
+    <a href="${runPath}/ebook?format=pdf" target="_blank" style="display:inline-flex;align-items:center;gap:.5rem;padding:.75rem 1.8rem;border-radius:999px;background:#e91e8c;color:#fff;font-family:'Arial Black',Arial,sans-serif;font-size:.9rem;font-weight:900;text-decoration:none;box-shadow:0 4px 16px rgba(233,30,140,.5);letter-spacing:.03em;">📖 Läs sagan</a>
+    <a href="${runPath}/mp3-manus" target="_blank" style="display:inline-flex;align-items:center;gap:.5rem;padding:.75rem 1.8rem;border-radius:999px;background:#059669;color:#fff;font-family:'Arial Black',Arial,sans-serif;font-size:.9rem;font-weight:900;text-decoration:none;box-shadow:0 4px 16px rgba(5,150,105,.5);letter-spacing:.03em;">🎙️ Lyssna</a>
   </div>
 </div>`
   }
@@ -748,8 +749,8 @@ function buildSagaInfoPage(ctx: MonthlyContext, bgUrl: string, baseUrl: string, 
     <h2 class="saga-info-title">${esc(ctx.sagaTitle)}</h2>
     <p class="saga-info-sub">${esc(ctx.sagaSubtitle)}</p>
     <div class="saga-btns no-print">
-      <a class="saga-btn" href="${baseUrl}/api/runs/${ctx.runId}/ebook?format=pdf" target="_blank" style="background:#e91e8c;">🖨️ Saga PDF</a>
-      <a class="saga-btn" href="${baseUrl}/api/runs/${ctx.runId}/mp3-manus" target="_blank" style="background:#059669;">🎙️ Ljudsaga</a>
+      <a class="saga-btn" href="${runPath}/ebook?format=pdf" target="_blank" style="background:#e91e8c;">🖨️ Saga PDF</a>
+      <a class="saga-btn" href="${runPath}/mp3-manus" target="_blank" style="background:#059669;">🎙️ Ljudsaga</a>
     </div>
   </div>
 </div>`
@@ -1232,7 +1233,7 @@ function buildClosingPage(bgUrl: string): string {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
-export function buildMonthlyPdfHtml(ctx: MonthlyContext, baseUrl = ''): string {
+export function buildMonthlyPdfHtml(ctx: MonthlyContext): string {
   const coloringUrls      = parseImageUrls(ctx.bilder)
   const sagaUrls          = parseImageUrls(ctx.sagabilder)
   const aktivitetsUrls    = parseImageUrls(ctx.aktivitetsbilder)
@@ -1328,7 +1329,7 @@ export function buildMonthlyPdfHtml(ctx: MonthlyContext, baseUrl = ''): string {
 
 ${buildCoverPage(ctx, coverBg, hasBakedCover)}
 ${buildContentsPage(contentsBg, aktiviteter, aktivitetsUrls, coloringUrls, checklistItems, ctx.tema, diplomaBg)}
-${buildSagaInfoPage(ctx, sagaBg, baseUrl, hasBakedSagaCover)}
+${buildSagaInfoPage(ctx, sagaBg, hasBakedSagaCover)}
 ${activityPages}
 ${coloringPages}
 ${buildCraftPage(pysselTitle, pysselContent, pysselUrls[0] ?? '')}

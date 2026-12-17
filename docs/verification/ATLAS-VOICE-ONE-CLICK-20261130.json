@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-11-30T10:00:21.003Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Cillian ZONOS KB Whisper companion one-click connection and hangup",
+  "workId": "ATLAS-VOICE-ONE-CLICK-20261130",
+  "proposedBranch": "fix/atlas-voice-one-click-20261130",
+  "mainSha": "74e08154b2b57dc11e974859ca1393b680bc5d60",
+  "openPrCount": 127,
+  "worktreeCount": 268,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Actual scope reviewed: 466/468 creative worker zero shared files, 660 separate dashboard, 661 merged; only six voice files, see one-click-scope-review.md.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

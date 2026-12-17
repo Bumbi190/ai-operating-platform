@@ -15,6 +15,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { HANDLARBORSEN_PROJECT_ID, MARKETPLACE_METRIC_KEYS } from '@/lib/atlas/collectors/handlarborsen-marketplace'
 import {
   COLLECTION_RUN_SELECT,
+  FACT_BLOCK_HEADER,
   COLLECTOR_ID,
   buildCollectionStatus,
   buildMarketplaceReport,
@@ -30,7 +31,9 @@ const NOW = new Date('2026-10-11T08:00:00.000Z')
 function snapshot(date: string, observedAt: string, over: Record<string, unknown> = {}, bump = 0) {
   const base: Record<string, unknown> = {
     project_id: HANDLARBORSEN_PROJECT_ID, snapshot_date: date, observed_at: observedAt, captured_at: observedAt,
-    schema_version: 1, window_hours: 24, completeness: 'complete', unavailable: {},
+    schema_version: 2, definition_id: 'handlarborsen-production-v2',
+    data_scope: 'production_excluding_quarantined_test', excluded_test_organisations: 1,
+    window_hours: 24, completeness: 'complete', unavailable: {},
   }
   MARKETPLACE_METRIC_KEYS.forEach((k, i) => { base[k] = 100 + i + bump })
   return { ...base, ...over }
@@ -130,8 +133,8 @@ describe('overview: nothing says the collection is "not scheduled", and nothing 
     if (m.kind !== 'kpi') throw new Error('expected kpi')
     return m
   }
-  const html = (r: ReturnType<typeof buildMarketplaceReport>) =>
-    renderToStaticMarkup(createElement(HandlarborsenOverview, { report: r, reportHref: '/projects/handlarborsen/marketplace' }))
+  const html = (r: ReturnType<typeof buildMarketplaceReport>, now = NOW) =>
+    renderToStaticMarkup(createElement(HandlarborsenOverview, { report: r, reportHref: '/projects/handlarborsen/marketplace', now }))
 
   it('shows last successful collection and how today went', () => {
     const m = kpi(buildMarketplaceReport(rows, NOW, [okRun]))
@@ -182,12 +185,39 @@ describe('overview: nothing says the collection is "not scheduled", and nothing 
     expect(one.historyText).toMatch(/bara en rapport/)
   })
 
-  it('renders the visual read-only pulse without an invented time-series chart or status', () => {
-    const out = html(buildMarketplaceReport(rows, new Date('2026-10-13T08:00:00.000Z'), []))
-    expect(out).toContain('Marknadspuls')
-    expect(out).toContain('Förslag att granska')
-    expect(out).toContain('inte en uppmätt kundresa eller konvertering')
-    expect(out).not.toMatch(/schemalagd|<canvas|[↑↓▲▼]/i)
+  it('shows the saved dates separately from the read-only pulse and Atlas analysis', () => {
+    const later = new Date('2026-10-13T08:00:00.000Z')
+    const out = html(buildMarketplaceReport(rows, later, []), later)
+    expect(out).toContain('Två sparade mätdagar')
+    expect(out).toContain('2026-10-10')
+    expect(out).toContain('2026-10-11')
+    const pulse = out.match(/<section\b[^>]*aria-labelledby="hb-market-pulse"[^>]*>[\s\S]*?<\/section>/)?.[0]
+    expect(pulse).toContain('Marknadspuls')
+    expect(pulse).toContain('inte en uppmätt kundresa eller konvertering')
+    expect(pulse).not.toMatch(/Förslag att granska|<canvas|[↑↓▲▼]/i)
+    expect(out).toContain('Atlas Intelligence')
+    expect(out).not.toMatch(/schemalagd/i)
+  })
+
+  it('keeps test-inclusive history out of the project KPIs and Atlas facts', () => {
+    const legacy = snapshot('2026-10-11', '2026-10-11T06:55:00.000Z', {
+      schema_version: 1,
+      definition_id: 'handlarborsen-legacy-v1',
+      data_scope: 'legacy_all_organisations',
+      excluded_test_organisations: null,
+    })
+    const report = buildMarketplaceReport([legacy], NOW, [okRun])
+    expect(report.latest?.dataScope).toBe('legacy_all_organisations')
+    expect(buildHandlarborsenOverview(report)).toMatchObject({
+      kind: 'note', title: 'Testdata ingår i den äldre rapporten',
+    })
+    const out = html(report)
+    expect(out).toContain('/projects/handlarborsen/marketplace')
+    expect(out).not.toMatch(/id="hb-market-pulse"|id="hb-trend-heading"|id="hb-executive-heading"/)
+    const text = renderHandlarborsenFactBlock(report)
+    expect(text).toContain('ÄLDRE TESTINKLUDERANDE STATISTIK')
+    expect(text).not.toContain(FACT_BLOCK_HEADER)
+    expect(text).not.toMatch(/- Registrerade företag:|Rapport för 2026-10-11/)
   })
 })
 
@@ -235,11 +265,17 @@ describe('Atlas fact block', () => {
   const rows = [snapshot('2026-10-11', '2026-10-11T06:55:00.000Z', {}, 10)]
   it('tells Atlas when the newest attempt failed, so a stale number is not presented as fresh', () => {
     const text = renderHandlarborsenFactBlock(buildMarketplaceReport(rows, NOW, [run('error', '2026-10-11T07:55:00.000Z', '2026-10-11')]))!
+    expect(text).toContain(FACT_BLOCK_HEADER)
     expect(text).toContain('senaste insamlingsförsöket misslyckades')
+    expect(text).toContain('senast sparade rapporten')
   })
   it('adds nothing about collection when the attempt succeeded or the status is unknown', () => {
-    expect(renderHandlarborsenFactBlock(buildMarketplaceReport(rows, NOW, [run('ok', '2026-10-11T06:55:03.000Z', '2026-10-11', 'inserted')]))).not.toContain('insamlingsförsöket')
-    expect(renderHandlarborsenFactBlock(buildMarketplaceReport(rows, NOW))).not.toContain('insamlingsförsöket')
+    const saved = [run('ok', '2026-10-11T06:55:03.000Z', '2026-10-11', 'inserted')]
+    for (const audit of [saved, undefined]) {
+      const text = renderHandlarborsenFactBlock(buildMarketplaceReport(rows, NOW, audit))
+      expect(text).toContain(FACT_BLOCK_HEADER)
+      expect(text).not.toContain('insamlingsförsöket')
+    }
   })
 })
 

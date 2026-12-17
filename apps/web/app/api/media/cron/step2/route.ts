@@ -16,6 +16,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { generateVoiceover } from '@/lib/media/elevenlabs'
 import { uploadAudio, uploadTimingData, uploadSceneImage } from '@/lib/media/storage'
 import { generateNewsImages } from '@/lib/media/ideogram'
+import { isThePromptImageProject, PROMPT_IDEOGRAM_DISABLED, THE_PROMPT_IMAGE_PROJECT } from '@/lib/media/prompt-image-policy'
 import { logRun } from '@/lib/media/run-log'
 import { withRetry, nextRetryDelayMs } from '@/lib/media/retry'
 import { sendPipelineAlert } from '@/lib/media/alert'
@@ -52,6 +53,7 @@ export async function GET(request: Request) {
     // Automatic cron — only look at last 60 min, voice not yet generated
     const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString()
     query = query
+      .neq('project_id', THE_PROMPT_IMAGE_PROJECT)
       .or('voice_status.eq.none,voice_status.is.null')
       .gte('generated_at', cutoff)
   }
@@ -60,6 +62,11 @@ export async function GET(request: Request) {
 
   if (!script) {
     return NextResponse.json({ status: 'nothing_to_do', reason: 'No script waiting for voice in last 15 min' })
+  }
+
+  // Voice and images are acquired together. Do not start either for this project.
+  if (isThePromptImageProject(script.project_id)) {
+    return NextResponse.json({ status: 'blocked', reason: PROMPT_IDEOGRAM_DISABLED })
   }
 
   // Claim this exact observed voice status and attempt generation atomically.

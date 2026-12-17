@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-11-29T19:30:30.175Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Roststyrd startsida med projektstatistik kostnadsfordelning agentmodeller och direktstart av Unreal-kontoret",
+  "workId": "OMNIRA-DESK-20261129",
+  "proposedBranch": "feat/omnira-projektvy-20261129",
+  "mainSha": "5bde1e26545d67591cba9033fab53c7090a25595",
+  "openPrCount": 126,
+  "worktreeCount": 287,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 363 covers growth evidence and concurrent work; this redesign is a separate scoped owner review targeting current main and per-project cost attribution.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

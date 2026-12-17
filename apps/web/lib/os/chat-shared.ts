@@ -346,6 +346,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_design_skills: 'Listar designfärdigheter',
   read_design_skill: 'Läser designfärdighet',
   list_atlas_workflow_catalog: 'Listar workflowkatalog',
+  search_external_workflow_references: 'Söker externa workflowreferenser',
   get_current_time: 'Kontrollerar tiden',
   list_workflows: 'Listar workflows',
   trigger_workflow: 'Kör workflow',

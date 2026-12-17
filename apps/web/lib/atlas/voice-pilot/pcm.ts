@@ -29,3 +29,30 @@ export function pcm16(samples: Float32Array): Uint8Array {
   })
   return bytes
 }
+
+/** After a clean close only, finish audio already queued on this device. */
+export function ownerVoiceClosePlan(code: number, ready: boolean, receivedAudio: boolean, next: number, now: number, queued: number): {
+  status: 'ended' | 'denied' | 'no-answer', drainMs: number
+} {
+  if (code !== 1000 || !ready) return { status: 'denied', drainMs: 0 }
+  if (!receivedAudio) return { status: 'no-answer', drainMs: 0 }
+  const remainingMs = queued > 0 && Number.isFinite(next - now) ? Math.round((next - now) * 1000) : 0
+  return { status: 'ended', drainMs: Math.max(0, Math.min(25000, remainingMs)) }
+}
+
+/** Do not open an owner voice session while this browser cannot play audio. */
+export async function waitForOwnerAudioPlayback(
+  audio: { readonly state: string },
+  resume: Promise<void>,
+  timeoutMs = 1200,
+): Promise<boolean> {
+  const settled = resume.then(() => undefined, () => undefined)
+  if (audio.state === 'running') return true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([settled, new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs) })])
+    return audio.state === 'running'
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}

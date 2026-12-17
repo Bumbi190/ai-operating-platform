@@ -26,6 +26,8 @@
 
 import 'server-only'
 
+import { assertIdeogramAllowedForScope } from '@/lib/media/prompt-image-policy'
+
 import { logImageCost } from '@/lib/cost/track'
 import { estimateImageSek } from '@/lib/cost/budget-gate'
 import { getRates } from '@/lib/cost/rates'
@@ -122,6 +124,7 @@ export async function generateIdeogramV3(
   body: Record<string, unknown>,
   limits?: ConstrainedImageInvocation,
 ): Promise<string> {
+  assertIdeogramAllowedForScope(ctx.execution.scope)
   const apiKey = process.env.IDEOGRAM_API_KEY
   // Refuse before reserving: a missing credential is not a spend decision.
   if (!apiKey) {if(limits)throw new ProviderNotDispatchedError('Image provider not configured');throw new Error('IDEOGRAM_API_KEY not set')}
@@ -283,6 +286,7 @@ export async function generateIdeogramLegacy(
   imageRequest: Record<string, unknown>,
   init?: { signal?: AbortSignal },
 ): Promise<IdeogramLegacyResult | null> {
+  assertIdeogramAllowedForScope(ctx.execution.scope)
   const apiKey = process.env.IDEOGRAM_API_KEY
   if (!apiKey) throw new Error('IDEOGRAM_API_KEY not set')
 

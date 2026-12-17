@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-14T17:13:34.311Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Live unified conversation routing for Hultgren commands, mailbox playback and dashboard navigation",
+  "workId": "ATLAS-UNIFIED-LIVE-20261214",
+  "proposedBranch": "feat/atlas-unified-live",
+  "mainSha": "ec13975be4260ad442141daa2db830038e53df25",
+  "openPrCount": 127,
+  "worktreeCount": 293,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Reviewed ba162ddd: initial Gemini preview predates merged 700-702 and lacks desktop-voice. fca12844 shipped as PR 661 for voice transport. PR 688 (d484d057) already merged for label clarity. None owns dashboard routing or mailbox actions. No matching open work.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

@@ -252,9 +252,12 @@ describe('revalidation', () => {
     expect(runSrc).toMatch(/terminal = blockers\.some\(b => DRIFT\.includes\(b\)\)/)
   })
 
-  it('claim-time re-derives the target instead of trusting the stored hash', () => {
-    expect(runSrc).toMatch(/target\.versionHash !== run\.target_version_hash/)
-    expect(runSrc).toMatch(/blockers\.push\('target_drifted'\)/)
+  it('claim-time re-derives the target, including the scope of a human-approved story', () => {
+    const readiness = runSrc.slice(runSrc.indexOf('export async function assertWorkflowActionReady'))
+    expect(readiness).toMatch(/const target\s*=\s*computeWorkflowActionTarget\(\{[^}]*\bevidence,\s*declaredCheckKeys/)
+    expect(readiness).toMatch(/let expectedHash\s*=\s*target\.versionHash/)
+    expect(readiness).toMatch(/if\s*\(run\.human_story_request_id\)\s*\{\s*const human\s*=\s*await humanStoryReadiness\(\s*db,\s*run,\s*instance,\s*target\.versionHash\s*\)\s*;?\s*expectedHash\s*=\s*human\.targetHash/)
+    expect(readiness).toMatch(/if\s*\(expectedHash\s*!==\s*run\.target_version_hash\)\s*blockers\.push\('target_drifted'\)/)
   })
 
   it('pre-commit checks fencing FIRST', () => {

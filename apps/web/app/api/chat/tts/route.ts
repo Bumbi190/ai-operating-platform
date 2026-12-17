@@ -33,6 +33,7 @@
  */
 
 import { requireUserSession } from '@/lib/auth/session'
+import { localVoicePilotRequested, localVoiceUnavailable } from '@/lib/atlas/voice-pilot/local-voice'
 import { getAtlasServiceErrorMessage } from '@/lib/atlas/provider-errors'
 import { openAISpeech } from '@/lib/ai/openai-client'
 import { PLATFORM_COMPAT_PROJECT } from '@/lib/cost/governed-spend'
@@ -58,6 +59,9 @@ export async function POST(request: Request) {
   // saknar projektdimension att scopa mot.
   const auth = await requireUserSession()
   if (!auth.ok) return auth.response
+  // Local mode is a server-owned cost boundary, not a cosmetic preference.
+  // This old Atlas/Manager route must never bypass the dedicated premium cap.
+  if (localVoicePilotRequested()) return localVoiceUnavailable()
 
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) {

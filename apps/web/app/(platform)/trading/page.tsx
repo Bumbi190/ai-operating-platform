@@ -15,6 +15,7 @@
  */
 
 import React from 'react'
+import Link from 'next/link'
 import type { Metadata } from 'next'
 import { AtlasMarketView } from '@/components/platform/trading/AtlasMarketView'
 import { OSPage } from '@/components/platform/os'
@@ -26,6 +27,9 @@ export const metadata: Metadata = {
 export default function TradingPage() {
   return (
     <OSPage density="comfortable">
+      <div className="flex justify-end pb-3">
+        <Link href="/crypto-lab" className="text-sm text-cyan-300 underline-offset-4 hover:underline">Öppna Crypto Lab (separat paper trading)</Link>
+      </div>
       <AtlasMarketView />
     </OSPage>
   )

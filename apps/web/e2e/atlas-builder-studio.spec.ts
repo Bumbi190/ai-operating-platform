@@ -124,7 +124,7 @@ test('archive, trash and restore preserve the studio and require explicit projec
 })
 test('the real mobile menu and command palette both open the builder',async({page})=>{
  await page.setViewportSize({width:390,height:900});await page.goto('/build')
- await page.getByLabel('Öppna huvudnavigation').click()
+ await page.getByLabel('Huvudmeny',{exact:true}).click()
  await page.getByRole('navigation',{name:'Huvudnavigation'}).getByRole('link',{name:'Bygg med Atlas',exact:true}).click()
  await expect(page.getByLabel('Meddelande till Atlas')).toBeVisible()
  await page.keyboard.press('Control+k');const palette=page.getByRole('dialog',{name:'Command palette'})

@@ -75,3 +75,7 @@ dialog.library[open] .swatches button {padding:3px;flex:1;min-width:0;display:gr
 dialog.library[open] .actions button {padding:.25rem;font-size:.78rem}
 .left .viewport[data-night=true] {background:radial-gradient(ellipse at 30% 48%,#674238,transparent 55%),linear-gradient(180deg,#040911 15%,#122039 48%,#263148 51%,#06090e)}
 @media(max-width:760px){.views {display:grid;grid-template-columns:repeat(3,1fr)}}
+.left .viewport[data-perfume=true] {
+  background:radial-gradient(ellipse at 32% 80%,#ffe4b1,transparent 48%),linear-gradient(115deg,#533729,#ceaa87 39%,#e0c29f 57%,#785140 92%);
+}
+.left .viewport[data-perfume=true][data-night=true] {background:radial-gradient(ellipse at 60% 75%,#c77d42,#45241a 48%,#100e12 85%)}

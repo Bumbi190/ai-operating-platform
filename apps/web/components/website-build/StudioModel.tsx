@@ -16,11 +16,11 @@ export function StudioModel({value,disabled,onChange}:Props) {
   const [file,setFile]=useState<File|null>(null)
   const [state,setState]=useState<'loading'|'ready'|'error'>('loading')
   const [error,setError]=useState('')
-  const [turn,rotate]=useState(0)
+  const [turn,rotate]=useState(18)
   const [zoom,setZoom]=useState(100)
   const [animated,setAnimated]=useState(false)
   const [scroll,setScroll]=useState(false)
-  const [demo,setDemo]=useState<'car'|'bottle'>('car')
+  const [demo,setDemo]=useState<'car'|'bottle'>('bottle')
   const [slots,setSlots]=useState<string[]>([])
   const [slot,setSlot]=useState(0)
   const [looks,setLooks]=useState<number[]>([])
@@ -94,14 +94,14 @@ export function StudioModel({value,disabled,onChange}:Props) {
     setSlots([])
     setTour(false)
     setError('')
-    rotate(0)
+    rotate(kind==='bottle'?18:0)
     setZoom(100)
     setScroll(false)
     setFile(next)
     reload(n=>n+1)
   }
 
-  const brief=modelBrief(turn,zoom,animated)+'\n'+lookBrief(shot,looks)+(night?'\nKvällsljus med varm kantbelysning.':'')
+  const brief=(!file && demo==='bottle' ? 'Parfym · tjockt slipat glas, bärnstensfärgad vätska och räfflad kork med mässingsdetaljer.\n' : '')+modelBrief(turn,zoom,animated)+'\n'+lookBrief(shot,looks)+(night?'\nKvällsljus med varm kantbelysning.':'')
   const ready=state==='ready'
   return <section className={styles.model} aria-label="3D-förhandsvisning">
     <div className={styles.sources}>
@@ -117,7 +117,7 @@ export function StudioModel({value,disabled,onChange}:Props) {
     </div>
     <div className={styles.layout}>
     <div className={styles.left}>
-    <div className={styles.viewport} data-night={night} data-scroll={scroll} tabIndex={scroll?0:undefined}
+    <div className={styles.viewport} data-perfume={!file&&demo==='bottle'} data-night={night} data-scroll={scroll} tabIndex={scroll?0:undefined}
       aria-label={scroll?'Skrolla här för ett helt varv':'Modellvy'}
       onScroll={event=>{
         const el=event.currentTarget
@@ -140,7 +140,7 @@ export function StudioModel({value,disabled,onChange}:Props) {
       {scroll && <div className={styles.distance} aria-hidden="true"/>}
     </div>
     {scroll && <p>Skrolla i modellrutan för att vrida ett varv.</p>}
-    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Nova GT · Konceptbil':'Provmodell · Parfym')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
+    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Nova GT · Konceptbil':'Ambre · Eau de parfum')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
     {error && <p role="alert">{error}</p>}
     <div className={styles.actions}>
       <button type="button" disabled={!ready} aria-pressed={scroll} onClick={()=>{rotate(0);setScroll(!scroll)}}>

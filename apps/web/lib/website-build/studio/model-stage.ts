@@ -5,30 +5,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {checkGlb, maxModelBytes} from './model-preview'
 
-function sample() {
-  const bottle = new T.Group()
-  function part(top:number, bottom:number, height:number, y:number, color:number, metalness:number) {
-    const mesh = new T.Mesh(new T.CylinderGeometry(top,bottom,height,48),
-      new T.MeshStandardMaterial({color,metalness,roughness:.23}))
-    mesh.position.y = y
-    bottle.add(mesh)
-    return mesh
-  }
-  part(.69,.69,1.42,0,0x854020,.35)
-  part(.64,.69,.08,.75,0xb36a31,.4)
-  part(.25,.25,.14,.86,0xd3a460,.9)
-  part(.39,.39,.45,1.155,0x222020,.4)
-  part(.7,.7,.045,-.69,0xe4be80,.85)
-  const label = new T.Mesh(new T.CylinderGeometry(.695,.695,.76,32,1,true,-.93,1.86),
-    new T.MeshStandardMaterial({color:0xffe7bc,roughness:.7}))
-  bottle.add(label)
-  const mark = new T.Mesh(new T.TorusGeometry(.14,.016,8,36),new T.MeshStandardMaterial({color:0x5c3015}))
-  mark.position.z=.704
-  bottle.add(mark)
-  const names=['Flaska','Axel','Hals','Kork','Bas','Etikett','Emblem']
-  bottle.children.forEach((obj,i)=>{if(obj instanceof T.Mesh) obj.material.name=names[i]})
-  return bottle
-}
+import {perfume,atelier} from './perfume'
 
 function disposeObjects(roots:T.Object3D[]) {
   const resources = new Set<T.Texture | T.Material | T.BufferGeometry>()
@@ -62,7 +39,8 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
   }
   const gltf = file ? await load(file) : null
   const car=!file && demo==='car'
-  const root = gltf?.scene ?? (car ? coupe() : sample())
+  const scent=!file && !car ? perfume() : null
+  const root = gltf?.scene ?? scent?.root ?? coupe()
   const materials=new Set<T.MeshStandardMaterial>()
   root.traverse(obj=>{
     if(obj instanceof T.Mesh) for(const m of [obj.material].flat()) {
@@ -109,13 +87,14 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
     if (clip && mixer) mixer.clipAction(clip).play()
     const camera = new T.PerspectiveCamera(36,1,.01,100)
     renderer = new T.WebGLRenderer({canvas,alpha:true,antialias:true})
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1.75))
+    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1,scent?1.6:1),2))
     renderer.toneMapping=T.ACESFilmicToneMapping
     const room = new RoomEnvironment()
     const pmrem = new T.PMREMGenerator(renderer)
     try { environment=pmrem.fromScene(room,.04) }
     finally { room.dispose(); pmrem.dispose() }
     scene.environment=environment.texture
+    if(scent) scene.environmentIntensity=1.35
     scene.add(new T.HemisphereLight(0xfffaf0,0xaecaf0,1.1))
     const key=new T.DirectionalLight(0xffeed9,1.7)
     key.position.set(3,5,4)
@@ -127,7 +106,8 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
     const shadowCanvas=document.createElement('canvas')
     shadowCanvas.width=shadowCanvas.height=128
     const ctx=shadowCanvas.getContext('2d')
-    if(ctx) {
+    if(scent) scene.add(atelier(scent.night,-bounds.center.y/bounds.radius,.784/bounds.radius))
+    if(ctx && !scent) {
       const fade=ctx.createRadialGradient(64,64,0,64,64,64)
       fade.addColorStop(0,'rgba(0,4,10,.88)')
       fade.addColorStop(.52,'rgba(0,4,10,.55)')
@@ -159,9 +139,9 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       }
       camera.aspect=w/h
       camera.zoom=zoom/100
-      const radius=car ? Math.max(1.88+.77*T.MathUtils.smoothstep(pose.pitch,15,63),2.99/camera.aspect) : 3.8/Math.min(1,camera.aspect)
+      const radius=car ? Math.max(1.88+.77*T.MathUtils.smoothstep(pose.pitch,15,63),2.99/camera.aspect) : (scent ? 3.01 : 3.8)/Math.min(1,camera.aspect)
       camera.position.setFromSphericalCoords(radius*pose.distance,
-        T.MathUtils.degToRad(90-pose.pitch),T.MathUtils.degToRad(pose.yaw))
+        T.MathUtils.degToRad(90-(scent ? pose.pitch*.73 : pose.pitch)),T.MathUtils.degToRad(pose.yaw))
       camera.lookAt(0,0,0)
       camera.updateProjectionMatrix()
       pivot.rotation.y=turn*Math.PI/180
@@ -186,7 +166,8 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       render()
     }
     function light(night:boolean) {
-      scene.environmentIntensity=night ? .36 : 1
+      if(scent) scent.night.value=night?1:0
+      scene.environmentIntensity=night ? .36 : scent ? 1.35 : 1
       key.intensity=night ? 1 : 1.7
       key.color.set(night ? 0x9acaef : 0xffeed9)
       rim.color.set(night ? 0xff9a5c : 0xbdeeff)

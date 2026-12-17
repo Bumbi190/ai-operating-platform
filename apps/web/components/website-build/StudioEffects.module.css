@@ -34,3 +34,20 @@ dialog.library[open] button.add {width:100%;margin-top:1rem;background:#98edff;c
 .jump {width:4rem;height:4rem;border-radius:52% 52% 42% 42%;margin-top:3rem;transform-origin:center bottom;
   background:radial-gradient(circle at 38% 45%,#102134 5%,transparent 6%),radial-gradient(circle at 67% 45%,#102134 5%,transparent 6%),linear-gradient(125deg,#fffca1,#ff8f49)}
 .reveal {width:100%;height:100%;background:linear-gradient(151deg,transparent 58%,#183341 58%),linear-gradient(205deg,transparent 60%,#31546b 60%),radial-gradient(circle at 55% 40%,#fff5b0 10%,transparent 10.5%),linear-gradient(#ce735f,#ffcf92)}
+.options > button:nth-child(5) {grid-column:1/-1}
+.model p {margin:.6rem 0;color:#c4d2df;font-size:.81rem;overflow-wrap:anywhere}
+.model p[role=alert] {color:#ffd2af}
+.model label {display:block;margin-top:.7rem}
+.model input[type=file] {max-width:100%;font-size:.8rem}
+.viewport {height:clamp(170px,32dvh,290px);border-radius:.85rem;overflow:hidden;background:radial-gradient(ellipse at 50% 80%,#557285,#162837 68%,#101e29)}
+.viewport[data-scroll=true] {overflow-y:auto;overscroll-behavior:contain}
+.viewport canvas {display:block;position:sticky;top:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.viewport[data-scroll=true] canvas {cursor:ns-resize}
+.distance {height:240%}
+.model .file {cursor:pointer;border:1px dashed #6e9bac;border-radius:.65rem;text-align:center;padding:.65rem;color:#a6eafa;position:relative}
+.model .file:focus-within {outline:2px solid #98edff}
+.model .file input {position:absolute;inset:0;height:100%;margin:0;cursor:pointer;opacity:0}
+@media (max-width:480px) {
+  .viewport {height:clamp(155px,26dvh,230px)}
+  .model .options {margin:.4rem 0}
+}

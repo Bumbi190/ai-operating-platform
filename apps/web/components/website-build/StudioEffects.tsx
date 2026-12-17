@@ -2,6 +2,7 @@
 
 import {useRef, useState} from 'react'
 import {appendEffect, effects, keyframes, stylesheet, type Effect} from '@/lib/website-build/studio/effects'
+import {StudioModel} from './StudioModel'
 import styles from './StudioEffects.module.css'
 
 type Props = {value: string; disabled: boolean; onChange: (text: string) => void}
@@ -10,6 +11,7 @@ export function StudioEffects({value, disabled, onChange}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [effect, select] = useState<Effect>(effects[0])
   const [progress, seek] = useState(45)
+  const [model, setModel] = useState(false)
   const css = stylesheet(effect)
   const motion = {
     animationName: 'os-' + effect.id,
@@ -19,15 +21,20 @@ export function StudioEffects({value, disabled, onChange}: Props) {
   return <>
     <button type="button" aria-haspopup="dialog" disabled={disabled}
       onClick={() => dialog.current?.showModal()}>Effekter</button>
-    <dialog ref={dialog} className={styles.library} aria-label="Effektbibliotek">
+    <dialog onClose={()=>setModel(false)} ref={dialog} className={styles.library} aria-label="Effektbibliotek">
       <style>{keyframes(effect)}</style>
       <header><strong>Effektbibliotek</strong>
         <button type="button" onClick={() => dialog.current?.close()}>Stäng</button>
       </header>
       <div className={styles.options}>
-        {effects.map(item => <button key={item.id} type="button" aria-pressed={effect.id === item.id}
-          onClick={() => select(item)}>{item.title}</button>)}
+        {effects.map(item => <button key={item.id} type="button" aria-pressed={!model && effect.id === item.id}
+          onClick={() => {setModel(false); select(item)}}>{item.title}</button>)}
+        <button type="button" aria-pressed={model} onClick={()=>setModel(true)}>3D-modell · GLB</button>
       </div>
+      {model ? <StudioModel value={value} disabled={disabled} onChange={text=>{
+        onChange(text)
+        dialog.current?.close()
+      }}/> : <>
       <div className={styles.stage} aria-hidden="true">
         {effect.id === 'fill'
           ? <div className={styles.cup}><div className={styles.coffee} style={motion}/></div>
@@ -45,6 +52,7 @@ export function StudioEffects({value, disabled, onChange}: Props) {
         onClick={() => {onChange(appendEffect(value, effect)); dialog.current?.close()}}>
         {value.includes(css) ? 'Finns i utkastet' : 'Lägg till i utkast'}
       </button>
+      </>}
     </dialog>
   </>
 }

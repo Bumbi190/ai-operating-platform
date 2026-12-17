@@ -9,7 +9,7 @@ import {cinematicPackageReviewResponse,cinematicPackageDownloadResponse} from '@
 export const runtime='nodejs'
 export const dynamic='force-dynamic'
 /** Fixed fictional owner-only sales preview, no project/customer writes. */
-export async function GET(request?:Request):Promise<Response>{
+export async function GET(request:Request):Promise<Response>{
  const access=await resolveProjectAccess()
  if(!access.ok)return access.response
  if(!access.allowedProjectIds.length)return new Response('Forbidden',{status:403})

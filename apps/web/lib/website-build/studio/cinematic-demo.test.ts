@@ -80,13 +80,13 @@ describe('cinematic HTML and media share the owner gate',()=>{
   access.mockImplementation(async()=>status===401
    ?{ok:false,response:new Response(null,{status:401})}
    :{ok:true,userId:'fixture',allowedProjectIds:[]})
-  expect((await htmlGet()).status).toBe(status)
+  expect((await htmlGet(new Request('https://studio.example/build/demo-motors/cinematic'))).status).toBe(status)
   expect((await htmlGet(new Request('https://example.test/build/demo-motors/cinematic?view=visning'))).status).toBe(status)
   expect((await assetGet(request(),{params:{name:cinematicAssetNames().video}})).status).toBe(status)
  })
  it('serves the authored page and ranged video only to an owner',async()=>{
   access.mockResolvedValue({ok:true,userId:'fixture',allowedProjectIds:['owned-project']})
-  const html=await htmlGet()
+  const html=await htmlGet(new Request('https://studio.example/build/demo-motors/cinematic'))
   expect(html.status).toBe(200)
   expect(html.headers.get('cache-control')).toBe('private, no-store')
   expect(html.headers.get('x-frame-options')).toBe('DENY')

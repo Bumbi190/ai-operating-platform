@@ -1,3 +1,4 @@
+import {afterPosthog} from './web-studio-ledger-fixture'
 import {describe,it,expect} from 'vitest'
 import {readFileSync,readdirSync,existsSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -30,9 +31,12 @@ describe('exact-claim source history, not migration execution',()=>{
   const current=JSON.parse(readFileSync(resolve(root,'docs/verification/2026-11-04-web-studio-initial-send-observation.json'),'utf8'))
   // The immutable real195-name capture predates the proposed allowance.
  expect(()=>evaluateAppliedMigrationLedger(current.migration_names,state())).toThrow(/project_total_allowance/)
- // The historical allowance extension is still incomplete; the separately observed PostHog ledger passes.
+ // The historical allowance extension is still incomplete; the PostHog capture also predates 14 required migrations.
  expect(()=>evaluateAppliedMigrationLedger([...current.migration_names,'project_total_allowance'],state())).toThrow(/posthog_approved_read/)
- expect(evaluateAppliedMigrationLedger(observedPosthog,state())).toMatchObject({enforcedCount:160,appliedLedgerCount:197,unknownLedgerNames:[],duplicateLedgerNames:[]})
+ expect(observedPosthog).toHaveLength(197)
+ expect(()=>evaluateAppliedMigrationLedger(observedPosthog,state())).toThrow(/webbuilder_prospects/)
+ expect(state().enforcedNames.filter((n:string)=>!observedPosthog.includes(n)).sort()).toEqual([...afterPosthog].sort())
+ expect(evaluateAppliedMigrationLedger([...observedPosthog,...afterPosthog],state())).toMatchObject({enforcedCount:174,appliedLedgerCount:211,unknownLedgerNames:[],duplicateLedgerNames:[]})
   expect(GRANDFATHERED_MIGRATION_NAMES).toHaveLength(14);expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).toHaveLength(30)
   expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name);expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
  })
@@ -40,7 +44,7 @@ describe('exact-claim source history, not migration execution',()=>{
   const names=JSON.parse(readFileSync(resolve(root,'docs/verification/2026-11-04-web-studio-initial-send-observation.json'),'utf8')).migration_names as string[],current=state()
   expect(()=>evaluateAppliedMigrationLedger(names.filter(n=>n!==name),current)).toThrow(/human_story_exact_claim/)
   expect(()=>evaluateAppliedMigrationLedger([...names,name],current)).toThrow(/duplicate/)
-  expect(()=>evaluateAppliedMigrationLedger([...observedPosthog,'unreviewed_future_change'],current)).toThrow(/unknown/)
+  expect(()=>evaluateAppliedMigrationLedger([...observedPosthog,...afterPosthog,'unreviewed_future_change'],current)).toThrow(/unknown/)
  })
  it('retains ordinary worker routing, exact lane permission and predecessor guards',()=>{
   const source=sql()

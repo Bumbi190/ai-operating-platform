@@ -1,3 +1,4 @@
+import {afterPosthog} from './web-studio-ledger-fixture'
 import {describe,it,expect} from 'vitest'
 import {readFileSync,readdirSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -19,7 +20,7 @@ describe('Studio source-only reconciliation of already applied Harvey migrations
  it('preserves the real195-name observation and enforces the pending allowance',()=>{
   const current=state()
   expect(names).toHaveLength(195);expect(new Set(names).size).toBe(195)
-  expect(current.sqlFiles).toHaveLength(174);expect(current.enforcedNames).toHaveLength(160)
+  expect(current.sqlFiles).toHaveLength(188);expect(current.enforcedNames).toHaveLength(174)
   for(const name of targets){
    expect(current.enforcedNames).toContain(name)
    expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
@@ -27,9 +28,12 @@ describe('Studio source-only reconciliation of already applied Harvey migrations
   }
   // The immutable real195-name capture predates the proposed allowance.
  expect(()=>evaluateAppliedMigrationLedger(names,current)).toThrow(/project_total_allowance/)
- // The historical allowance extension is still incomplete; the separately observed PostHog ledger passes.
+ // The historical allowance extension is still incomplete; the PostHog capture also predates 14 required migrations.
  expect(()=>evaluateAppliedMigrationLedger([...names,'project_total_allowance'],current)).toThrow(/posthog_approved_read/)
- expect(evaluateAppliedMigrationLedger(observedPosthog,current)).toMatchObject({enforcedCount:160,appliedLedgerCount:197,unknownLedgerNames:[],duplicateLedgerNames:[]})
+ expect(observedPosthog).toHaveLength(197)
+ expect(()=>evaluateAppliedMigrationLedger(observedPosthog,current)).toThrow(/webbuilder_prospects/)
+ expect(current.enforcedNames.filter((n:string)=>!observedPosthog.includes(n)).sort()).toEqual([...afterPosthog].sort())
+ expect(evaluateAppliedMigrationLedger([...observedPosthog,...afterPosthog],current)).toMatchObject({enforcedCount:174,appliedLedgerCount:211,unknownLedgerNames:[],duplicateLedgerNames:[]})
  })
  it.each(targets)('rejects a ledger missing the enforced migration %s',name=>{
   expect(()=>evaluateAppliedMigrationLedger(names.filter(n=>n!==name),state())).toThrow(/not applied/)
@@ -38,7 +42,7 @@ describe('Studio source-only reconciliation of already applied Harvey migrations
   expect(()=>evaluateAppliedMigrationLedger([...names,name],state())).toThrow(/duplicate/)
  })
  it('still rejects an unrelated unknown migration',()=>{
-  expect(()=>evaluateAppliedMigrationLedger([...observedPosthog,'unreviewed_future_schema'],state())).toThrow(/unknown/)
+  expect(()=>evaluateAppliedMigrationLedger([...observedPosthog,...afterPosthog,'unreviewed_future_schema'],state())).toThrow(/unknown/)
  })
  it('preserves the historical192-name snapshot and reports its missing Harvey migrations',()=>{
   const prior=JSON.parse(readFileSync(resolve(root,'docs/verification/2026-11-01-web-studio-campaign-observation.json'),'utf8')).migration_names

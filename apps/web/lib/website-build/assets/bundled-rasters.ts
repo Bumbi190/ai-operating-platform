@@ -1,5 +1,6 @@
 // Node-only by construction (crypto/Buffer); also used by the offline artifact compiler.
 import {createHash} from 'node:crypto'
+import careSources from './care-rasters-v1.json'
 import sources from './demo-rasters-v1.json'
 import spinSources from './demo-spin-rasters-v1.json'
 import model3dPosterSources from './demo-model3d-poster-raster-v1.json'
@@ -12,10 +13,12 @@ export function rasterHandle(src:string):string{
  return 'atlas-asset:'+createHash('sha256').update(bytes).digest('hex')
 }
 // Public fictional demo illustrations only. Never register user uploads here.
-const bundled=[...sources,...spinSources,...model3dPosterSources].map(source=>{
+function register(source:typeof sources[number]){
  const id=rasterHandle(source.src)
  if(id!=='atlas-asset:'+source.sha256)throw Error('BUNDLED_RASTER_HASH_MISMATCH')
  return Object.freeze({...source,id})
-})
+}
+const bundled=[...sources,...spinSources,...model3dPosterSources].map(register)
+export const careRasters=Object.freeze(careSources.map(register))
 export const BUNDLED_DEMO_RASTERS=Object.freeze(bundled)
-export function bundledRaster(id:string){return RASTER_HANDLE.test(id)?bundled.find(item=>item.id===id):undefined}
+export function bundledRaster(id:string){return RASTER_HANDLE.test(id)?(bundled.find(item=>item.id===id)??careRasters.find(item=>item.id===id)):undefined}

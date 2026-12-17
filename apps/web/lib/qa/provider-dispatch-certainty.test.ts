@@ -86,6 +86,27 @@ function notDispatchedCatchBlocks(body: string): string[] {
 const licensed = (block: string) =>
   APPROVED_CLASSIFIERS.some(c => block.includes(c))
 
+/** The sole campaign authority preflight runs before physical admission or fetch. */
+function isImageAuthorityPreflight(file: string, source: string, block: string): boolean {
+  if (file !== 'lib/media/image-client.ts') return false
+  if (!/^catch\s*\(\s*e\s*\)\s*\{\s*throw new ProviderNotDispatchedError\('campaign authority changed before dispatch',\s*e\)\s*;?\s*\}$/.test(block)) return false
+  const adapter = source.slice(source.indexOf('export async function generateIdeogramV3('))
+  const preflight = adapter.indexOf('await limits.beforeDispatch()')
+  const claim = adapter.indexOf(block)
+  const admission = adapter.indexOf('await admitPhysicalRequest(')
+  const request = adapter.indexOf('await fetch(')
+  return preflight >= 0 && preflight < claim
+    && claim === adapter.lastIndexOf(block)
+    && /^await limits\.beforeDispatch\(\)\s*;?\s*\}\s*$/.test(adapter.slice(preflight, claim))
+    && claim + block.length < admission && admission < request
+}
+
+/** A catch may rethrow the caught ambiguity unchanged and classify other errors. */
+function downgradesAmbiguity(block: string): boolean {
+  const rethrow = /^catch\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{\s*if\s*\(\s*(?:\1\s+instanceof\s+ProviderNotDispatchedError\s*\|\|\s*)?\1\s+instanceof\s+ProviderDispatchUnknownError\s*\)\s*throw\s+\1(?:[ \t]*;|[ \t]*(?=\r?\n))/
+  return /instanceof\s+ProviderDispatchUnknownError[\s\S]*new ProviderNotDispatchedError/.test(block.replace(rethrow, ''))
+}
+
 describe('a not-dispatched claim is always licensed by a classifier', () => {
   const files = [...runtimeFiles('lib'), ...runtimeFiles('app')]
 
@@ -93,11 +114,12 @@ describe('a not-dispatched claim is always licensed by a classifier', () => {
     expect(files.length).toBeGreaterThan(200)
   })
 
-  it('every catch that claims NOT DISPATCHED consulted an approved classifier', () => {
+  it('every catch that claims NOT DISPATCHED uses approved evidence', () => {
     const offenders: string[] = []
     for (const rel of files) {
-      for (const block of notDispatchedCatchBlocks(code(readFileSync(join(ROOT, rel), 'utf8')))) {
-        if (!licensed(block)) offenders.push(rel)
+      const body = code(readFileSync(join(ROOT, rel), 'utf8'))
+      for (const block of notDispatchedCatchBlocks(body)) {
+        if (!licensed(block) && !isImageAuthorityPreflight(rel, body, block)) offenders.push(rel)
       }
     }
     expect(offenders, 'a catch claims the provider was not billed without proving it').toEqual([])
@@ -160,10 +182,18 @@ describe('no consumer of ProviderDispatchUnknownError weakens it', () => {
     for (const rel of consumers) {
       const body = code(readFileSync(join(ROOT, rel), 'utf8'))
       for (const block of notDispatchedCatchBlocks(body)) {
-        expect(block, `${rel} downgrades an ambiguity to not-dispatched`)
-          .not.toMatch(/instanceof\s+ProviderDispatchUnknownError[\s\S]{0,200}new ProviderNotDispatchedError/)
+        expect(downgradesAmbiguity(block), `${rel} downgrades an ambiguity to not-dispatched`).toBe(false)
       }
     }
+  })
+
+  it('accepts an immediate rethrow and detects a replacement error', () => {
+    const unchanged = `catch (error) {
+      if (error instanceof ProviderNotDispatchedError || error instanceof ProviderDispatchUnknownError) throw error
+      if (definitelyDidNotDispatch) throw new ProviderNotDispatchedError('not dispatched', error)
+    }`
+    expect(downgradesAmbiguity(unchanged)).toBe(false)
+    expect(downgradesAmbiguity(unchanged.replace('throw error', "throw new ProviderNotDispatchedError('wrong')"))).toBe(true)
   })
 
   it('none releases spend on it', () => {

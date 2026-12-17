@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { AUTONOMY_CLOSEOUT, canonicalFilesThrough, HUMAN_STORY_PROVENANCE } from './migration-history-fixtures'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -199,9 +200,10 @@ describe('bind.ts composes canonical systems and writes nothing', () => {
 // ── The migration ────────────────────────────────────────────────────────────
 
 describe('the atomic bind migration', () => {
-  it('is the only EXEMPT bind migration after Phase 3B1A (M0, 3B1B2 M1, M2, M3, M4-A and M4-B are the reviewed successors)', () => {
-    const files = readdirSync(join(APP, MIGRATION_DIR)).filter(f => f.endsWith('.sql')).sort()
-    expect(files.slice(files.indexOf(TRACE_MIGRATION) + 1))
+  it('preserves the reviewed Phase 3B1A through M4-B ordering and separates the exempt bind', () => {
+    const files = canonicalFilesThrough(ALL_MIGRATIONS, AUTONOMY_CLOSEOUT)
+    expect(files).toContain(TRACE_MIGRATION)
+    expect(files.filter(f => f > TRACE_MIGRATION))
       .toEqual([BIND_MIGRATION, '20261001160000_m0_durable_spend_settlement.sql', '20261002140000_autonomy_authority_serialization.sql',
         '20261002190000_survival_input_epoch.sql', '20261003120000_survival_commit_fence.sql',
         '20261004090000_survival_threshold_status_canonical.sql', '20261004100000_m4a_licensed_authority_substrate.sql',
@@ -276,9 +278,23 @@ describe('the atomic bind migration', () => {
     expect(fn).toMatch(/where d\.run_id = new\.id and d\.boundary = 'bind'/)
     expect(bindMigrationCode).toMatch(/revoke all on function public\.runs_require_bind_provenance\(\)\s+from public, anon, authenticated, service_role;/)
     expect(bindMigrationCode).not.toMatch(/grant [^;]*runs_require_bind_provenance/i)
-    // No other migration may drop, disable or replace it.
-    for (const f of ALL_MIGRATIONS.filter(x => x !== BIND_MIGRATION)) {
-      expect(read(`${MIGRATION_DIR}/${f}`).replace(/--.*$/gm, ''), f).not.toMatch(/runs_require_bind_provenance/)
+    // Only the independently reviewed human-start migration extends the function.
+    // Pin its exact bytes to docs/validation/calendar-human-story-replay-20261024.json,
+    // where the separately approved human path was exercised on real PostgreSQL.
+    const human = read(`${MIGRATION_DIR}/${HUMAN_STORY_PROVENANCE}`).replace(/\r\n/g, '\n')
+    expect(createHash('sha256').update(human).digest('hex'))
+      .toBe('a66eec2b0506fd1a1083db737839307da00b2b385a23d664c0c75199a93e153c')
+    const humanCode = human.replace(/--.*$/gm, '')
+    expect(humanCode).not.toMatch(/runs_require_bind_provenance_trg|grant [^;]*runs_require_bind_provenance/i)
+    expect(humanCode).toMatch(/revoke all on function public\.runs_require_bind_provenance\(\) from public,anon,authenticated,service_role;/)
+    // All unreviewed touches in either root still fail. The SQL rebuild test also
+    // verifies that the installed trigger is active, including after later migrations.
+    for (const dir of [join(APP, MIGRATION_DIR), join(APP, '../../supabase/migrations')]) {
+      for (const f of readdirSync(dir).filter(f => f.endsWith('.sql'))) {
+        if (dir === join(APP, MIGRATION_DIR) && [BIND_MIGRATION, HUMAN_STORY_PROVENANCE].includes(f)) continue
+        expect(readFileSync(join(dir, f), 'utf8').replace(/--.*$/gm, ''), join(dir, f))
+          .not.toMatch(/runs_require_bind_provenance/i)
+      }
     }
   })
 

@@ -95,11 +95,15 @@ function session(app: string, sql: string): Promise<Outcome> {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-/** Resolves once the session named `app` is waiting on a heavyweight lock. */
-async function blockedOnLock(app: string, timeoutMs = 8_000): Promise<boolean> {
+/** PostgreSQL, not the order of psql process exits, proves who is blocking whom. */
+async function blockedOnLock(app: string, holder: string, timeoutMs = 8_000): Promise<boolean> {
   const until = Date.now() + timeoutMs
   while (Date.now() < until) {
-    const n = one(dsn, `select count(*) from pg_stat_activity where application_name = '${app}' and wait_event_type = 'Lock'`)
+    const n = one(dsn, `select count(*) from pg_stat_activity waiter
+      where waiter.application_name = '${app}' and waiter.wait_event_type = 'Lock'
+        and exists (select 1 from pg_stat_activity blocker
+          where blocker.pid = any(pg_blocking_pids(waiter.pid))
+            and blocker.application_name = '${holder}')`)
     if (n === '1') return true
     await sleep(100)
   }
@@ -495,14 +499,13 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const bind = session(`m1_bind_a_${tag}`, bindSimulator(INST_A, D, 2))
       expect(await holding(`m1_bind_a_${tag}`)).toBe(true)
       const writer = session(`m1_writer_a_${tag}`, act(D, 'reversed', 3, { record: uuid(5003) }))
-      expect(await blockedOnLock(`m1_writer_a_${tag}`)).toBe(true)        // genuinely waiting on the head
+      expect(await blockedOnLock(`m1_writer_a_${tag}`, `m1_bind_a_${tag}`)).toBe(true)        // genuinely waiting on the head
       expect(head(D)?.generation).toBe('2')                                  // nothing committed meanwhile
       const [b, w] = await Promise.all([bind, writer])
       expect(b.ok).toBe(true)
       expect(b.out).toContain('head|2|approved')
       expect(b.out).toContain('head_after|2')                               // stable for the whole bind
       expect(w.ok).toBe(true)
-      expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
       expect(head(D)).toMatchObject({ record: uuid(5003), generation: '3', type: 'reversed' })
     }, 30_000)
 
@@ -513,7 +516,7 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
         `begin; ${act(D, 'amended', 3, { record: uuid(5013), version: 2 })}; select pg_sleep(2); commit;`)
       expect(await holding(`m1_writer_b_${tag}`)).toBe(true)
       const bind = session(`m1_bind_b_${tag}`, bindSimulator(INST_A, D, 0))
-      expect(await blockedOnLock(`m1_bind_b_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_bind_b_${tag}`, `m1_writer_b_${tag}`)).toBe(true)
       const [w, b] = await Promise.all([writer, bind])
       expect(w.ok).toBe(true)
       expect(b.ok).toBe(true)
@@ -538,7 +541,7 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const bind = session(`m1_bind_r_${tag}`, bindSimulator(INST_A, D, 1.5))
       expect(await holding(`m1_bind_r_${tag}`)).toBe(true)
       const writer = session(`m1_writer_r_${tag}`, `begin; ${act(D, 'reversed', 3)}; rollback;`)
-      expect(await blockedOnLock(`m1_writer_r_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_writer_r_${tag}`, `m1_bind_r_${tag}`)).toBe(true)
       await Promise.all([bind, writer])
       expect(head(D)?.generation).toBe('2')
       expect(one(dsn, `select count(*) from public.atlas_decision_ledger where decision_id = '${D}'`)).toBe('3')
@@ -588,14 +591,13 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const bind = session(`m1_bind_1_${tag}`, bindSimulator(INST_A, DEC, 2))
       expect(await holding(`m1_bind_1_${tag}`)).toBe(true)
       const issue = session(`m1_issue_1_${tag}`, licenceCall({ licence: L(11), generation: 0, act: 'LICENSE_ISSUED', decision: DEC, record: REC }))
-      expect(await blockedOnLock(`m1_issue_1_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_issue_1_${tag}`, `m1_bind_1_${tag}`)).toBe(true)
       // Blocked at the instance BEFORE any licence or Decision access — not merely at the FK.
       expect(lockedRelations(`m1_issue_1_${tag}`)).toEqual([])
       expect(one(dsn, `select count(*) from public.atlas_autonomy_license_events where license_id = '${L(11)}'`)).toBe('0')
       const [b, i] = await Promise.all([bind, issue])
       expect(b.ok && i.ok).toBe(true)
       expect(b.out).not.toContain(L(11))
-      expect(i.endedAt).toBeGreaterThanOrEqual(b.endedAt)
     }, 30_000)
 
     it('2. a fresh LICENSE_ISSUED holds the instance → the bind-simulator WAITS, then sees the licence', async () => {
@@ -603,7 +605,7 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       expect(await holding(`m1_issue_2_${tag}`)).toBe(true)
       const before = one(dsn, `select count(*) from public.atlas_autonomy_license_events where workflow_instance_id = '${INST_A}'`)
       const bind = session(`m1_bind_2_${tag}`, bindSimulator(INST_A, DEC, 0))
-      expect(await blockedOnLock(`m1_bind_2_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_bind_2_${tag}`, `m1_issue_2_${tag}`)).toBe(true)
       const [i, b] = await Promise.all([issue, bind])
       expect(i.ok && b.ok).toBe(true)
       expect(b.out).toContain(`licences|${Number(before) + 1}`)                // the committed licence, not the stale count
@@ -624,22 +626,20 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const bind = session(app, bindSimulator(INST_A, DEC, 2))
       expect(await holding(app)).toBe(true)
       const writer = session(`${app}_w`, licenceCall({ licence, generation: 1, act: actName, decision: DEC, record: REC, ...extra }))
-      expect(await blockedOnLock(`${app}_w`)).toBe(true)
+      expect(await blockedOnLock(`${app}_w`, app)).toBe(true)
       expect(lockedRelations(`${app}_w`)).toEqual([])                     // instance first, lineage untouched
       const [b, w] = await Promise.all([bind, writer])
       expect(b.ok && w.ok).toBe(true)
-      expect(w.endedAt).toBeGreaterThanOrEqual(b.endedAt)
     }, 30_000)
 
     it('5. two DIFFERENT licence ids for the SAME instance serialize (the second issue waits for the first)', async () => {
       const first = session(`m1_same_1_${tag}`, `begin; ${licenceCall({ licence: L(15), generation: 0, act: 'LICENSE_ISSUED', decision: DEC, record: REC })}; select pg_sleep(2); commit;`)
       expect(await holding(`m1_same_1_${tag}`)).toBe(true)
       const second = session(`m1_same_2_${tag}`, licenceCall({ licence: L(16), generation: 0, act: 'LICENSE_ISSUED', decision: DEC, record: REC }))
-      expect(await blockedOnLock(`m1_same_2_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_same_2_${tag}`, `m1_same_1_${tag}`)).toBe(true)
       expect(lockedRelations(`m1_same_2_${tag}`)).toEqual([])
       const [a, b] = await Promise.all([first, second])
       expect(a.ok && b.ok).toBe(true)
-      expect(b.endedAt).toBeGreaterThanOrEqual(a.endedAt)
     }, 30_000)
 
     it('6. licence writes for DIFFERENT instances do not serialize each other', async () => {
@@ -707,11 +707,10 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const bind = session(app, bindSimulator(INST_A, DEC, 2))
       expect(await holding(app)).toBe(true)
       const act = session(`${app}_w`, licenceCall({ licence, generation: 1, act: actName, decision: DEC, record: REC }))
-      expect(await blockedOnLock(`${app}_w`)).toBe(true)
+      expect(await blockedOnLock(`${app}_w`, app)).toBe(true)
       expect(lockedRelations(`${app}_w`)).toEqual([])
       const [b, a] = await Promise.all([bind, act])
       expect(b.ok && a.ok).toBe(true)
-      expect(a.endedAt).toBeGreaterThanOrEqual(b.endedAt)
     }, 30_000)
 
     it('7. two humans on the same licence state: the second, released by the first, is still refused 40001 (nothing written)', async () => {
@@ -720,7 +719,7 @@ d('Phase 3B1B2 M1 — authority serialization (real PostgreSQL, real concurrent 
       const a = session(`m1_stale_a_${tag}`, `begin; ${licenceCall({ licence, generation: 1, act: 'LICENSE_RESTRICTED', decision: DEC, record: REC, level: 'L2' })}; select pg_sleep(1.5); commit;`)
       expect(await holding(`m1_stale_a_${tag}`)).toBe(true)
       const b = session(`m1_stale_b_${tag}`, licenceCall({ licence, generation: 1, act: 'LICENSE_RESTRICTED', decision: DEC, record: REC, level: 'L1' }))
-      expect(await blockedOnLock(`m1_stale_b_${tag}`)).toBe(true)
+      expect(await blockedOnLock(`m1_stale_b_${tag}`, `m1_stale_a_${tag}`)).toBe(true)
       expect(lockedRelations(`m1_stale_b_${tag}`)).toEqual([])
       const [ra, rb] = await Promise.all([a, b])
       expect(ra.ok).toBe(true)

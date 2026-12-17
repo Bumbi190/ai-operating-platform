@@ -27,7 +27,7 @@ describe('Atlas design knowledge tools', () => {
     expect(route).toContain('...DESIGN_SKILL_TOOLS')
     expect(route).toContain('executeDesignSkillTool(name, input)')
     expect(route).toContain('if (!user)')
-    expect(route).toContain('(fastPath || staticConversation) ? [] : studioContext ? TOOLS.filter(tool=>STUDIO_TOOL_NAMES.has(tool.name)) : TOOLS')
+    expect(route).toMatch(/:\s*\(fastPath\s*\|\|\s*staticConversation\)\s*\?\s*\[\]\s*:\s*studioContext\s*\?\s*TOOLS\.filter\(\s*tool\s*=>\s*STUDIO_TOOL_NAMES\.has\(tool\.name\)\s*\)/)
   })
 })
 

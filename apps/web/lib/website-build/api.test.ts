@@ -3,6 +3,7 @@ import { websiteBuildApi } from './api'
 import { initializeWorkerDb, resetWorkerDb, testSql, TEST_AGENT, TEST_CONVERSATION, TEST_PRINCIPAL, TEST_PROJECT } from './test-db'
 import { approvedTestInput, approvedTestBuild } from './planning/test-fixture'
 import { compileWebsiteArtifact } from './artifact'
+import { commitBuildRevision } from './store'
 const state = vi.hoisted(() => ({ db: null as unknown, authenticated: true }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => state.db }))
 vi.mock('@/lib/auth/project-access', () => ({ resolveProjectAccess: async () => state.authenticated ? { ok: true, ...TEST_PRINCIPAL } : { ok: false, response: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) } }))
@@ -36,7 +37,8 @@ describe('website build API authorization and durable results', () => {
     const artifact = compileWebsiteArtifact({ format: 'static-website.v1', title: 'Test', pages: [{ key: 'index', title: 'Hem', bodyHtml: '<h1>Vår idé</h1>', css: '', behaviors: [] }] })
     testSql(`update runs set status='running',claim_id=gen_random_uuid(),lease_until=now()+interval '5 minutes' where id=(select current_run_id from website_build_sessions where id='${own.sessionId}');`)
     const writer = JSON.parse(testSql(`select jsonb_build_object('projectId',s.project_id,'sessionId',s.id,'runId',r.id,'claimId',r.claim_id,'generation',s.generation) from website_build_sessions s join runs r on r.id=s.current_run_id where s.id='${own.sessionId}';`))
-    const revision = JSON.parse(testSql(`select website_build_commit_revision('${JSON.stringify(writer)}','${JSON.stringify(artifact).replaceAll("'", "''")}');`))
+    // Match the production worker's versioned writer envelope when seeding the preview.
+    const revision = await commitBuildRevision(db, writer, artifact)
     const response = await websiteBuildApi('export', request(), { sessionId: own.sessionId, revisionId: revision.id })
     expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('private, no-store'); expect(response.headers.get('content-type')).toBe('application/zip'); expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100)
   })

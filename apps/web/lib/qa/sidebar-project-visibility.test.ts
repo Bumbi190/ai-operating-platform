@@ -126,7 +126,7 @@ describe('sidebar · which nav list each generation renders', () => {
     expect(vnextNavItemsFor('desktop').map((i) => i.label)).toEqual([
       // Organisation joined the Atlas group in Phase 6.5.
       // Projekt (the Project Spiral) joined with Atlas Home vNext.
-      'Översikt', 'Atlas', 'Chat', 'Bygg med Atlas', 'Organisation', 'Projekt',
+      'Översikt', 'Atlas', 'Omnira Office', 'Chat', 'Bygg med Atlas', 'Organisation', 'Projekt',
       'Granskningar', 'Aktivitet', 'Kalender', 'Planering', 'Marknadsgranskning', 'Content Center',
       'Minne', 'Intelligence Graph', 'Pengar',
       'System', 'Inställningar',
@@ -152,9 +152,9 @@ describe('sidebar · which nav list each generation renders', () => {
     expect(hrefs.filter((h) => h.startsWith('/projects'))).toEqual(['/projects'])
   })
 
-  it('legacy keeps its original order around the approved builder entry', () => {
+  it('legacy places Omnira Office after Atlas and keeps the remaining order', () => {
     expect(LEGACY_GLOBAL_NAV.map((i) => i.href)).toEqual([
-      '/dashboard', '/atlas', '/build', '/atlas/marketing', '/atlas/content', '/revenue',
+      '/dashboard', '/atlas', '/atlas/office', '/build', '/atlas/marketing', '/atlas/content', '/revenue',
       '/agent-activity', '/chat', '/approvals', '/memory', '/intelligence/graph',
     ])
   })
@@ -179,7 +179,7 @@ describe('sidebar · the shell actually consumes these decisions', () => {
   it('renders the nav list from the resolved sections, not the legacy constant', () => {
     expect(SIDEBAR).toContain('section.items.map')
     expect(SIDEBAR).toContain("from '@/lib/nav/vnext-nav'")
-    expect(SIDEBAR).toContain("vnextNavGroupsFor('desktop')")
+    expect(SIDEBAR).toContain("vnextNavGroupsFor('desktop', includeTradingLinks)")
     expect(SIDEBAR).not.toContain('globalNav.map')
   })
 

@@ -606,9 +606,9 @@ describe('phase 12 · authority is preserved, never re-created', () => {
     // and failed the first later branch that legitimately fixed an existing API
     // route. What Phase 12 changed, including the stop authority, is a fact about
     // its merge.
-    const { execSync } = require('node:child_process') as typeof import('node:child_process')
-    const PHASE_12_MERGE = '9337100'
-    const changed = execSync(`git diff --name-only ${PHASE_12_MERGE}^1 ${PHASE_12_MERGE}`, {
+    const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
+    const PHASE_12_MERGE = '9337100a556aaa9829a735f74c16ce08a0b56eba'
+    const changed = execFileSync('git', ['diff', '--name-only', `${PHASE_12_MERGE}^1`, PHASE_12_MERGE], {
       cwd: WEB_ROOT, encoding: 'utf8',
     }).split('\n').filter(Boolean)
     expect(changed.length).toBeGreaterThan(0)

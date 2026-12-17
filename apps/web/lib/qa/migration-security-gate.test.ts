@@ -605,6 +605,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['   auth.role() = authenticated — a population', "auth.role() = 'authenticated'"],
     ['   NOT IN the owner set — everyone else', 'project_id not in (select id from projects where owner_id = auth.uid())'],
     ['   unbounded subquery', 'project_id in (select id from projects)'],
+    ['scalar output alias does not hide a FROM clause', 'user_id = (select auth.uid() as uid from projects)'],
+    ['aliased role still describes a population', " (select auth.role() as role) = 'authenticated'"],
+    ['aliased owner arm does not bound its OR sibling', 'project_id is null or user_id = (select auth.uid() as uid)'],
     ['   auth.uid() mentioned but only in the other branch', `status = 'published' or owner_id = auth.uid()`],
   ])('%s → CALLER_INDEPENDENT', (_name, sql) => {
     expect(v(sql)).toBe('CALLER_INDEPENDENT')
@@ -614,6 +617,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['owner_id = auth.uid()', 'owner_id = auth.uid()'],
     ['auth.uid() = owner_id', 'auth.uid() = owner_id'],
     ['(select auth.uid())', 'user_id = (select auth.uid())'],
+    ['Postgres scalar output alias', '(user_id = ( SELECT auth.uid() AS uid))'],
+    ['aliased scalar on the left', '(select auth.uid() as "Viewer") = user_id'],
+    ['aliased scalar in an owner subquery', 'project_id in (select p.id from projects p where p.owner_id = (select auth.uid() as uid))'],
     ['owner subquery', OWNER],
     ['Postgres-normalised owner subquery', '(project_id IN ( SELECT projects.id FROM projects WHERE (projects.owner_id = auth.uid())))'],
     ['join ON bound', 'asset_id in (select a.id from assets a join projects p on p.id = a.project_id where p.owner_id = auth.uid())'],

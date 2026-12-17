@@ -17,7 +17,7 @@
  *      pinned here by hash, not by eyeballing.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import * as React from 'react'
 import { createElement, isValidElement, Suspense, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -607,6 +607,11 @@ async function expectNotFound(slug: string) {
 }
 
 describe('project command center · foreign and unknown slugs', () => {
+  // Load the page dependency graph separately from the request assertions.
+  beforeAll(async () => {
+    await import('@/app/(platform)/projects/[slug]/page')
+  })
+
   it('a foreign slug is a 404 — the RLS-bound loader returns nothing for it', async () => {
     PROJECTS_BY_SLUG.set(SLUG, PROJECT)
     await expectNotFound('someone-elses-project')

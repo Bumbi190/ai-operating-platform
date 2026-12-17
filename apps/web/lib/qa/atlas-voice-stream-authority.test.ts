@@ -48,6 +48,9 @@ it('refuses unreadable initial authority even though interactive assistance itse
 it('preserves interactive voice during a known global automation pause', async () => {
   const done = start(); await vi.advanceTimersByTimeAsync(0)
   expect(s.open).toHaveBeenCalledTimes(1); expect(socket.sent).toEqual([{ type: 'ready' }])
+  expect(s.open).toHaveBeenCalledWith(expect.objectContaining({
+    execution: { context: 'OPERATOR_INTERACTIVE', scope: { kind: 'GLOBAL_ONLY' } },
+  }), expect.any(AbortSignal))
   controller.abort(); await done; expect(vi.getTimerCount()).toBe(0)
 })
 it('closes both transports on a later unresolved real stop-state result', async () => {

@@ -18,11 +18,14 @@ it('saves exact project context without creating posts, bindings or authority',a
  const v=await saveSocialProfile(db,f.p,input(f));expect(v.revision!.profile).toEqual(f.profile);expect(v.revision!.sequence).toBe(1);expect(v.revision!.sha256).toMatch(/^[a-f0-9]{64}$/);expect(v.workspaceUrl).toBe('/projects/profile-'+f.projectId+'/social#profile')
  expect(testSql("select count(*) from social_content_posts where project_id='"+f.projectId+"';")).toBe('0');expect(testSql("select count(*) from social_account_bindings where project_id='"+f.projectId+"';")).toBe('0')
 })
-it('refuses foreign users, omitted allowed scope and another project conversation',async()=>{
- const f=profileFixture(),other=profileFixture()
- await expect(readSocialProfile(db,{...f.p,userId:randomUUID()},{projectId:f.projectId})).rejects.toMatchObject({code:'NOT_FOUND'})
+it('accepts owned cross-chat provenance while refusing foreign users and omitted project scope',async()=>{
+ const f=profileFixture(),other=profileFixture(),foreignUser=randomUUID()
+ await expect(readSocialProfile(db,{...f.p,userId:foreignUser},{projectId:f.projectId})).rejects.toMatchObject({code:'NOT_FOUND'})
  await expect(readSocialProfile(db,{...f.p,allowedProjectIds:[]},{projectId:f.projectId})).rejects.toMatchObject({code:'NOT_FOUND'})
- await expect(saveSocialProfile(db,f.p,{...input(f),conversationId:other.conversationId})).rejects.toMatchObject({code:'NOT_FOUND'})
+ const crosschat={...input(f),conversationId:other.conversationId}
+ await expect(saveSocialProfile(db,f.p,crosschat)).resolves.toMatchObject({project:{id:f.projectId},revision:{sequence:1}})
+ testSql(`insert into auth.users(id) values('${foreignUser}'); update conversations set user_id='${foreignUser}' where id='${other.conversationId}';`)
+ await expect(saveSocialProfile(db,f.p,{...crosschat,idempotencyKey:randomUUID()})).rejects.toMatchObject({code:'NOT_FOUND'})
 })
 it('replays the latest head, refuses changed intent and stale edits',async()=>{
  const f=profileFixture(),a=await saveSocialProfile(db,f.p,input(f)),b=await saveSocialProfile(db,f.p,{...input(f),expectedRevisionId:a.revision!.id,idempotencyKey:randomUUID(),profile:{...f.profile,tone:'Lugn'}})

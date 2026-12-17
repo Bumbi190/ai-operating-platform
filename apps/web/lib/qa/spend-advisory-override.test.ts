@@ -16,9 +16,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isReplayRefusal, type SpendVerdict } from '@/lib/cost/budget-gate'
 
 // ── The two seams under the boundary ────────────────────────────────────────
 const reserveSpy = vi.fn()
+let budgetRow: { allowed: boolean; reason: SpendVerdict['reason'] } | null = null
 const inserted: { table: string; row: Record<string, unknown> }[] = []
 let insertBehaviour: 'ok' | 'error' | 'throw' = 'ok'
 
@@ -44,7 +46,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     // `withGovernedSpend` resolves the project and the stop decision through the
     // same client; both are answered permissively so the only thing under test
     // is the override recording.
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string) => ({ data: name === 'budget_reserve' ? budgetRow : null, error: null }),
   }),
 }))
 
@@ -60,11 +62,12 @@ const { GLOBAL_ONLY } = await import('@/lib/governance/execution-stop')
 const PROJECT = '00000000-0000-4000-8000-0000000000b1'
 
 /** A verdict as `verdict()` in budget-gate.ts would build it. */
-function verdictOf(wouldAllow: boolean, enforced: boolean, reason: string, over: Record<string, unknown> = {}) {
+function verdictOf(wouldAllow: boolean, enforced: boolean, reason: SpendVerdict['reason'], over: Record<string, unknown> = {}) {
+  const replay = isReplayRefusal(reason)
   return {
-    allowed: wouldAllow || !enforced,
+    allowed: !replay && (wouldAllow || !enforced),
     wouldAllow,
-    advisoryOverride: !wouldAllow && !enforced,
+    advisoryOverride: !replay && !wouldAllow && !enforced,
     reason,
     reservationId: wouldAllow ? 'res-1' : null,
     budgetSek: 700, committedSek: 51.74, reservedSek: 0, headroomSek: 648.26,
@@ -88,7 +91,7 @@ const input = (over: Record<string, unknown> = {}) => ({
 const overrideRows = () => inserted.filter(i => i.table === 'spend_advisory_overrides')
 
 beforeEach(() => {
-  reserveSpy.mockReset(); inserted.length = 0; insertBehaviour = 'ok'
+  reserveSpy.mockReset(); inserted.length = 0; insertBehaviour = 'ok'; budgetRow = null
 })
 
 // ── A. When a row is written, and when it is not ────────────────────────────
@@ -156,10 +159,9 @@ describe('A. a row means exactly one thing', () => {
 // ── B. The recorded facts ───────────────────────────────────────────────────
 
 describe('B. every field the re-audit needs', () => {
-  it('B1 — reason is preserved verbatim, for every refusal in the vocabulary', async () => {
+  it('B1 — reason is preserved for every advisory budget refusal', async () => {
     const REASONS = ['budget_exceeded', 'no_budget_configured', 'no_global_budget_configured',
-                     'invalid_estimate', 'unavailable', 'replay_in_flight', 'replay_stale',
-                     'replay_identity_mismatch', 'replay_settled', 'replay_released']
+                     'invalid_estimate', 'unavailable'] as const
     for (const reason of REASONS) {
       inserted.length = 0
       reserveSpy.mockResolvedValue(verdictOf(false, false, reason))
@@ -188,15 +190,14 @@ describe('B. every field the re-audit needs', () => {
     expect(r.headroom_sek).toBe(648.26)
   })
 
-  it('B4 — a REPLAY override is distinguishable, and names the other reservation', async () => {
+  it('B4 — an in-flight replay cannot dispatch or record an advisory override', async () => {
     reserveSpy.mockResolvedValue(
-      verdictOf(false, false, 'replay_in_flight', { reservationId: 'someone-elses' }))
-    await withGovernedSpend(input({ idempotencyKey: 'intent-42' }), async () => 'called')
-    const r = overrideRows()[0].row
-    expect(r.reason).toBe('replay_in_flight')
-    expect(r.idempotency_key).toBe('intent-42')
-    // The id belongs to a reservation this call did not create — worth knowing.
-    expect(r.reservation_id).toBe('someone-elses')
+      verdictOf(false, false, 'replay_in_flight', { reservationId: 'original-reservation' }))
+    const dispatch = vi.fn()
+    await expect(withGovernedSpend(input({ idempotencyKey: 'intent-42' }), dispatch))
+      .rejects.toMatchObject({ reason: 'replay_in_flight' })
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(overrideRows()).toHaveLength(0)
   })
 
   it('B5 — an UNAVAILABLE override is distinguishable, and carries no invented numbers', async () => {
@@ -298,16 +299,33 @@ describe('D. implemented once, at the shared layer', () => {
 
 // ── E. Nothing else moved ───────────────────────────────────────────────────
 
-describe('E. no behaviour changed', () => {
+describe('E. enforcement and migration boundaries', () => {
   it('E1 — the enforcement flag itself is untouched', () => {
     const flag = readFileSync(join(process.cwd(), 'lib/cost/spend-gate-flag.ts'), 'utf8')
     expect(flag).toMatch(/process\.env\.H1_SPEND_GATE === '1'/)
   })
 
-  it('E2 — the verdict formula is unchanged', () => {
-    const gate = readFileSync(join(process.cwd(), 'lib/cost/budget-gate.ts'), 'utf8')
-    expect(gate).toMatch(/allowed: p\.wouldAllow \|\| !enforced/)
-    expect(gate).toMatch(/advisoryOverride: !p\.wouldAllow && !enforced/)
+  it('E2 — budget refusals can be advisory, while replays are always refused', async () => {
+    const { reserveSpend } = await vi.importActual<typeof import('@/lib/cost/budget-gate')>('@/lib/cost/budget-gate')
+    const request = { projectId: PROJECT, estimatedSek: 0.1, idempotencyKey: 'intent-42' }
+    try {
+      for (const enforced of [false, true]) {
+        vi.stubEnv('H1_SPEND_GATE', enforced ? '1' : '0')
+        budgetRow = { allowed: false, reason: 'budget_exceeded' }
+        expect(await reserveSpend(request)).toMatchObject({
+          allowed: !enforced, wouldAllow: false, advisoryOverride: !enforced, reason: 'budget_exceeded',
+        })
+        for (const reason of ['replay_in_flight', 'replay_stale', 'replay_settled',
+          'replay_released', 'replay_identity_mismatch'] as const) {
+          budgetRow = { allowed: false, reason }
+          expect(await reserveSpend(request)).toMatchObject({
+            allowed: false, wouldAllow: false, advisoryOverride: false, reason,
+          })
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('E3 — the migration is additive: no drop, no alter of existing objects', () => {

@@ -16,11 +16,11 @@ const planContent=():PlanContent=>({title:'Demo Motors',purpose:'Visa fiktiva ko
 const q=(s:string)=>"'"+s.replaceAll("'","''")+"'"
 beforeAll(()=>{db=initializeWorkerDb()},30000)
 beforeEach(()=>provider.mockReset())
-async function proposal(){
+async function proposal(content=planContent()){
  const conversationId=randomUUID()
  testSql(`insert into conversations(id,user_id,project_id) values(${q(conversationId)},${q(TEST_PRINCIPAL.userId)},${q(TEST_PROJECT)});`)
  await setProjectWebsiteBuilder(db,TEST_PRINCIPAL,{projectId:TEST_PROJECT,agentId:TEST_AGENT})
- return saveWebsitePlanRevision(db,TEST_PRINCIPAL,{projectId:TEST_PROJECT,conversationId,expectedRevisionId:null,idempotencyKey:randomUUID(),content:planContent()})
+ return saveWebsitePlanRevision(db,TEST_PRINCIPAL,{projectId:TEST_PROJECT,conversationId,expectedRevisionId:null,idempotencyKey:randomUUID(),content})
 }
 function selection(p:PlanView){const m=p.designReview!.options[1];return {...p.currentRevision,mockupId:m.id,mockupSha256:m.sha256,idempotencyKey:randomUUID()}}
 async function approved(p:PlanView){const reviewed=await approveWebsiteMockup(db,TEST_PRINCIPAL,selection(p));return approveWebsitePlan(db,TEST_PRINCIPAL,{...p.currentRevision,mockupDecisionId:reviewed.designReview!.approved!.id,idempotencyKey:randomUUID()})}
@@ -32,6 +32,18 @@ const draft=(accent:string):WebsiteDraft=>({format:'static-website.v1',title:'De
 const response=(value:unknown)=>({content:JSON.stringify(value),tokensIn:1,tokensOut:1,durationMs:1,authorityRefreshRequired:false})
 
 describe('visual plan real PostgreSQL roundtrip (synthetic auth; provider stub)',()=>{
+ it('stores the chosen Studio composition and recovers its licensed media without a new provider call',async()=>{
+  const content=planContent()
+  content.design.composition={media:'atelier',type:'contrast',frame:'cut',logo:'monogram',surface:'glass',motion:'reveal',headline:'Ett rum för idéer'}
+  const p=await proposal(content),loaded=await readWebsitePlan(db,TEST_PRINCIPAL,p.ref)
+  expect(loaded.currentRevision.content.design.composition).toEqual(content.design.composition)
+  expect(loaded.currentRevision.sha256).toBe(hashPlanContent(content))
+  const artifact=await readWebsiteMockupArtifact(db,TEST_PRINCIPAL,selection(loaded))
+  expect(artifact.pages[0].html).toContain('data:font/woff')
+  expect(artifact.pages[0].html).toContain('Ateljé med arbetsbord')
+  expect(artifact.pages[0].html).toContain('os-mark monogram')
+  expect(provider).not.toHaveBeenCalled()
+ },30000)
  it('retains exact visual data, hashes and three mockups after a database reload',async()=>{
   const p=await proposal(),loaded=await readWebsitePlan(db,TEST_PRINCIPAL,p.ref)
   expect(loaded.currentRevision.content.design.visual).toEqual(visual)

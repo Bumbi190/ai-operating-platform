@@ -1,4 +1,5 @@
 import 'server-only'
+import {composeMockup} from './compose-mockup'
 import {carCareMockup,isCarCarePlan} from '../templates/car-care'
 import {assertCinematicPlan,cinematicReviewDraft,cinematicReference} from '../studio/cinematic-binding'
 import {createHash} from 'node:crypto'
@@ -23,7 +24,7 @@ export function createWebsiteMockups(content:PlanContent):WebsiteMockupDraft[]{
  const care=!content.design.starter && isCarCarePlan(content)
  if(content.design.starter||care){return directions.map(direction=>{
   const proposal=care?carCareMockup(content,direction.key):null
-  const draft=proposal?proposal.draft:content.design.starter===DEALER_SHOWROOM_STARTER?dealerShowroomDraft(content,direction.key):premiumDealerStarterDraft(content,direction.key)
+  const draft=proposal?composeMockup(content,direction.key,proposal.draft,true):content.design.starter===DEALER_SHOWROOM_STARTER?dealerShowroomDraft(content,direction.key):premiumDealerStarterDraft(content,direction.key)
   compileWebsiteArtifact(draft)
   const canonicalDraft=JSON.stringify(draft)
   if(Buffer.byteLength(canonicalDraft,'utf8')>MOCKUP_DRAFT_BYTES)throw Error('MOCKUP_TOO_LARGE')
@@ -41,7 +42,8 @@ export function createWebsiteMockups(content:PlanContent):WebsiteMockupDraft[]{
  return directions.map(direction=>{
   const variant=direction.key==='editorial'?'.hero h1,.section-heading h2,.page-card h3{font-family:Georgia,Times New Roman,serif}.art{transform:rotate(2deg);margin:12px}.page-card{border:0;border-top:1px solid currentColor;border-radius:0;background:transparent;padding:25px 0}':direction.key==='visual'?'.hero{grid-template-columns:1fr 1.15fr}.art{order:-1;border-radius:8px;min-height:470px}.hero h1{font-size:clamp(38px,5vw,68px)}.page-card{border:0}@media(max-width:680px){.hero{grid-template-columns:1fr}.art{order:0;min-height:300px}}':'.hero{grid-template-columns:1fr;text-align:center;max-width:900px;margin:auto;padding-bottom:40px}.hero h1{max-width:17ch;margin-left:auto;margin-right:auto}.intro{margin-left:auto;margin-right:auto}.art{min-height:280px;border-radius:12px;max-width:100%;width:100%}.art:before{width:45%;left:27.5%}.art:after{width:26%;left:37%}.cta{border-radius:30px}.page-card{border:0;border-radius:12px}@media(max-width:680px){.hero{padding-top:38px}.art{min-height:220px}}'
   const explicitFont=visual?'.hero h1,.section-heading h2,.page-card h3{font-family:'+(visual.font==='serif'?'Georgia,serif':'system-ui,sans-serif')+'}':''
-  const draft:WebsiteDraft={format:'static-website.v1',title:content.title.slice(0,200),css:base+variant+explicitFont,pages:[{key:'index',title:content.title.slice(0,200),bodyHtml:'<div class="site"><header class="masthead"><a class="brand" href="#">'+brand+'</a><nav aria-label="Huvudnavigation"><a href="#innehall">Utforska</a><a href="#om">Om '+brand+'</a></nav></header><main><section class="hero"><div class="hero-copy"><p class="eyebrow">'+e(shorten(content.pages[0]?.title??'',80))+'</p><h1>'+headline+'</h1><p class="intro">'+content.pages.slice(1,5).map(p=>e(shorten(p.title,60))).join(' · ')+'</p><a class="cta" href="#innehall">Se mer</a></div><div class="art" role="img" aria-label="Plats för din bild"><span>Din bild här</span></div></section><section id="innehall"><div class="section-heading"><h2>Utforska '+brand+'</h2></div><div class="pages">'+pages+'</div></section>'+features+'</main><footer class="footer" id="om"><strong>'+brand+'</strong><span>'+e(shorten(content.pages[0]?.title??'',80))+'</span></footer></div>',behaviors:[]}]}
+  const baseDraft:WebsiteDraft={format:'static-website.v1',title:content.title.slice(0,200),css:base+variant+explicitFont,pages:[{key:'index',title:content.title.slice(0,200),bodyHtml:'<div class="site"><header class="masthead"><a class="brand" href="#">'+brand+'</a><nav aria-label="Huvudnavigation"><a href="#innehall">Utforska</a><a href="#om">Om '+brand+'</a></nav></header><main><section class="hero"><div class="hero-copy"><p class="eyebrow">'+e(shorten(content.pages[0]?.title??'',80))+'</p><h1>'+headline+'</h1><p class="intro">'+content.pages.slice(1,5).map(p=>e(shorten(p.title,60))).join(' · ')+'</p><a class="cta" href="#innehall">Se mer</a></div><div class="art" role="img" aria-label="Plats för din bild"><span>Din bild här</span></div></section><section id="innehall"><div class="section-heading"><h2>Utforska '+brand+'</h2></div><div class="pages">'+pages+'</div></section>'+features+'</main><footer class="footer" id="om"><strong>'+brand+'</strong><span>'+e(shorten(content.pages[0]?.title??'',80))+'</span></footer></div>',behaviors:[]}]}
+  const draft=composeMockup(content,direction.key,baseDraft)
   compileWebsiteArtifact(draft)
   const canonicalDraft=JSON.stringify(draft)
   if(Buffer.byteLength(canonicalDraft,'utf8')>MOCKUP_DRAFT_BYTES)throw new Error('MOCKUP_TOO_LARGE')

@@ -3,6 +3,7 @@ import { parseFragment, serialize, type DefaultTreeAdapterMap } from 'parse5'
 import JSZip from 'jszip'
 import {canonical,artifactHash} from './artifact-hash'
 import {assertCinematicArtifact} from './studio/cinematic-binding'
+import {studioFonts} from './assets/studio-fonts'
 import {bundledRaster} from './assets/bundled-rasters'
 import {readBundledVehicle3DAssetBytes,vehicle3DAsset} from './assets/vehicle-3d'
 import { escapeHtml, scriptJson, websiteCsp, WEBSITE_RUNTIME, renderPreviewDocument } from './preview-runtime'
@@ -263,7 +264,8 @@ export function compileWebsiteArtifact(input: unknown): WebsiteArtifact {
     const config = scriptJson({ behaviors, pages: keys, vehicle3dAssets })
     const hasModel3d=behaviors.some(behavior=>behavior.kind==='model3d')
     const model3dScript=hasModel3d?`<script type="module" src="${MODEL3D_RUNTIME_ASSET.path}" integrity="${model3dRuntimeIntegrity}" crossorigin="anonymous"></script>`:''
-    const html = `<!doctype html><html lang="sv"><head><meta http-equiv="Content-Security-Policy" content="${escapeHtml(websiteCsp(`'sha256-${scriptHash}'`,{model3d:hasModel3d}))}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(pageTitle || title)}</title><style>*,*::before,*::after{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}img{max-width:100%;height:auto}${css}</style></head><body>${markup.html}<script type="application/json" id="__atlas_config">${config}</script><script id="__atlas_runtime">${WEBSITE_RUNTIME}</script>${model3dScript}</body></html>`
+    const fonts=studioFonts(css,keys[index])
+    const html = `<!doctype html><html lang="sv"><head><meta http-equiv="Content-Security-Policy" content="${escapeHtml(websiteCsp(`'sha256-${scriptHash}'`,{model3d:hasModel3d,studioType:!!fonts}))}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(pageTitle || title)}</title><style>*,*::before,*::after{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}img{max-width:100%;height:auto}${fonts}${css}</style></head><body>${markup.html}<script type="application/json" id="__atlas_config">${config}</script><script id="__atlas_runtime">${WEBSITE_RUNTIME}</script>${model3dScript}</body></html>`
     return { key: keys[index], title: pageTitle, html }
   })
   const assets=[

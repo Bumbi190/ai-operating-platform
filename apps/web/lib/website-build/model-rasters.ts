@@ -1,4 +1,5 @@
 import 'server-only'
+import {compactStudioFonts} from './assets/studio-fonts'
 import {assertWebsiteArtifact} from './artifact'
 import {validateMockupReference} from './planning/mockups'
 import {bundledRaster,rasterHandle} from './assets/bundled-rasters'
@@ -26,7 +27,7 @@ export function websiteRasterContext(snapshot:BuildSnapshot){
  }
  for(const page of referenceDraft?.pages??[])mapRasterSources(page.bodyHtml,admit)
  for(const page of snapshot.previousArtifact?.pages??[])mapRasterSources(page.html,admit)
- const compact=(html:string)=>mapRasterSources(html,(src)=>{
+ const compact=(html:string)=>mapRasterSources(compactStudioFonts(html),(src)=>{
   if(src.startsWith('atlas-asset:')){if(!rasters.has(src))return invalid();return src}
   if(!src.startsWith('data:image/'))return src
   let id:string;try{id=rasterHandle(src)}catch{return invalid()}

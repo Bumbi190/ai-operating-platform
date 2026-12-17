@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { WebsiteBuildError } from '../store'
 import type { PlanContent, IntegrationProvider } from './types'
 import {DEALER_SHOWROOM_STARTER,parseShowroomOptions} from './dealer-showroom'
+import {parseComposition} from './composition'
 import {parseWebsiteVisualStyle} from './visual-style'
 export const PLAN_LIMITS={contentBytes:32768,briefChars:8000,pages:8} as const
 const providers:IntegrationProvider[]=['terminal','vercel','supabase','strato','form_delivery']
@@ -30,7 +31,12 @@ export function validatePlanContent(input:unknown):PlanContent{
  if(!raw||Buffer.byteLength(raw,'utf8')>PLAN_LIMITS.contentBytes)fail('PLAN_TOO_LARGE')
  if(/\b(?:sb_secret_[A-Za-z0-9_-]{12,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|sbp_[A-Za-z0-9_-]{20,})\b/.test(raw))fail('PLAN_CONTAINS_SECRET')
  const o=object(input,['title','purpose','audience','pages','design','features','architecture','steps','domain'])
- const d=object(o.design,['style','reference'],['visual','starter','showroom','cinematic']),dm=object(o.domain,['registrar','requestedName'])
+ const d=object(o.design,['style','reference'],['visual','composition','starter','showroom','cinematic']),dm=object(o.domain,['registrar','requestedName'])
+ let composition
+ if(Object.hasOwn(d,'composition')){
+  if(Object.hasOwn(d,'starter') || Object.hasOwn(d,'cinematic'))fail()
+  try{composition=parseComposition(d.composition)}catch{fail()}
+ }
  let visual
  const starter=Object.hasOwn(d,'starter')?d.starter:undefined
  if(Object.hasOwn(d,'starter')&&starter!=='premium-dealer-demo-v1'&&starter!==DEALER_SHOWROOM_STARTER)fail()
@@ -47,12 +53,12 @@ export function validatePlanContent(input:unknown):PlanContent{
  if(starter&&(pages.length!==1||!['home','index'].includes(pages[0].key)||features.some(f=>f.mode!=='preview_demo')||text(o.title).length>80))fail()
  let cinematic
  if(Object.hasOwn(d,'cinematic')){try{cinematic=parseCinematicBinding(d.cinematic)}catch{fail('CINEMATIC_BINDING_STALE')}}
- const content:PlanContent={title:text(o.title),purpose:text(o.purpose),audience:text(o.audience),pages,design:{style:text(d.style),reference:d.reference===null?null:text(d.reference),...(visual?{visual}:{}),...(starter?{starter:starter as NonNullable<PlanContent['design']['starter']>} :{}),...(showroom?{showroom}:{}),...(cinematic?{cinematic}:{})},features,architecture:text(o.architecture),steps:list(o.steps,12).map(text),domain:{registrar:'strato',requestedName:domain(dm.requestedName)}}
+ const content:PlanContent={title:text(o.title),purpose:text(o.purpose),audience:text(o.audience),pages,design:{style:text(d.style),reference:d.reference===null?null:text(d.reference),...(visual?{visual}:{}),...(composition?{composition}:{}),...(starter?{starter:starter as NonNullable<PlanContent['design']['starter']>} :{}),...(showroom?{showroom}:{}),...(cinematic?{cinematic}:{})},features,architecture:text(o.architecture),steps:list(o.steps,12).map(text),domain:{registrar:'strato',requestedName:domain(dm.requestedName)}}
  if(cinematic){try{assertCinematicPlan(content)}catch{fail('CINEMATIC_PLAN_INVALID')}}
  if(compileStaticBrief(content).length>PLAN_LIMITS.briefChars)fail('PLAN_TOO_LARGE')
  return content
 }
 export function hashPlanContent(content:PlanContent):string{return createHash('sha256').update(JSON.stringify(validatePlanContent(content))).digest('hex')}
 export function compileStaticBrief(p:PlanContent):string{
- return ['Godkänd plan: '+p.title,'Syfte: '+p.purpose,'Målgrupp: '+p.audience,'Sidor:',...p.pages.map(x=>x.key+' — '+x.title+': '+x.purpose),'Design: '+p.design.style,...(p.design.starter?['Startmall: '+p.design.starter+' - fiktiv demo med tillhandahållna bildreferenser, inga verkliga lagerbilar.']:[]),...(p.design.showroom?['Fiktivt demonstrationslager (utvald bil först): '+JSON.stringify(p.design.showroom.vehicles)]:[]),...(p.design.visual?['Visuella val: '+JSON.stringify(parseWebsiteVisualStyle(p.design.visual))]:[]),p.design.reference?'Referens: '+p.design.reference:'','Funktioner:',...p.features.map(x=>x.name+' — DEMO i statisk preview'+(x.mode==='live_required'?' (riktig funktion kräver '+(x.provider??'extern anslutning')+')':'')),'Arkitektur: '+p.architecture,'Arbetsordning:',...p.steps,'Domän: Strato först'+(p.domain.requestedName?' — '+p.domain.requestedName:''),'Bygg en statisk preview enligt planen. Externa funktioner får inte visas som anslutna eller publicerade.'].filter(Boolean).join('\n')
+ return ['Godkänd plan: '+p.title,'Syfte: '+p.purpose,'Målgrupp: '+p.audience,'Sidor:',...p.pages.map(x=>x.key+' — '+x.title+': '+x.purpose),'Design: '+p.design.style,...(p.design.starter?['Startmall: '+p.design.starter+' - fiktiv demo med tillhandahållna bildreferenser, inga verkliga lagerbilar.']:[]),...(p.design.showroom?['Fiktivt demonstrationslager (utvald bil först): '+JSON.stringify(p.design.showroom.vehicles)]:[]),...(p.design.visual?['Visuella val: '+JSON.stringify(parseWebsiteVisualStyle(p.design.visual))]:[]),...(p.design.composition?['Studioval: '+JSON.stringify(parseComposition(p.design.composition))]:[]),p.design.reference?'Referens: '+p.design.reference:'','Funktioner:',...p.features.map(x=>x.name+' — DEMO i statisk preview'+(x.mode==='live_required'?' (riktig funktion kräver '+(x.provider??'extern anslutning')+')':'')),'Arkitektur: '+p.architecture,'Arbetsordning:',...p.steps,'Domän: Strato först'+(p.domain.requestedName?' — '+p.domain.requestedName:''),'Bygg en statisk preview enligt planen. Externa funktioner får inte visas som anslutna eller publicerade.'].filter(Boolean).join('\n')
 }

@@ -1,5 +1,6 @@
 // Node-only by construction (crypto/Buffer); also used by the offline artifact compiler.
 import {createHash} from 'node:crypto'
+import studioSources from './studio-media-v1.json'
 import careSources from './care-rasters-v1.json'
 import sources from './demo-rasters-v1.json'
 import spinSources from './demo-spin-rasters-v1.json'
@@ -19,6 +20,7 @@ function register(source:typeof sources[number]){
  return Object.freeze({...source,id})
 }
 const bundled=[...sources,...spinSources,...model3dPosterSources].map(register)
+export const studioMedia=Object.freeze(studioSources.map(register))
 export const careRasters=Object.freeze(careSources.map(register))
 export const BUNDLED_DEMO_RASTERS=Object.freeze(bundled)
-export function bundledRaster(id:string){return RASTER_HANDLE.test(id)?(bundled.find(item=>item.id===id)??careRasters.find(item=>item.id===id)):undefined}
+export function bundledRaster(id:string){return RASTER_HANDLE.test(id)?(bundled.find(item=>item.id===id)??careRasters.find(item=>item.id===id)??studioMedia.find(item=>item.id===id)):undefined}

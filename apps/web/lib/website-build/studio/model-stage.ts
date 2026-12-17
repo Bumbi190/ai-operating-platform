@@ -1,4 +1,4 @@
-import {coupe} from './coupe'
+import {carModel,lightbox,carFloor} from './car-studio'
 import {finishes,shots,interpolate,type Pose} from './showroom'
 import * as T from 'three'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -40,14 +40,14 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
   const gltf = file ? await load(file) : null
   const car=!file && demo==='car'
   const scent=!file && !car ? perfume() : null
-  const root = gltf?.scene ?? scent?.root ?? coupe()
+  const root = gltf?.scene ?? scent?.root ?? await carModel(manager,signal)
   const materials=new Set<T.MeshStandardMaterial>()
   root.traverse(obj=>{
     if(obj instanceof T.Mesh) for(const m of [obj.material].flat()) {
       if(m instanceof T.MeshStandardMaterial) materials.add(m)
     }
   })
-  const slots=[...materials].map((m,i)=>({
+  const slots=[...materials].sort((a,b)=>car ? Number(b.name==='Kaross')-Number(a.name==='Kaross') : 0).map((m,i)=>({
     m,name:m.name.trim().slice(0,40)||('Material '+(i+1)),
     color:m.color.clone(),metalness:m.metalness,roughness:m.roughness,map:m.map,metalnessMap:m.metalnessMap,roughnessMap:m.roughnessMap
   }))
@@ -57,6 +57,7 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
   const pivot = new T.Group()
   let renderer:T.WebGLRenderer | undefined
   let environment:T.WebGLRenderTarget | undefined
+  let floorRig:ReturnType<typeof carFloor> | undefined
   let observer:ResizeObserver | undefined
   const dispose = () => {
     cancelAnimationFrame(frame)
@@ -66,6 +67,7 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       slot.m.metalnessMap=slot.metalnessMap
     }
     observer?.disconnect()
+    floorRig?.dispose()
     disposeObjects([...new Set([scene,...(gltf?.scenes ?? [root])])])
     environment?.dispose()
     renderer?.dispose()
@@ -85,17 +87,18 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
     const clip = gltf?.animations[0]
     const mixer = clip ? new T.AnimationMixer(root) : null
     if (clip && mixer) mixer.clipAction(clip).play()
-    const camera = new T.PerspectiveCamera(36,1,.01,100)
+    const camera = new T.PerspectiveCamera(car ? 25 : 36,1,.01,100)
     renderer = new T.WebGLRenderer({canvas,alpha:true,antialias:true})
-    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1,scent?1.6:1),2))
+    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1,scent ? 1.6 : car ? 1.45 : 1),2))
     renderer.toneMapping=T.ACESFilmicToneMapping
-    const room = new RoomEnvironment()
+    if(car) renderer.toneMappingExposure=.92
+    const room = car ? lightbox() : new RoomEnvironment()
     const pmrem = new T.PMREMGenerator(renderer)
-    try { environment=pmrem.fromScene(room,.04) }
-    finally { room.dispose(); pmrem.dispose() }
+    try { environment=pmrem.fromScene(room,car ? .015:.04) }
+    finally { if(room instanceof RoomEnvironment) room.dispose(); else disposeObjects([room]); pmrem.dispose() }
     scene.environment=environment.texture
     if(scent) scene.environmentIntensity=1.35
-    scene.add(new T.HemisphereLight(0xfffaf0,0xaecaf0,1.1))
+    scene.add(new T.HemisphereLight(0xfffaf0,0xaecaf0,car ? .34:1.1))
     const key=new T.DirectionalLight(0xffeed9,1.7)
     key.position.set(3,5,4)
     scene.add(key)
@@ -107,7 +110,8 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
     shadowCanvas.width=shadowCanvas.height=128
     const ctx=shadowCanvas.getContext('2d')
     if(scent) scene.add(atelier(scent.night,-bounds.center.y/bounds.radius,.784/bounds.radius))
-    if(ctx && !scent) {
+    if(car) floorRig=carFloor(root,scene)
+    if(ctx && !scent && !car) {
       const fade=ctx.createRadialGradient(64,64,0,64,64,64)
       fade.addColorStop(0,'rgba(0,4,10,.88)')
       fade.addColorStop(.52,'rgba(0,4,10,.55)')
@@ -119,9 +123,8 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       }))
       floor.rotation.x=-Math.PI/2
       floor.position.y=new T.Box3().setFromObject(root).min.y-.005
-      floor.scale.set(car?2.22:1.55,car?1.2:1.55,1)
+      floor.scale.set(1.55,1.55,1)
       const mount=new T.Group()
-      mount.rotation.y=car?root.rotation.y:0
       mount.add(floor)
       pivot.add(mount)
       mount.scale.setScalar(bounds.radius)
@@ -139,7 +142,7 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       }
       camera.aspect=w/h
       camera.zoom=zoom/100
-      const radius=car ? Math.max(1.88+.77*T.MathUtils.smoothstep(pose.pitch,15,63),2.99/camera.aspect) : (scent ? 3.01 : 3.8)/Math.min(1,camera.aspect)
+      const radius=car ? 1.43*Math.max(1.79+.86*T.MathUtils.smoothstep(pose.pitch,15,63),2.94/camera.aspect) : (scent ? 3.01 : 3.8)/Math.min(1,camera.aspect)
       camera.position.setFromSphericalCoords(radius*pose.distance,
         T.MathUtils.degToRad(90-(scent ? pose.pitch*.73 : pose.pitch)),T.MathUtils.degToRad(pose.yaw))
       camera.lookAt(0,0,0)
@@ -166,6 +169,7 @@ export async function createStage(canvas: HTMLCanvasElement, file: File | null, 
       render()
     }
     function light(night:boolean) {
+      if(floorRig) floorRig.evening.value=night?1:0
       if(scent) scent.night.value=night?1:0
       scene.environmentIntensity=night ? .36 : scent ? 1.35 : 1
       key.intensity=night ? 1 : 1.7

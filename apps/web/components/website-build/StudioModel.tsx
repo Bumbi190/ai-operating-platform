@@ -16,11 +16,11 @@ export function StudioModel({value,disabled,onChange}:Props) {
   const [file,setFile]=useState<File|null>(null)
   const [state,setState]=useState<'loading'|'ready'|'error'>('loading')
   const [error,setError]=useState('')
-  const [turn,rotate]=useState(18)
+  const [turn,rotate]=useState(0)
   const [zoom,setZoom]=useState(100)
   const [animated,setAnimated]=useState(false)
   const [scroll,setScroll]=useState(false)
-  const [demo,setDemo]=useState<'car'|'bottle'>('bottle')
+  const [demo,setDemo]=useState<'car'|'bottle'>('car')
   const [slots,setSlots]=useState<string[]>([])
   const [slot,setSlot]=useState(0)
   const [looks,setLooks]=useState<number[]>([])
@@ -38,7 +38,7 @@ export function StudioModel({value,disabled,onChange}:Props) {
     function fail() {
       if (signal.aborted) return
       setState('error')
-      setError(file ? 'Kunde inte visa modellen. Prova en okomprimerad GLB 2.0 med inbäddade bilder eller kontrollera WebGL 2.' : '3D-visningen kräver WebGL 2. Prova en annan webbläsare.')
+      setError(!file && demo==='car' ? 'Bilen kunde inte laddas. Kontrollera anslutningen och stödet för WebGL 2.' : file ? 'Kunde inte visa modellen. Prova en okomprimerad GLB 2.0 med inbäddade bilder eller kontrollera WebGL 2.' : 'Kunde inte öppna 3D-vyn. Kontrollera WebGL 2 och försök igen.')
     }
     node.addEventListener('webglcontextlost',fail)
     import('@/lib/website-build/studio/model-stage').then(async ({createStage})=>{
@@ -140,7 +140,11 @@ export function StudioModel({value,disabled,onChange}:Props) {
       {scroll && <div className={styles.distance} aria-hidden="true"/>}
     </div>
     {scroll && <p>Skrolla i modellrutan för att vrida ett varv.</p>}
-    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Nova GT · Konceptbil':'Ambre · Eau de parfum')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
+    <p role="status">{ready ? (file?.name ?? (demo==='car'?'Car Concept · GT':'Ambre · Eau de parfum')) + (animated?' · Klipp 1':'') : state==='loading'?'Läser modell…':'Visning saknas'}</p>
+    {!file && demo==='car' && <details><summary>Om bilmodellen</summary>
+      <p><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noreferrer">Car Concept</a> av Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH.
+      {' '}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Komprimerad för webben med anpassat ljus och material. Logotyper tillhör Khronos Group.</p>
+    </details>}
     {error && <p role="alert">{error}</p>}
     <div className={styles.actions}>
       <button type="button" disabled={!ready} aria-pressed={scroll} onClick={()=>{rotate(0);setScroll(!scroll)}}>

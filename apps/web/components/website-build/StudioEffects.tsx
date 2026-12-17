@@ -1,0 +1,50 @@
+'use client'
+
+import {useRef, useState} from 'react'
+import {appendEffect, effects, keyframes, stylesheet, type Effect} from '@/lib/website-build/studio/effects'
+import styles from './StudioEffects.module.css'
+
+type Props = {value: string; disabled: boolean; onChange: (text: string) => void}
+
+export function StudioEffects({value, disabled, onChange}: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [effect, select] = useState<Effect>(effects[0])
+  const [progress, seek] = useState(45)
+  const css = stylesheet(effect)
+  const motion = {
+    animationName: 'os-' + effect.id,
+    animationDelay: '-' + progress / 100 + 's',
+    animationTimingFunction: effect.id === 'jump' ? 'ease-in-out' : 'linear',
+  }
+  return <>
+    <button type="button" aria-haspopup="dialog" disabled={disabled}
+      onClick={() => dialog.current?.showModal()}>Effekter</button>
+    <dialog ref={dialog} className={styles.library} aria-label="Effektbibliotek">
+      <style>{keyframes(effect)}</style>
+      <header><strong>Effektbibliotek</strong>
+        <button type="button" onClick={() => dialog.current?.close()}>Stäng</button>
+      </header>
+      <div className={styles.options}>
+        {effects.map(item => <button key={item.id} type="button" aria-pressed={effect.id === item.id}
+          onClick={() => select(item)}>{item.title}</button>)}
+      </div>
+      <div className={styles.stage} aria-hidden="true">
+        {effect.id === 'fill'
+          ? <div className={styles.cup}><div className={styles.coffee} style={motion}/></div>
+          : <div className={styles[effect.id]} style={motion}>{effect.id === 'travel' ? 'O / S' : ''}</div>}
+      </div>
+      <label>Förlopp · {progress} %
+        <input type="range" min="0" max="100" value={progress}
+          onChange={event => seek(Number(event.target.value))}/>
+      </label>
+      <p>{effect.description}</p>
+      <details><summary>Visa CSS för kundprojekt</summary>
+        <textarea readOnly aria-label="CSS för effekten" rows={6} value={css} onFocus={e => e.currentTarget.select()}/>
+      </details>
+      <button className={styles.add} type="button" disabled={disabled || value.includes(css)}
+        onClick={() => {onChange(appendEffect(value, effect)); dialog.current?.close()}}>
+        {value.includes(css) ? 'Finns i utkastet' : 'Lägg till i utkast'}
+      </button>
+    </dialog>
+  </>
+}

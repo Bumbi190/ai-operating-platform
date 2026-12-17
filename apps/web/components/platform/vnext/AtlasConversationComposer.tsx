@@ -2,6 +2,7 @@
 import {useRef,type RefObject} from 'react'
 import {ArrowUp,Loader2,Mic,Square} from 'lucide-react'
 import {COMPOSER_HINT,COMPOSER_PLACEHOLDER,DISCLAIMER} from '@/lib/os/chat-shared'
+import {ConceptReview} from '@/components/website-build/concepts/ConceptReview'
 import {StudioEffects} from '@/components/website-build/StudioEffects'
 import styles from './AtlasChat.module.css'
 export function AtlasConversationComposer({scope,value,onChange,onSend,disabled,capturing,onVoice,onStopSpeech,inputSource='text',captureAvailable=true,captureError,inputRef,pending=false,sendDisabled=false,variant='default'}:{scope?:{operator:string;project:string};value:string;onChange:(value:string)=>void;onSend:()=>void;disabled:boolean;capturing:boolean;onVoice:()=>void;onStopSpeech:()=>void;inputSource?:'text'|'voice';captureAvailable?:boolean;captureError?:string|null;inputRef?:RefObject<HTMLTextAreaElement>;pending?:boolean;sendDisabled?:boolean;variant?:'default'|'studio'}){
@@ -19,6 +20,10 @@ export function AtlasConversationComposer({scope,value,onChange,onSend,disabled,
         field.focus()
         field.setSelectionRange(text.length,text.length)
       })
+    }}/>}
+    {variant==='studio'&&<ConceptReview key={JSON.stringify([scope?.operator,scope?.project])} disabled={disabled||pending||capturing} insert={text=>{
+      onChange(value.trim()?value+'\n\n'+text:text)
+      requestAnimationFrame(()=>ref.current?.focus())
     }}/>}
     {captureAvailable&&<><button type="button" onClick={onVoice} disabled={disabled}>{variant==='studio'&&<Mic size={14} aria-hidden/>}{capturing?'Avbryt mikrofon':'Prata med Atlas'}</button><button type="button" onClick={onStopSpeech}>{variant==='studio'&&<Square size={12} aria-hidden/>}Stoppa uppläsning</button></>}
   </div>}

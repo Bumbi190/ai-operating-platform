@@ -1,0 +1,37 @@
+.dialog,.root{background:#0b141c;color:#edf6ff;font:15px/1.5 system-ui,sans-serif;letter-spacing:normal;text-align:left;white-space:normal}
+.dialog{width:min(1260px,97vw);max-width:98vw;max-height:95dvh;padding:0;border:1px solid #415361;border-radius:16px;margin:auto;overflow:auto}
+.dialog::backdrop{background:#000b}
+.root,.root *{box-sizing:border-box}
+.root{max-width:1320px;margin:auto;padding:clamp(12px,2.4vw,36px);overflow-wrap:anywhere}
+.root h2,.root h3,.root p{margin:0}.root p{margin-block:12px}
+.root h2{font-size:clamp(22px,3vw,34px);letter-spacing:-.045em;font-weight:500;line-height:1.28}
+.root small,.meta{display:block;color:#a6bbce;font-size:12px}
+.bar,.line,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar>div,.line b{margin-right:auto}.bar small,.root a{color:#ebc690}
+.root button,.root input,.root select,.root textarea,.file{appearance:auto;background:#122330;border:1px solid #344757;padding:10px 13px;color:#ebf4ff;font:inherit;line-height:1.4;border-radius:9px;min-height:42px;width:auto;height:auto;cursor:pointer;text-align:left}
+.root textarea,.root input,.root select{display:block;width:100%;margin:7px 0 12px;cursor:auto}
+.root button:hover,.file:hover,.root button[aria-pressed=true]{background:#244153;border-color:#94cbea}
+.root button:disabled{opacity:.5}.root .file{position:relative;overflow:hidden}.root .file input{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;height:100%}.file:focus-within{outline:2px solid white}
+.root .tip{color:#b4c6d3;margin-bottom:24px;font-size:14px}.grid{display:grid;grid-template-columns:clamp(255px,26%,320px) minmax(0,1fr);gap:26px}
+.side{position:sticky;top:14px;align-self:start}.list{overflow:auto;max-height:66vh;scrollbar-width:thin}
+.list button{display:flex;width:100%;margin-bottom:5px;align-items:center;gap:12px;padding:9px;font-size:14px}
+.list img{width:44px;height:48px;object-fit:cover;border-radius:5px}
+.main{min-width:0}.main details{margin:18px 0;border-block:1px solid #304554;padding:14px 0}
+.main summary{cursor:pointer;color:#f7d8ae}.main label{display:block;margin-top:12px}.actions{margin-bottom:15px}
+.frame{container-type:inline-size;margin:12px auto}.frame[data-mobile=true]{max-width:365px}
+.hero{background:var(--base);color:var(--accent);display:flex;isolation:isolate;position:relative;overflow:hidden;min-height:49cqw}
+.hero img{position:absolute;right:0;height:100%;width:48%;object-fit:cover;z-index:-2;transition:transform .8s}
+.hero:hover img{transform:scale(1.045)}
+.copy{width:52%;display:flex;flex-direction:column;padding:4cqw;align-items:flex-start;justify-content:center}
+.copy b{font-size:2cqw;line-height:1.15;letter-spacing:-.04em}.copy small{font-size:1.25cqw;letter-spacing:.1em;text-transform:uppercase;color:inherit;margin:5cqw 0 1.3cqw}
+.copy h3{font:bold 5.2cqw/1 system-ui;letter-spacing:-.06em;text-wrap:balance;color:inherit}
+.copy p{font-size:1.8cqw;line-height:1.5;margin:2.3cqw 0;color:inherit}
+.copy strong{font-size:1.6cqw;color:var(--base);background:var(--accent);padding:1.15cqw 2cqw}
+.hero[data-layout="1"] img{width:42%;height:88%;top:6%;right:5%;border-radius:49% 49% 1% 1%}
+.hero[data-layout="1"] h3{font:italic 5.7cqw/1 Georgia;letter-spacing:-.05em}
+.hero[data-layout="1"] strong{border-radius:50px}
+.hero[data-layout="2"] img{width:100%}.hero[data-layout="2"]::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#03070cf5,#03070ccb 40%,#0001);z-index:-1}
+.hero[data-layout="2"] .copy{color:white;width:61%}.hero[data-layout="2"] h3{font:5.7cqw/.98 Georgia}
+@container(max-width:540px){.hero{flex-direction:column-reverse}.hero img,.hero[data-layout="1"] img{position:static;width:100%;height:64cqw;border-radius:0}.hero .copy,.hero[data-layout="2"] .copy{width:100%;padding:6cqw}.copy b{font-size:5cqw}.copy small{font-size:3cqw}.hero .copy h3{font-size:10cqw}.copy p,.copy strong{font-size:4cqw;margin:3cqw 0}.copy strong{padding:3cqw}.hero[data-layout="2"]::before{background:#07121c}}
+@media(max-width:800px){.grid{display:block}.side{position:static}.list{display:flex;gap:6px;max-height:none;margin-bottom:15px}.list button{min-width:205px}.root{font-size:14px}.root input,.root textarea,.root select{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.hero:hover img{transform:none}}

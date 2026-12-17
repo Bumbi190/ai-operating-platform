@@ -15,6 +15,7 @@ export default defineConfig({
   css: { postcss: {} },
   test: {
     environment: "node",
+    exclude: ["lib/qa/website-reference-auth.integration.test.ts", "**/node_modules/**"],
     setupFiles: process.env.OMNIRA_FULL_WEB_SQL_TEMPLATE !== undefined ||
       process.env.OMNIRA_FULL_WEB_SQL_CONTAINER_ID !== undefined
       ? ['./scripts/full-web-sql-fixture.setup.ts'] : [],

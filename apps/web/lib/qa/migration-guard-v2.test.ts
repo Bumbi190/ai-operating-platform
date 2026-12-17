@@ -613,7 +613,7 @@ it('requires the campaign rollout and reconciled native claim migration without 
  }
 })
 
-it('matches the actual Nov1 post-apply ledger while refusing the genuine pre-apply set',async()=>{
+it('preserves the Nov1 ledger as historical evidence and refuses its now-incomplete set',async()=>{
  const {default:evidence}=await import('../../../../docs/validation/nova-campaign-schema-20261101.json')
  expect(evidence.ledger_names).toHaveLength(192)
  expect(evidence.migration.version).toBe('20261101062748')
@@ -621,6 +621,33 @@ it('matches the actual Nov1 post-apply ledger while refusing the genuine pre-app
  expect(()=>evaluateAppliedMigrationLedger([...evidence.ledger_names,...POSTHOG_RELEASE_MIGRATIONS, WEBBUILDER_PROSPECTS_MIGRATION],repositoryState)).toThrow(/office_visit_sessions/)
  expect(()=>evaluateAppliedMigrationLedger(evidence.ledger_names.filter(n=>n!=='social_campaign_preparation'),repositoryState)).toThrow(/social_campaign_preparation/)
 })
+
+it('keeps the proposed total allowance enforced and the actual195-name capture blocked',()=>{
+ const observed=JSON.parse(readFileSync(resolve(__dirname,'../../../../docs/verification/2026-11-04-web-studio-initial-send-observation.json'),'utf8')).migration_names as string[]
+ expect(observed).toHaveLength(195)
+ expect(observed).not.toContain('project_total_allowance')
+ expect(repositoryState.enforcedNames).toContain('project_total_allowance')
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain('project_total_allowance')
+ expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain('project_total_allowance')
+ expect(()=>evaluateAppliedMigrationLedger(observed,repositoryState)).toThrow(/project_total_allowance/)
+ expect(()=>evaluateAppliedMigrationLedger([...observed,'project_total_allowance'],repositoryState)).toThrow(/posthog_approved_read/)
+})
+
+
+it('matches the independently observed PostHog statement and enforces its actual197-name ledger',()=>{
+ const evidence=JSON.parse(readFileSync(resolve(__dirname,'../../../../docs/verification/web-studio/2026-11-04-posthog-ledger-observation.json'),'utf8'))
+ const name='posthog_approved_read'
+ expect(evidence.migrationNames).toHaveLength(197)
+ const bytes=readFileSync(resolve(CANONICAL_DIR,'20261104135920_posthog_approved_read.sql'))
+ expect(createHash('sha256').update(bytes).digest('hex')).toBe(evidence.migration.statementSha256)
+ expect(evidence.migration.statementSha256).toBe('c40c2a05a06e09beea1667665d4b7aa43a4813bf1c4215a6d03354260d3d242b')
+ expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+ expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+ expect(()=>evaluateAppliedMigrationLedger(evidence.migrationNames,repositoryState)).toThrow(/webbuilder_prospects/)
+ expect(()=>evaluateAppliedMigrationLedger(evidence.migrationNames.filter((n:string)=>n!==name),repositoryState)).toThrow(/posthog_approved_read/)
+ expect(()=>evaluateAppliedMigrationLedger([...evidence.migrationNames,name],repositoryState)).toThrow(/duplicate/)
+})
+
 
 it('enforces PostHog and the four source-reconciled applied migrations',()=>{
  for(const name of ['posthog_approved_read','handlarborsen_scb_live_preview_candidates','project_total_allowance','sales_editorial_only_drafts','sales_initial_sending']){

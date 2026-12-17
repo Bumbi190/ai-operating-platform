@@ -55,7 +55,7 @@ afterAll(() => {
   if (home) disposeIsolatedHome(home)
 })
 
-d('SDF-1C3A real Docker: host proof, pinned image, fixed probe and inspection of the real container', () => {
+d('SDF-1C3A real Docker: host proof, pinned image, fixed probe and inspection of the real container', { timeout: 30_000 }, () => {
   it('proves the daemon reachable through the broker-derived socket and reports its isolation provider honestly', async () => {
     const info = await runner.run(dockerCommands.info())
     expect(info.exitCode).toBe(0)

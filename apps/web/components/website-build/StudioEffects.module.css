@@ -1,0 +1,85 @@
+.library {
+  box-sizing:border-box; width:min(30rem,94vw); max-height:88dvh; overflow:auto;
+  margin:auto; padding:1.15rem; color:#edf6ff; background:#101923;
+  border:1px solid #394957; border-radius:1.2rem; font:400 .9rem/1.45 system-ui;
+  text-align:left; white-space:normal; overscroll-behavior:contain;
+}
+.library::backdrop {background:#030813b8}
+.library header {display:flex; align-items:center; justify-content:space-between; font-size:1.05rem}
+.options {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; margin:.8rem 0}
+dialog.library[open] button {
+  justify-content:center; min-height:42px; padding:.45rem; color:#e7f2ff;
+  background:#1f2c3b; border:1px solid #425264; border-radius:.6rem; font:500 .84rem system-ui;
+}
+dialog.library[open] button[aria-pressed=true] {border-color:#71dfef;color:#97f4ff}
+dialog.library[open] button.add {width:100%;margin-top:1rem;background:#98edff;color:#092332}
+.library button:disabled {opacity:.6}
+.library summary {cursor:pointer;color:#a6eafa}
+.library input,.library textarea {display:block;width:100%;accent-color:#98edff;margin-top:.5rem}
+.library textarea {background:#071019;color:#ddf6ff;font: .8rem/1.5 monospace}
+.stage {
+  display:grid;place-items:center;overflow:hidden;height:10rem;border-radius:.85rem;margin-bottom:.75rem;
+  background:radial-gradient(ellipse at 50% 110%,#407480,#122330 70%);
+}
+.travel,.coffee,.jump,.reveal {animation-duration:1s;animation-fill-mode:both;animation-play-state:paused}
+.travel {
+  width:min(30%,5rem);height:5.8rem;border-radius:20% 20% 12% 12%;
+  display:grid;place-items:center;color:#fff4ce;font:600 .92rem Georgia;
+  background:linear-gradient(95deg,#583612,#ba7e47 18%,#754125 55%,#3e2218);
+  box-shadow:0 -12px 0 -4px #d5b170,0 12px 16px #0015;
+}
+.cup {width:6rem;height:5rem;border:5px solid #fff3da;border-radius:4px 4px 28px 28px;position:relative}
+.cup::after {content:"";position:absolute;left:100%;top:10%;width:1.6rem;height:60%;border:5px solid #fff3da;border-radius:0 50% 50% 0}
+.coffee {height:100%;border-radius:0 0 21px 21px;background:linear-gradient(#efb875 10%,#8c461b 12%,#361608)}
+.jump {width:4rem;height:4rem;border-radius:52% 52% 42% 42%;margin-top:3rem;transform-origin:center bottom;
+  background:radial-gradient(circle at 38% 45%,#102134 5%,transparent 6%),radial-gradient(circle at 67% 45%,#102134 5%,transparent 6%),linear-gradient(125deg,#fffca1,#ff8f49)}
+.reveal {width:100%;height:100%;background:linear-gradient(151deg,transparent 58%,#183341 58%),linear-gradient(205deg,transparent 60%,#31546b 60%),radial-gradient(circle at 55% 40%,#fff5b0 10%,transparent 10.5%),linear-gradient(#ce735f,#ffcf92)}
+.options > button:nth-child(5) {grid-column:1/-1}
+.model p {margin:.6rem 0;color:#c4d2df;font-size:.81rem;overflow-wrap:anywhere}
+.model p[role=alert] {color:#ffd2af}
+.model label {display:block;margin-top:.7rem}
+.model input[type=file] {max-width:100%;font-size:.8rem}
+.viewport {height:clamp(170px,32dvh,290px);border-radius:.85rem;overflow:hidden;background:radial-gradient(ellipse at 50% 80%,#557285,#162837 68%,#101e29)}
+.viewport[data-scroll=true] {overflow-y:auto;overscroll-behavior:contain}
+.viewport canvas {display:block;position:sticky;top:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.viewport[data-scroll=true] canvas {cursor:ns-resize}
+.distance {height:240%}
+.model .file {cursor:pointer;border:1px dashed #6e9bac;border-radius:.65rem;text-align:center;padding:.65rem;color:#a6eafa;position:relative}
+.model .file:focus-within {outline:2px solid #98edff}
+.model .file input {position:absolute;inset:0;height:100%;margin:0;cursor:pointer;opacity:0}
+@media (max-width:480px) {
+  .viewport {height:clamp(155px,26dvh,230px)}
+  .model .options {margin:.4rem 0}
+}
+.library[data-showroom=true] {width:min(970px,96vw);padding:clamp(.75rem,2vw,1.5rem);background:#101820}
+.sources,.views,.swatches {display:flex;gap:.32rem;align-items:center}
+.sources {margin:.8rem 0}
+.sources button,.sources .file,.views button {flex:1}
+.sources .file {margin:0;padding:.6rem 0;font-size:.84rem}
+.layout {display:grid;grid-template-columns: minmax(0,1.9fr) minmax(285px,1fr);gap:1.2rem}
+.left,.controls {min-width:0}
+.left .viewport {height:clamp(280px,44dvh,430px);background:radial-gradient(ellipse at 50% 77%,#526372,transparent 58%),linear-gradient(180deg,#0b1118,#263748 49%,#475768 52%,#1a2631)}
+.controls select {display:block;width:100%;margin:.35rem 0;background:#1f2c3b;border:1px solid #425264;border-radius:.5rem;color:white;padding:.65rem}
+.views {display:grid;grid-template-columns:repeat(3,1fr);margin-top:.45rem}
+dialog.library[open] .views button {font-size:.77rem;padding:.25rem}
+dialog.library[open] .swatches button {padding:3px;flex:1;min-width:0;display:grid;place-items:center}
+.swatches span {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:1.15rem;background-image:linear-gradient(140deg,#ffffff77,transparent 48%,#0004)}
+@media(max-width:760px){
+  .layout {display:block}
+  .left .viewport {height:clamp(175px,28dvh,320px)}
+  .views {display:flex;flex-wrap:wrap}
+  .views button {min-width:74px}
+  .library[data-showroom=true] {max-height:96dvh}
+}
+.actions {display:grid;grid-template-columns:repeat(3,1fr);gap:.3rem;margin-bottom:.75rem}
+dialog.library[open] .actions button {padding:.25rem;font-size:.78rem}
+.left .viewport[data-night=true] {background:radial-gradient(ellipse at 30% 48%,#674238,transparent 55%),linear-gradient(180deg,#040911 15%,#122039 48%,#263148 51%,#06090e)}
+@media(max-width:760px){.views {display:grid;grid-template-columns:repeat(3,1fr)}}
+.left .viewport[data-perfume=true] {
+  background:radial-gradient(ellipse at 32% 80%,#ffe4b1,transparent 48%),linear-gradient(115deg,#533729,#ceaa87 39%,#e0c29f 57%,#785140 92%);
+}
+.left .viewport[data-perfume=true][data-night=true] {background:radial-gradient(ellipse at 60% 75%,#c77d42,#45241a 48%,#100e12 85%)}
+.model[data-present=true] .sources,.model[data-present=true] .controls {display:none}
+.model[data-present=true] .layout {display:block;margin-top:.7rem}
+.model[data-present=true] .viewport {height:clamp(210px,55dvh,620px)}
+.model[data-present=true] .actions {margin-top:.7rem}

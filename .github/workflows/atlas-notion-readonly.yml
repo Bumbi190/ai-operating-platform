@@ -69,4 +69,6 @@ jobs:
           NODE
       - name: Typecheck entire web workspace
         working-directory: apps/web
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsc --noEmit

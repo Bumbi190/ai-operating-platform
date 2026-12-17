@@ -4,6 +4,7 @@ import {useEffect, useRef, useState} from 'react'
 import {maxModelBytes, modelBrief} from '@/lib/website-build/studio/model-preview'
 import {finishes,shots,lookBrief} from '@/lib/website-build/studio/showroom'
 import type {createStage} from '@/lib/website-build/studio/model-stage'
+import {cloudScene} from '@/lib/website-build/studio/cloud-showroom'
 import {localScene,type LocalScene,type StudioScope} from '@/lib/website-build/studio/local-showroom'
 import styles from './StudioEffects.module.css'
 
@@ -118,21 +119,24 @@ export function StudioModel({scope,value,disabled,onChange}:Props) {
     reload(n=>n+1)
   }
 
-  async function local(action:'save'|'load'|'delete'){
+  async function local(action:'save'|'load'|'delete',cloud=false){
+    const store=cloud?cloudScene:localScene
     if(!scope || pending || disabled) return
-    if(action==='delete' && !window.confirm('Ta bort projektets lokala kopia från den här webbläsaren?'))return
+    if(cloud && action==='save' && !window.confirm('Ladda upp modellen och vyn till ditt privata Omnira-projekt? Det ersätter projektets molnkopia. Inget publiceras.'))return
+    if(cloud && action==='delete' && !window.confirm('Ta bort projektets privata molnkopia? Den lokala kopian behålls.'))return
+    if(!cloud && action==='delete' && !window.confirm('Ta bort projektets lokala kopia från den här webbläsaren?'))return
     setPending(true)
     setNotice('')
     try {
       if(action==='load'){
-        const saved=await localScene(scope)
+        const saved=await store(scope)
         if(saved) open(saved.file,saved.demo,saved)
-        else setNotice('Ingen lokal kopia för projektet i den här webbläsaren.')
+        else setNotice(cloud?'Ingen molnkopia för projektet.':'Ingen lokal kopia för projektet i den här webbläsaren.')
       } else {
-        await localScene(scope,action==='delete'?null:{file,demo,turn,zoom,looks,shot,night})
-        setNotice(action==='delete'?'Lokal kopia borttagen.':'Projektets vy är sparad i den här webbläsaren.')
+        await store(scope,action==='delete'?null:{file,demo,turn,zoom,looks,shot,night})
+        setNotice(cloud?(action==='delete'?'Molnkopian borttagen.':'Sparad privat i Omnira. Inget har publicerats.'):action==='delete'?'Lokal kopia borttagen.':'Projektets vy är sparad i den här webbläsaren.')
       }
-    } catch {setNotice('Lokal lagring misslyckades. Kontrollera ledigt utrymme och webbläsarens inställningar.')}
+    } catch {setNotice(cloud?'Kunde inte nå molnkopian. Kontrollera projektåtkomst och anslutning. Den lokala vyn finns kvar.':'Lokal lagring misslyckades. Kontrollera ledigt utrymme och webbläsarens inställningar.')}
     finally {setPending(false)}
   }
 
@@ -241,6 +245,16 @@ export function StudioModel({scope,value,disabled,onChange}:Props) {
         <button type="button" disabled={disabled||pending||tour} onClick={()=>void local('load')}>Öppna sparad vy</button>
         <button type="button" disabled={disabled||pending} onClick={()=>void local('delete')}>Ta bort kopia</button>
       </div>
+      <details>
+        <summary>Privat molnkopia i Omnira</summary>
+        <p>En kopia per projekt. Modellen och inställningarna laddas upp när du sparar. Inget visas på kundens webbplats.</p>
+        <div className={styles.actions}>
+          <button type="button" disabled={disabled||pending||!ready||tour} onClick={()=>void local('save',true)}>Spara i Omnira</button>
+          <button type="button" disabled={disabled||pending||tour} onClick={()=>void local('load',true)}>Öppna molnkopia</button>
+          <button type="button" disabled={disabled||pending} onClick={()=>void local('delete',true)}>Ta bort molnkopia</button>
+        </div>
+      </details>
+      {pending && <p role="status">Arbetar med projektets kopia…</p>}
       {notice && <p role="status">{notice}</p>}
     </>}
     <button type="button" className={styles.add} disabled={disabled||!ready||value.includes(brief)}

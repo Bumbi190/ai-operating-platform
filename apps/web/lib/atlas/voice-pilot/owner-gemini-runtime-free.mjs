@@ -13,6 +13,13 @@ export function runtimeFreeConfig(env){
  if(!uuid.test(owner??'')||!provider.test(wif??'')||account!==SA||!keyName.test(key??''))return null
  return {owner:owner.toLowerCase(),wif,account,key}
 }
+// Separate production opt-in. The previous trial or a client query cannot unlock reuse.
+export function runtimeAssistantConfig(env){
+ if(env?.ATLAS_GEMINI_RUNTIME_ASSIST!=='owner-v1'||env.ATLAS_GEMINI_RUNTIME_PAID_DEMO!=='1')return null
+ const base=runtimeFreeConfig({...env,ATLAS_GEMINI_RUNTIME_FREE:'1'})
+ const billingAccount=env.ATLAS_GEMINI_RUNTIME_PAID_BILLING_ACCOUNT??''
+ return base&&/^billingAccounts\/[A-Z0-9]{6}(?:-[A-Z0-9]{6}){2}$/i.test(billingAccount)?{...base,billingAccount}:null
+}
 export function runtimePaidDemoConfig(env,now=Date.now()){
  if(env?.ATLAS_GEMINI_RUNTIME_PAID_DEMO!=='1')return null
  const base=runtimeFreeConfig({...env,ATLAS_GEMINI_RUNTIME_FREE:'1'})

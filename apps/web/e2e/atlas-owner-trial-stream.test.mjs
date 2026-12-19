@@ -66,6 +66,43 @@ test('an audio-only trial crosses 3 min and 25 turns, then hangs up on manual cl
     await limited.done
     assert.equal(limited.provider.readyState,3)
     assert.equal(limited.client.code,1008)
+    // Real WebSocket handler with a synthetic browser and Gemini provider.
+    const live=start(true,{system:{memory:true,projects:async()=>[{slug:'demo',name:'Demo'}],
+      status:async()=>null,recall:async()=>({matches:[]})}})
+    const input=msg=>live.client.emit('message',Buffer.from(JSON.stringify(msg)),false)
+    const providerMessage=m=>live.provider.emit('message',Buffer.from(JSON.stringify(m)))
+    const events=[]
+    live.client.send=(data,{binary})=>{if(!binary)events.push(JSON.parse(data))}
+    live.provider.emit('open')
+    assert.equal(live.provider.sent[0].setup.tools[0].functionDeclarations.length,6)
+    providerMessage({setupComplete:{}})
+    providerMessage({serverContent:{turnComplete:true}})
+    live.client.emit('message',chunk,true)
+    const jpeg=Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(40),Buffer.from([255,217])]).toString('base64')
+    input({type:'screen',jpeg})
+    assert.deepEqual(live.provider.sent.at(-1),{realtimeInput:{video:{data:jpeg,mimeType:'image/jpeg'}}})
+    providerMessage({toolCall:{functionCalls:[{id:'one',name:'open_view',args:{view:'project',project:'demo'}}]}})
+    await new Promise(resolve=>setImmediate(resolve))
+    const nav=events.at(-1)
+    assert.equal(nav.type,'navigate')
+    assert.equal(nav.slug,'demo')
+    assert.equal(live.provider.sent.some(x=>x.toolResponse),false)
+    input({type:'tool-result',token:nav.token,ok:true})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.deepEqual(live.provider.sent.at(-1).toolResponse.functionResponses,[{id:'one',name:'open_view',response:{ok:true}}])
+    providerMessage({serverContent:{turnComplete:true}})
+    t.mock.timers.tick(200000)
+    assert.equal(live.provider.readyState,1)
+    input({type:'screen',jpeg:null})
+    live.client.emit('close')
+    await live.done
+    assert.equal(live.client.code,1000)
+    const audioOnly=start(true)
+    audioOnly.provider.emit('open')
+    audioOnly.provider.emit('message',Buffer.from(JSON.stringify({setupComplete:{}})))
+    audioOnly.client.emit('message',Buffer.from(JSON.stringify({type:'screen',jpeg})),false)
+    await audioOnly.done
+    assert.equal(audioOnly.client.code,1008)
     const stop=start(true)
     stop.abort.abort()
     await stop.done

@@ -13,7 +13,8 @@ import {
 import { OPERATOR_NAME } from '@/lib/atlas/identity'
 import { AtlasFace } from './AtlasFace'
 import { AtlasResponseMarkdown } from './AtlasResponseMarkdown'
-import { AtlasProjectVoice } from './AtlasProjectVoice'
+import { AtlasProjectVoice, AtlasProjectVoiceButton } from './AtlasProjectVoice'
+import { useLivePanel } from './AtlasLiveHost'
 import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
 import styles from './AtlasHomeVNext.module.css'
 
@@ -42,7 +43,9 @@ function AtlasAudioLevelBridge({ target, override }: { target: RefObject<HTMLEle
  */
 export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = false, geminiOwnerPreview = false }: { readOnly?: boolean; voiceHref?: string; projectVoice?: boolean; geminiOwnerPreview?: boolean }) {
   const atlas = useAtlas()
-  const [localActive,setLocalActive]=useState(false)
+  const host = useLivePanel()
+  const [localPanel,setLocalActive]=useState(false)
+  const localActive = localPanel || !!host?.active
   const [geminiActive,setGeminiActive]=useState(false)
   const showGeminiTrial=geminiOwnerPreview && !readOnly
   const searchParams = useSearchParams()
@@ -195,7 +198,16 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
       </div>
 
       <div className={styles.dialogue} aria-live="polite">
-        {unified && <AtlasProjectVoice trigger={launch} gemini={showGeminiTrial} onActive={active=>{if(active)atlas.deactivate();setLocalActive(active)}} />}
+        {unified && (host && showGeminiTrial ? (
+          <AtlasProjectVoiceButton trigger={launch} onClick={host.launch} />
+        ) : (
+          <AtlasProjectVoice
+            trigger={launch}
+            gemini={showGeminiTrial}
+            onActive={active => { if (active) atlas.deactivate(); setLocalActive(active) }}
+            onOpenProject={async slug => { atlas.openWorkspace('/projects/' + encodeURIComponent(slug)); return true }}
+          />
+        ))}
         {!unified && showGeminiTrial && !localActive && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
         {!readOnly && voicePending ? (
           <p className={styles.runtimeDetail} role="status">Väntar på mikrofonen. Tillåt mikrofonåtkomst om webbläsaren frågar, eller avbryt röststarten för att skriva.</p>

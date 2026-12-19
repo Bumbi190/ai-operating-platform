@@ -1,3 +1,4 @@
+import { createSystemTools, systemSetup, type OwnerSystem } from './live-system-tools'
 import { liveProjectTools, projectLiveSetup, type ProjectReader } from './project-live-tools'
 import type { RawData, WebSocket as BrowserSocket } from 'ws'
 import WebSocket from 'ws'
@@ -11,19 +12,19 @@ const voiceTrialInstruction = [
 ].join(' ')
 
 /** One authenticated voice-only provider stream. No browser page or arbitrary text inputs. */
-export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:number|null,signal:AbortSignal,{model='gemini-3.1-flash-live-preview',phone=false,read,singleTrial=false}:{singleTrial?:boolean;read?:ProjectReader;model?:'gemini-3.1-flash-live-preview'|'gemini-3.8-live',phone?:boolean}={}){
+export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:number|null,signal:AbortSignal,{model='gemini-3.1-flash-live-preview',phone=false,read,singleTrial=false,system}:{system?:OwnerSystem;singleTrial?:boolean;read?:ProjectReader;model?:'gemini-3.1-flash-live-preview'|'gemini-3.8-live',phone?:boolean}={}){
  return new Promise<void>(resolve=>{
   const started=Date.now()
   const ms=deadline===null?null:Math.min(45000,deadline-started)
   // 16 kHz mono PCM16, with two seconds of scheduling jitter. No fixed trial byte budget.
   const inputLimit=()=>singleTrial?(Date.now()-started+2000)*32:1440000
-  const usage={reports:0,prompt:0,response:0,thoughts:0}
+  const usage={reports:0,prompt:0,response:0,thoughts:0,inAudio:0,inText:0,inVideo:0,outAudio:0,outText:0}
   const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:0
   const invalid=singleTrial ? (!phone||!!read||deadline!==null) : (ms===null||!Number.isFinite(ms)||ms<=0)
-  if(invalid||signal.aborted||browser.readyState!==1){browser.close(1008);resolve();return}
+  if((system&&!singleTrial)||invalid||signal.aborted||browser.readyState!==1){browser.close(1008);resolve();return}
   const link='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
   const upstream=new WebSocket(link,{headers:{'x-goog-api-key':key},maxPayload:524288,handshakeTimeout:8000,followRedirects:false})
-  const tools=phone && read ? liveProjectTools(read,signal) : null
+  const projectTools=phone && read ? liveProjectTools(read,signal) : null
   let ready=false,done=false,inBytes=0,outBytes=0,turns=0,interruptions=0,turnInput=0,flushes=0,greeting=false
   let greetingDeadline:ReturnType<typeof setTimeout>|undefined
   const timer=ms===null?undefined:setTimeout(()=>end(1000),ms)
@@ -31,10 +32,20 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   const event=(type:string)=>{
    if(browser.readyState===1)try{browser.send(JSON.stringify({type}),{binary:false})}catch{end(1011)}
   }
+  let lastVideoAt=0
+  const systemTools=system?createSystemTools(system,signal,message=>{
+   if(done||browser.readyState!==1||signal.aborted)throw new Error('call_ended')
+   browser.send(JSON.stringify(message),{binary:false})
+  },jpeg=>{
+   if(done||!ready||greeting||signal.aborted||upstream.readyState!==1||upstream.bufferedAmount>32768)return
+   lastVideoAt=Date.now()
+   upstream.send(JSON.stringify({realtimeInput:{video:{mimeType:'image/jpeg',data:jpeg}}}))
+  }):null
+  const tools=systemTools??projectTools
   function end(code:number){
    if(done)return
    done=true;tools?.cancel();clearTimeout(timer);clearTimeout(greetingDeadline);signal.removeEventListener('abort',abort)
-   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,usage}:{})})
+   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,system:!!system,screen:!!lastVideoAt,usage}:{})})
    browser.off('message',onMic)
    try{if(upstream.readyState===0||upstream.readyState===1)upstream.terminate()}catch{}
    try{if(browser.readyState===1)browser.close(code)}catch{}
@@ -48,7 +59,10 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
    if(!ready||done||(deadline!==null&&Date.now()>=deadline)){end(1008);return}
    const data=Array.isArray(raw)?Buffer.concat(raw):Buffer.from(raw as ArrayBuffer)
    if(!binary){
-    if(!phone||!ownerCallControl(data)){end(1008);return}
+    if(!phone||!ownerCallControl(data)){
+     if(systemTools?.control(data))return
+     end(1008);return
+    }
     if(greeting||!mayFlushVoiceTurn(turnInput,flushes,singleTrial))return
     if(upstream.bufferedAmount>131072){end(1008);return}
     flushes++;turnInput=0
@@ -56,7 +70,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
     return
    }
    if(greeting)return
-   if(data.length<2||data.length%2!==0||data.length>6400||inBytes+data.length>inputLimit()||upstream.bufferedAmount>131072){end(1008);return}
+   if(data.length<2||data.length%2!==0||data.length>6400||inBytes+data.length>inputLimit()||upstream.bufferedAmount>(systemTools?327680:131072)){end(1008);return}
    inBytes+=data.length;turnInput+=data.length
    try{upstream.send(JSON.stringify({realtimeInput:{audio:{data:data.toString('base64'),mimeType:'audio/pcm;rate=16000'}}}))}catch{end(1011)}
   }
@@ -67,7 +81,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(tools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?1536:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(system ? systemSetup(system.memory) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return
@@ -84,6 +98,12 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
       usage.prompt+=count(u.promptTokenCount)
       usage.response+=count(u.responseTokenCount)
       usage.thoughts+=count(u.thoughtsTokenCount)
+      const by=(a:unknown,m:string)=>Array.isArray(a)?count(a.find(x=>x?.modality===m)?.tokenCount):0
+      usage.inAudio+=by(u.promptTokensDetails,'AUDIO')
+      usage.inText+=by(u.promptTokensDetails,'TEXT')
+      usage.inVideo+=by(u.promptTokensDetails,'VIDEO')+by(u.promptTokensDetails,'IMAGE')
+      usage.outAudio+=by(u.responseTokensDetails,'AUDIO')
+      usage.outText+=by(u.responseTokensDetails,'TEXT')
      }
      if(m.toolCallCancellation){
        tools?.cancel(m.toolCallCancellation.ids)

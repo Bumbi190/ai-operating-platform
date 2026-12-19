@@ -2,6 +2,7 @@ export type RuntimeFreeConfig = {owner:string;wif:string;account:string;key:stri
 export type RuntimePaidDemoConfig = RuntimeFreeConfig & {billingAccount:string;start:number;until:number;trialId?:string}
 export type RuntimeFreeGrant = {id:string;userId:string;until:number}
 export function runtimeFreeConfig(env:Record<string,string|undefined>): RuntimeFreeConfig|null
+export function runtimeAssistantConfig(env:Record<string,string|undefined>): (RuntimeFreeConfig & {billingAccount:string})|null
 export function runtimePaidDemoConfig(env:Record<string,string|undefined>,now?:number):RuntimePaidDemoConfig|null
 export function openVerifiedVoiceTrial(input:{
  config:RuntimePaidDemoConfig|null;verify:()=>Promise<string|null>

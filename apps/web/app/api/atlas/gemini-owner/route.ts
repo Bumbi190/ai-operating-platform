@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const paid=runtimePaidDemoConfig(process.env)
   const free=paid?null:runtimeFreeConfig(process.env)
   const runtime=paid??free
-  if (paid) {
+  if (paid && !paid.trialId) {
     const availability = await paidDemoAvailability(paid)
     if (availability !== 'available') {
       return Response.json({mode:'owner-preview',paidDemo:true,durationSeconds:45,grantConfigured:false,availability,providerConnected:false,pageAccess:false},{headers})
@@ -27,5 +27,5 @@ export async function GET(request: Request) {
   const grantConfigured=runtime
     ? await canVerifyAtlasRuntimeFreeProvider(runtime,request.signal)
     : Boolean(resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID))
-  return Response.json({ ...(oneShot?{durationSeconds:paid?45:15}:{}), ...(free?{freeOnly:true}:{}), ...(paid?{paidDemo:true}:{}), mode: 'owner-preview', voice: 'Charon', providerConnected: false, grantConfigured, pageAccess: false }, { headers })
+  return Response.json({ ...(oneShot&&!paid?.trialId?{durationSeconds:paid?45:15}:{}), ...(free?{freeOnly:true}:{}), ...(paid?{paidDemo:true}:{}), ...(paid?.trialId?{singleTrial:true}:{}), mode: 'owner-preview', voice: 'Charon', providerConnected: false, grantConfigured, pageAccess: false }, { headers })
 }

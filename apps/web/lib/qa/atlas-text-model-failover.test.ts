@@ -31,6 +31,7 @@ beforeEach(()=>{
   vi.clearAllMocks()
   vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED','true')
   vi.stubEnv('H1_SPEND_GATE','1')
+  vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED','true')
   vi.stubEnv('OPENAI_API_KEY','synthetic')
   vi.stubEnv('ANTHROPIC_API_KEY','synthetic-primary')
   vi.stubEnv('MEDIA_NEWS_ANTHROPIC_AUTH_FALLBACK_ENABLED','false')
@@ -138,4 +139,60 @@ describe('governed Atlas model failover, operator opt-in',()=>{
    mocks.openai.mockResolvedValue({choices:[{finish_reason:'length',message:{content:'partial JSON'}}]})
    await expect(getMediaTextClient(briefing).messages.create(input)).rejects.toThrow('MEDIA_TEXT_FALLBACK_INCOMPLETE')
  })
+})
+
+describe('The Prompt independent editorial rewrite', () => {
+  const rewriter = {
+    project: { projectSlug: 'ai-media-automation' },
+    execution: { context: 'AUTONOMOUS' as const, scope: projectScope({ projectSlug: 'ai-media-automation' }) },
+    agent: 'Script Writer', operation: 'Rewrite Script',
+  }
+  it('reserves one GPT rewrite after editorial rejection without dispatching Anthropic', async () => {
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input, undefined, 'the_prompt_editorial_rewrite')
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).toHaveBeenCalledWith(rewriter, expect.objectContaining({
+      model: 'gpt-5.4-mini', response_format: expect.objectContaining({ type: 'json_schema' }),
+    }))
+  })
+  it('does not dispatch on reserve refusal', async () => {
+    mocks.reserve.mockRejectedValueOnce(new Error('reserve denied'))
+    await expect(getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')).rejects.toThrow('reserve denied')
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
+  it('reserves the opted-in Prompt rewrite without enabling global model failover', async () => {
+    vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED', 'false')
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.reserve).toHaveBeenCalledWith(rewriter, 'media', input, undefined, 'the_prompt_editorial_rewrite')
+    expect(mocks.openai).toHaveBeenCalledTimes(1)
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
+  it('does not use GPT for editorial rewrites when The Prompt has not opted in', async () => {
+    vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED', 'false')
+    mocks.anthropic.mockResolvedValueOnce({ content: [{ type: 'text', text: 'primary' }] })
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.anthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.reserve).not.toHaveBeenCalled()
+  })
+
+  it('preserves the original writer when the feature is disabled', async () => {
+    vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED', 'false')
+    mocks.anthropic.mockResolvedValueOnce({ content: [{ type: 'text', text: 'primary' }] })
+    await getMediaTextClient(rewriter).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')
+    expect(mocks.anthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.reserve).not.toHaveBeenCalled()
+  })
+  it.each([
+    { ...rewriter, operation: 'Generate Script' },
+    { ...rewriter, project: { projectSlug: 'familje-stunden' } },
+    { ...rewriter, execution: { context: 'AUTONOMOUS' as const, scope: GLOBAL_ONLY } },
+  ])('rejects unauthorized editorial rewrite context %j', async ctx => {
+    await expect(getMediaTextClient(ctx).messages.create(input, 'prompt_script_v1', 'editorial_quality_rewrite')).rejects.toThrow()
+    expect(mocks.openai).not.toHaveBeenCalled()
+    expect(mocks.anthropic).not.toHaveBeenCalled()
+  })
 })

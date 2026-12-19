@@ -64,6 +64,18 @@ describe('shared Atlas fallback allowance: 10 SEK/day and 100 SEK/month',()=>{
     await expect(reserveAtlasFallback(ctx,'news',params)).rejects.toBeInstanceOf(AtlasReserveRefused)
     expect(rpc).not.toHaveBeenCalled()
   })
+  it('only admits a scoped editorial rewrite through the hard gate when global routing is off', async () => {
+    vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED', 'false')
+    vi.stubEnv('THE_PROMPT_EDITORIAL_REWRITE_OPENAI_ENABLED', 'true')
+    const project = { projectSlug: 'ai-media-automation' as const }
+    const rewrite = { project, execution: { context: 'AUTONOMOUS' as const, scope: { kind: 'PROJECT' as const, project } }, agent: 'Script Writer', operation: 'Rewrite Script' }
+    await expect(reserveAtlasFallback(rewrite, 'media', params, undefined, 'the_prompt_editorial_rewrite')).resolves.toBeUndefined()
+    await expect(reserveAtlasFallback(ctx, 'media', params, undefined, 'the_prompt_editorial_rewrite')).rejects.toMatchObject({reason:'disabled'})
+    vi.stubEnv('H1_SPEND_GATE','0')
+    await expect(reserveAtlasFallback(rewrite, 'media', params, undefined, 'the_prompt_editorial_rewrite')).rejects.toMatchObject({reason:'disabled'})
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses every DB budget rejection and unexpected SQL error',async()=>{
     for(const reason of ['daily_limit','monthly_limit','replay','wrong_project']){
       rpc.mockResolvedValueOnce({data:{allowed:false,reason},error:null})

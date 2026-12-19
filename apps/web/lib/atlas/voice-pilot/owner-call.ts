@@ -10,8 +10,8 @@ export function ownerCallControl(frame:Uint8Array) {
   return new TextDecoder().decode(frame)===OWNER_END_AUDIO?'audio-stream-end':null
 }
 
-export function mayFlushVoiceTurn(bytes:number,flushes:number) {
-  return bytes>=3200&&flushes<4
+export function mayFlushVoiceTurn(bytes:number,flushes:number,singleTrial=false) {
+  return bytes>=3200&&(singleTrial||flushes<4)
 }
 
 export function startOwnerRingback(ctx:AudioContext) {

@@ -14,7 +14,8 @@ import { OPERATOR_NAME } from '@/lib/atlas/identity'
 import { AtlasFace } from './AtlasFace'
 import { AtlasResponseMarkdown } from './AtlasResponseMarkdown'
 import { AtlasProjectVoice, AtlasProjectVoiceButton } from './AtlasProjectVoice'
-import { useLivePanel } from './AtlasLiveHost'
+import { useLivePanel } from './AtlasLiveContext'
+import { AtlasDialButton } from './AtlasDialButton'
 import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
 import styles from './AtlasHomeVNext.module.css'
 
@@ -50,16 +51,18 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
   const showGeminiTrial=geminiOwnerPreview && !readOnly
   const searchParams = useSearchParams()
   const unified=projectVoice&&!readOnly
+  const dial=!readOnly&&showGeminiTrial?host?.dial:undefined
   const launch=useRef<HTMLButtonElement>(null)
   const opened=useRef(false)
   const autoOpen=searchParams.get('live')==='1'
   useEffect(()=>{
-    if(!autoOpen){opened.current=false;return}
+    // A deep link may show the call button. It must never start paid audio.
+    if(dial||!autoOpen){opened.current=false;return}
     if(unified&&!opened.current&&launch.current){
       opened.current=true
       launch.current.click()
     }
-  },[unified,autoOpen])
+  },[unified,autoOpen,dial])
   const coreRef = useRef<HTMLElement>(null)
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -88,9 +91,10 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
   const previewAudio = previewAudioRaw !== null && Number.isFinite(Number(previewAudioRaw)) ? Number(previewAudioRaw) : null
   const stateDescription = ATLAS_ORB_STATE_LABELS[orbState]
 
-  function handleVoiceToggle() {
+  function handleVoiceToggle(event:{isTrusted:boolean}) {
     if (geminiActive || localActive) return
     if (readOnly) return
+    if(dial){dial(event);return}
     if(unified){launch.current?.click();return}
     if (atlas.voiceConversationAvailable) {
       // The phone always rings/hangs up; voice interruption has its own mute control.
@@ -169,7 +173,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
         className={styles.faceCore}
         onClick={handleVoiceToggle}
         disabled={readOnly || (!atlas.voiceConversationAvailable && busy && atlas.voicePhase !== 'speaking')}
-        aria-label={unified?'Öppna Atlas Live':atlas.voiceConversationAvailable ? voiceLabel
+        aria-label={dial?'Ring Atlas Live':unified?'Öppna Atlas Live':atlas.voiceConversationAvailable ? voiceLabel
           : atlas.voicePhase === 'speaking' ? 'Avbryt Atlas svar'
           : atlas.isSessionActive ? 'Avsluta Atlas röstsamtal' : 'Aktivera Atlas röst'}
         aria-describedby="atlas-state-description"
@@ -198,7 +202,8 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
       </div>
 
       <div className={styles.dialogue} aria-live="polite">
-        {unified && (host && showGeminiTrial ? (
+        {dial && host && !host.active && <AtlasDialButton dial={dial} local={host.launch} />}
+        {!dial && unified && (host && showGeminiTrial ? (
           <AtlasProjectVoiceButton trigger={launch} onClick={host.launch} />
         ) : (
           <AtlasProjectVoice
@@ -208,7 +213,7 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
             onOpenProject={async slug => { atlas.openWorkspace('/projects/' + encodeURIComponent(slug)); return true }}
           />
         ))}
-        {!unified && showGeminiTrial && !localActive && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
+        {!dial && !unified && showGeminiTrial && !localActive && <AtlasGeminiOwnerEntry onActive={active=>{if(active)atlas.deactivate();setGeminiActive(active)}} />}
         {!readOnly && voicePending ? (
           <p className={styles.runtimeDetail} role="status">Väntar på mikrofonen. Tillåt mikrofonåtkomst om webbläsaren frågar, eller avbryt röststarten för att skriva.</p>
         ) : null}
@@ -249,8 +254,8 @@ export function AtlasCommandCore({ readOnly = false, voiceHref, projectVoice = f
       </div>
 
       <form className={styles.composer} onSubmit={handleSubmit}>
-        {unified ? (
-          <button type="button" className={styles.voiceButton} onClick={handleVoiceToggle} aria-label="Öppna röstsamtal i Atlas Live"><AudioLines size={20} aria-hidden="true" /></button>
+        {unified || dial ? (
+          <button type="button" className={styles.voiceButton} onClick={handleVoiceToggle} disabled={localActive} aria-label={dial?'Ring Atlas Live med mikrofon':'Öppna röstsamtal i Atlas Live'}><AudioLines size={20} aria-hidden="true" /></button>
         ) : showGeminiTrial ? (
           <span className={styles.liveTrialComposerMarker} aria-hidden="true"><AudioLines size={20} /></span>
         ) : (

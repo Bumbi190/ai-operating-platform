@@ -81,7 +81,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?1536:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(system ? systemSetup(system.memory) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(system ? systemSetup(system.memory) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return

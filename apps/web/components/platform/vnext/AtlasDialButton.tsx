@@ -1,0 +1,44 @@
+'use client'
+
+import { useState } from 'react'
+import { Phone, Ellipsis } from 'lucide-react'
+import type { DirectDial } from './AtlasGeminiOwnerEntry'
+import css from './AtlasDirectDial.module.css'
+
+export function AtlasDialButton({ dial, local }: { dial: DirectDial['start']; local: () => void }) {
+  const [more, setMore] = useState(false)
+  return (
+    <div className={css.dial}>
+      <div className={css.row}>
+        <button type="button" className={css.start} onClick={(event) => dial(event)}>
+          <Phone size={18} aria-hidden="true" /> Starta samtal
+        </button>
+        <button
+          type="button"
+          aria-label="Fler samtalsval"
+          title="Fler samtalsval"
+          aria-expanded={more}
+          onClick={() => setMore(!more)}
+        >
+          <Ellipsis size={20} aria-hidden="true" />
+        </button>
+      </div>
+      {more ? (
+        <div className={css.options}>
+          <button type="button" onClick={(event) => dial(event, 'audio')}>
+            Ring med enbart röst
+          </button>
+          <button type="button" onClick={local}>
+            Dator och mejl lokalt på Hultgren
+          </button>
+          <small>
+            Betalt via Google Gemini. Ljud och aktuell vy delas i samtalet. Projektuppgifter och utdrag ur
+            minnet och chattar hämtas på begäran. Du väljer själv om du vill dela skärmen.
+          </small>
+        </div>
+      ) : (
+        <small>Gemini Live · Omnira och minne på begäran</small>
+      )}
+    </div>
+  )
+}

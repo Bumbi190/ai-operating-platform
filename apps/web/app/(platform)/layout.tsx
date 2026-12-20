@@ -21,6 +21,7 @@ import { OPERATOR_DISPLAY_NAME } from '@/lib/atlas/identity'
 import { AtlasProjectReturnShortcut } from '@/components/platform/vnext/AtlasProjectReturnShortcut'
 import { AtlasGuidedTour } from '@/components/platform/vnext/AtlasGuidedTour'
 import { AtlasLiveHost, HideDuringAtlasLive } from '@/components/platform/vnext/AtlasLiveHost'
+import { runtimeAssistantConfig } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
 import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
 import { AtlasMobileNav } from '@/components/platform/vnext/AtlasMobileNav'
 import { AtlasInboxProvider } from '@/components/platform/vnext/AtlasInboxProvider'
@@ -248,7 +249,7 @@ export default async function PlatformLayout({
       voiceConversationEnabled={atlasVoiceConversationEntryEnabled(user.email, Boolean(isCollaborator))}
       voiceReadOnly={Boolean(isCollaborator)} legacyVoiceDisabled={atlasLocalVoiceRequired()}>
     <OperatorModeProvider uiGeneration={uiGeneration}>
-    <AtlasLiveHost projectSlugs={showGuidedTour ? projects.map((project: any) => project.slug) : null}>
+    <AtlasLiveHost direct={showGuidedTour && !!runtimeAssistantConfig(process.env)} projectSlugs={showGuidedTour ? projects.map((project: any) => project.slug) : null}>
       {/* Presentation preferences are applied before first paint.
           Without this the provider would only reach the DOM after hydration, so
           an operator who asked for reduced motion would still see one frame of

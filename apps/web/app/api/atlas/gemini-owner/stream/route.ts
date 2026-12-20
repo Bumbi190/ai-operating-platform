@@ -1,4 +1,4 @@
-import { liveProjects, liveProject, liveMemory } from '@/lib/atlas/voice-pilot/live-owner-data'
+import { liveProjects, liveProject, liveMemory, liveRoute } from '@/lib/atlas/voice-pilot/live-owner-data'
 import { readProject } from '@/lib/atlas/voice-pilot/owner-projects'
 import { upgradeWebSocket } from '@vercel/functions'
 import { readAtlasRuntimeFreeSubject, reportAtlasRuntimeFreeFailure } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
@@ -61,7 +61,8 @@ export async function GET(req:Request){
        system:system==='system'?{
         memory:withMemory,
         projects:s=>liveProjects(userId,s),
-        status:(slug,s)=>liveProject(userId,slug,s),
+        route:(requested,s)=>liveRoute(userId,requested,s),
+        status:(slug,s)=>liveProject(userId,slug,s,withMemory),
         recall:(q,slug,s)=>liveMemory(userId,q,slug,s,withMemory)
        }:undefined,
      })

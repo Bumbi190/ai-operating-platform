@@ -127,6 +127,65 @@ test("JPEG frames are bounded, throttled and sharing stops on request and on han
   expect(await run("c", "list_projects")).toBeUndefined();
 });
 
+test("project questions accept spoken names, return context on first lookup, and distinguish failure from empty", async () => {
+  const { run, access, tools, control } = session();
+  const projects = [
+    {
+      name: "Handlarbörsen",
+      slug: "handlarborsen",
+      profile: { purpose: "Handel mellan bilhandlare" },
+      facts: { pendingApprovals: 2 },
+    },
+  ];
+  vi.mocked(access.projects)
+    .mockResolvedValueOnce(projects)
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce([]);
+  expect(await run("p", "list_projects")).toEqual({ projects });
+  expect(await run("p2", "list_projects")).toEqual(denied);
+  expect(await run("p3", "list_projects")).toEqual({ projects: [] });
+  for (const project of [
+    "Familje-Stunden",
+    "Handlarbörsen",
+    "The Prompt",
+    "Gain Pilot",
+    "Hultgrens Bilvård",
+  ]) {
+    expect(await run(project, "project_status", { project })).toEqual({
+      active: 1,
+    });
+  }
+  expect(await run("unsafe", "project_status", { project: "../a" })).toEqual(
+    denied,
+  );
+  expect(
+    await run("unsafe2", "search_memory", {
+      query: "test",
+      project: "__proto__",
+    }),
+  ).toEqual(denied);
+  const old = run("w", "current_view");
+  control({
+    type: "tool-result",
+    token: "1",
+    view: "project",
+    slug: "webb-" + "a".repeat(32),
+    ok: true,
+  });
+  expect(await old).toEqual({ view: "project", recentScreen: false });
+  const batch = await tools.respond(
+    Array.from({ length: 8 }, (_, i) => ({
+      id: "s" + i,
+      name: "project_status",
+      args: { project: "beta" },
+    })),
+  );
+  expect(batch?.toolResponse.functionResponses).toHaveLength(8);
+  expect(
+    batch?.toolResponse.functionResponses.every((r) => "error" in r.response),
+  ).toBe(true);
+  expect(access.status).toHaveBeenCalledTimes(5);
+});
 test("source errors do not leave the server", async () => {
   const { run, access } = session();
   vi.mocked(access.status).mockRejectedValueOnce(new Error("private data"));

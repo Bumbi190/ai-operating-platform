@@ -31,6 +31,9 @@ export function AtlasDialButton({ dial, local }: { dial: DirectDial['start']; lo
           <button type="button" onClick={local}>
             Dator och mejl lokalt på Hultgren
           </button>
+          <a className="py-2 text-center text-cyan-200 underline underline-offset-4" href="/atlas/projektunderlag">
+            Visa Atlas projektunderlag
+          </a>
           <small>
             Betalt via Google Gemini. Ljud och aktuell vy delas i samtalet. Projektuppgifter och utdrag ur
             minnet och chattar hämtas på begäran. Du väljer själv om du vill dela skärmen.

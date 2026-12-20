@@ -18,6 +18,8 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   const ms=deadline===null?null:Math.min(45000,deadline-started)
   // 16 kHz mono PCM16, with two seconds of scheduling jitter. No fixed trial byte budget.
   const inputLimit=()=>singleTrial?(Date.now()-started+2000)*32:1440000
+  // Aggregate tool outcomes only. Never log voice content, arguments, or return values.
+  const reads={portfolio:0,project:0,memory:0,unavailable:0}
   const usage={reports:0,prompt:0,response:0,thoughts:0,inAudio:0,inText:0,inVideo:0,outAudio:0,outText:0}
   const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:0
   const invalid=singleTrial ? (!phone||!!read||deadline!==null) : (ms===null||!Number.isFinite(ms)||ms<=0)
@@ -45,7 +47,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   function end(code:number){
    if(done)return
    done=true;tools?.cancel();clearTimeout(timer);clearTimeout(greetingDeadline);signal.removeEventListener('abort',abort)
-   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,system:!!system,screen:!!lastVideoAt,usage}:{})})
+   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,system:!!system,screen:!!lastVideoAt,usage,reads}:{})})
    browser.off('message',onMic)
    try{if(upstream.readyState===0||upstream.readyState===1)upstream.terminate()}catch{}
    try{if(browser.readyState===1)browser.close(code)}catch{}
@@ -115,7 +117,17 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
        void tools.respond(m.toolCall.functionCalls).then(reply=>{
          if(done||signal.aborted||upstream.readyState!==1)return
          event('lookup-finished')
-         if(reply)upstream.send(JSON.stringify(reply))
+         if(reply){
+           for(const r of reply.toolResponse.functionResponses){
+             if(!r)continue
+             if(r.name==='list_projects')reads.portfolio++
+             else if(r.name==='project_status')reads.project++
+             else if(r.name==='search_memory')reads.memory++
+             else continue
+             if('error' in r.response)reads.unavailable++
+           }
+           upstream.send(JSON.stringify(reply))
+         }
        }).catch(()=>end(1011))
        return
      }

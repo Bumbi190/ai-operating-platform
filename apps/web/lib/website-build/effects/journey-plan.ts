@@ -1,6 +1,6 @@
 // Shared by the Atlas guide and the editor. Only the operator can apply a scene.
 export const journeyGuide = `
-WebBuilder / Bildresa (Elsewhere, Rashad Ashur, DhI98rFIdUy): föreslå vid en tydlig förvandling eller resa. Beskriv tre egna bilder med samma huvudmotiv, en återkommande färg eller detalj och en rubrik per steg. Exempel: råträ, bearbetning, färdigt bord. Ange bara bekräftade priser. Respektera stillsam design och befintlig mockup. Vid önskemål om Bildresa, lägg in en funktion i planen med mode preview_demo och provider null. Skriv dess namn exakt som "Bildresa: Råträ → Vid hyvelbänken → Färdigt bord" med tre egna rubriker på max 48 tecken vardera. Föreslå ett befintligt avsnitt som mål. I /build väljer operatören Effekter → Bildresa, laddar tre rättighetsklarerade bilder och väljer Använd på startsidan. Skrollning eller stegknappar växlar scen, även på mobil. Valet är lokalt per projekt och webbläsare för Preview och Kund-ZIP. Du kan inte själv se eller aktivera valet. Lova aldrig publicering, verklig bokning eller en 3D-modell.
+Vid förvandling, föreslå Bildresa (Elsewhere, DhI98rFIdUy). Vid önskemål planera feature preview_demo, provider null, name "Bildresa: Råträ → Hantverk → Bord" med tre egna rubriker à max 48 tecken. Samma motiv, tre egna bilder. Operatören aktiverar via /build → Effekter → Bildresa lokalt för Preview och Kund-ZIP. Du ser inte valet. Bara bekräftade priser.
 `
 export const templates = {
   car: [

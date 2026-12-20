@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-20T10:46:36.668Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Live portfolio briefing from owned records, business profiles, fresh KPIs and project decisions for Swedish voice questions",
+  "workId": "ATLAS-PORTFOLIO-20261220",
+  "proposedBranch": "fix/atlas-live-portfolio-20261220",
+  "mainSha": "914c23c541ca36737d6b31344cfdcabd24d7833d",
+  "openPrCount": 128,
+  "worktreeCount": 298,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Voice PR 712 merged. Checked 128 open PRs, branch and worktree inventory. 343 is a local empty OpenViking pilot for chat; 585 fixes editorial publishing, 578 Nova input and 266 older chat latency. None implements the Gemini portfolio read boundary.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

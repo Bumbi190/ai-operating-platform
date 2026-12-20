@@ -4,10 +4,31 @@ import { resolveExecutionStop } from '@/lib/governance/execution-stop'
 import { projectLifecycleState } from '@/lib/project/lifecycle/list'
 import { getAllowedProjectIds, assertProjectAllowed } from '../isolation'
 import { isRecallEnabled, recallMemories } from '../memory/recall-memories'
-import { OMNIRA_DEMO_PROJECTS } from '../demo/project-tour.mjs'
+import { createHash } from 'node:crypto'
+import { BUSINESS_PROFILES } from '../identity'
+import { resolveProjectSlug } from '@/lib/nav/registry'
+import { portfolioFacts, type PortfolioFacts } from './live-portfolio-facts'
+import { projectBackground } from './live-project-background'
 import { projectVoiceOwner } from './owner-projects'
 
-type Project = { id: string; slug: string; name: string }
+type Project = {
+  id: string
+  slug: string // stable public handle, never an internal generated WebBuilder key
+  route: string
+  name: string
+  mode: 'active' | 'observer' | 'hibernate' | null
+  paused: boolean | null
+  kind: 'project' | 'web' | 'test' | 'preview'
+}
+type CatalogRow = {
+  id: string
+  slug: string
+  owner_id: string
+  name: string
+  project_lifecycle?: unknown
+  atlas_mode?: unknown
+  execution_paused?: unknown
+}
 type Db = ReturnType<typeof createAdminClient>
 type Match = { project: string | null; source: string; date: string; excerpt: string }
 
@@ -30,62 +51,154 @@ function slugOK(s: unknown): s is string {
   return typeof s === 'string' && /^[a-z0-9][a-z0-9_-]{0,80}$/.test(s) && !sensitive(s.replace(/-/g, ' '))
 }
 
+function safeExcerpt(raw: unknown, limit: number) {
+  if (typeof raw !== 'string' || raw.length > 4000) return null
+  const value = raw.normalize('NFKC').trim()
+  if (!value || sensitive(value)) return null
+  const line = value.replace(/\s+/gu, ' ')
+  return line.length > limit ? line.slice(0, limit - 1) + '…' : line
+}
+
+const webKey = /^webb-[a-f0-9]{32}$/
+function labelKey(value: string) {
+  return value
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]/g, '')
+}
+function projectMatch(list: Project[], requested: string) {
+  if (typeof requested !== 'string' || !/^[\p{L}\p{M}\p{N} _–’'&-]{1,90}$/u.test(requested)) return null
+  const value = requested.trim()
+  const key = labelKey(value)
+  if (!key) return null
+  const alias = resolveProjectSlug(value)
+  const matches = list.filter(
+    (p) => p.slug === value || p.slug === alias || labelKey(p.name) === key || labelKey(p.slug) === key,
+  )
+  return matches.length === 1 ? matches[0] : null
+}
+
 async function scope(db: Db, owner: string, signal: AbortSignal): Promise<Project[]> {
-  if (!owner || signal.aborted) return []
+  if (!owner || signal.aborted) throw Error('unavailable')
   const [authority, decision, ids] = await Promise.all([
     projectVoiceOwner(owner),
     resolveExecutionStop(db, { context: 'OPERATOR_INTERACTIVE' }),
     getAllowedProjectIds(db, owner),
   ])
-  if (
-    authority !== owner ||
-    !decision.allowed ||
-    decision.resolution !== 'RESOLVED' ||
-    !ids.length ||
-    signal.aborted
-  )
-    return []
-  // The generated Database type predates the project_lifecycle relation.
-  const {
-    data,
-    error,
-  }: { data: (Project & { owner_id: string; project_lifecycle?: unknown })[] | null; error: unknown } =
-    await (db as any)
-      .from('projects')
-      .select('id,owner_id,slug,name,project_lifecycle(state)')
-      .eq('owner_id', owner)
-      .in('id', ids)
-      .order('name')
-      .abortSignal(signal)
-  if (error || !data || signal.aborted) return []
+  if (authority !== owner || !decision.allowed || decision.resolution !== 'RESOLVED' || signal.aborted)
+    throw Error('unavailable')
+  if (!ids.length) return []
+  const { data, error }: { data: CatalogRow[] | null; error: unknown } = await (db as any)
+    .from('projects')
+    .select('id,owner_id,slug,name,atlas_mode,execution_paused,project_lifecycle(state)')
+    .eq('owner_id', owner)
+    .in('id', ids)
+    .order('name')
+    .abortSignal(signal)
+  if (error || !data || signal.aborted) throw Error('unavailable')
   const result: Project[] = []
   for (const p of data) {
-    if (
-      p.owner_id !== owner ||
-      !assertProjectAllowed(p.id, ids) ||
-      projectLifecycleState(p) !== 'active' ||
-      !slugOK(p.slug)
-    )
+    if (p.owner_id !== owner || !assertProjectAllowed(p.id, ids) || projectLifecycleState(p) !== 'active')
       continue
-    const name = typeof p.name === 'string' ? p.name.normalize('NFKC').trim() : ''
+    const site = webKey.test(p.slug)
+    if (!site && !slugOK(p.slug)) continue
+    const slug = site ? 'webb-' + createHash('sha256').update(p.slug).digest('hex').slice(0, 12) : p.slug
+    const name = safeExcerpt(p.name, 90) ?? (site ? 'Webbprojekt utan visningsnamn' : slug)
+    const mode = p.atlas_mode
     result.push({
       id: p.id,
-      slug: p.slug,
-      name: !name || name.length > 90 || sensitive(name) ? p.slug : name,
+      slug,
+      route: p.slug,
+      name,
+      mode: mode === 'active' || mode === 'observer' || mode === 'hibernate' ? mode : null,
+      paused: typeof p.execution_paused === 'boolean' ? p.execution_paused : null,
+      kind: /\b(selftest|internt test|audit|testprojekt)\b/i.test(name)
+        ? 'test'
+        : /\b(preview|demo|förhandsvisning)\b/i.test(name)
+          ? 'preview'
+          : site
+            ? 'web'
+            : 'project',
     })
   }
   return result
 }
 
-export async function liveProjects(
-  owner: string,
-  signal: AbortSignal,
-): Promise<Array<{ name: string; slug: string }>> {
+// The actual route travels only to the owner's own navigation handler.
+export async function liveRoute(owner: string, requested: string, signal: AbortSignal) {
   try {
-    const list = await scope(createAdminClient(), owner, signal)
-    return list.map(({ slug, name }) => ({ slug, name }))
+    const p = projectMatch(await scope(createAdminClient(), owner, signal), requested)
+    return p && !signal.aborted ? p.route : null
   } catch {
-    return []
+    return null
+  }
+}
+
+function overview(p: Project) {
+  const profile = Object.hasOwn(BUSINESS_PROFILES, p.slug) ? BUSINESS_PROFILES[p.slug]?.overview : undefined
+  const isSite = webKey.test(p.route)
+  return {
+    slug: p.slug,
+    name: p.name,
+    kind: p.kind,
+    mode: p.mode,
+    executionPaused: p.paused,
+    ...(profile
+      ? { profile, profileSource: 'Omniras projektprofil' }
+      : isSite
+        ? {
+            profile: {
+              purpose:
+                'Webbplatsprojekt i Omnira Studio. En plan eller förhandsvisning visar inte att webbplatsen är publicerad.',
+            },
+            profileSource: 'Omnira Studio',
+          }
+        : { profile: null }),
+  }
+}
+function unchanged(before: Project[], after: Project[]) {
+  return before.every((p) =>
+    after.some(
+      (a) =>
+        a.id === p.id &&
+        a.slug === p.slug &&
+        a.route === p.route &&
+        a.name === p.name &&
+        a.mode === p.mode &&
+        a.paused === p.paused,
+    ),
+  )
+}
+
+async function within<T>(data: Promise<T>, fallback: T, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return fallback
+  let cancel: () => void = () => {}
+  const timeout = new Promise<T>((resolve) => {
+    cancel = () => resolve(fallback)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    return await Promise.race([data.catch(() => fallback), timeout])
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
+export async function liveProjects(owner: string, signal: AbortSignal) {
+  try {
+    const db = createAdminClient()
+    const list = await scope(db, owner, signal)
+    const time = AbortSignal.any([signal, AbortSignal.timeout(5500)])
+    const facts = await within(
+      portfolioFacts(db, list, time, safeExcerpt),
+      new Map<string, PortfolioFacts>(),
+      time,
+    )
+    if (signal.aborted || !unchanged(list, await scope(db, owner, signal)) || signal.aborted) return null
+    return list.map((p) => ({ ...overview(p), facts: facts.get(p.id) ?? null }))
+  } catch {
+    return null
   }
 }
 
@@ -93,32 +206,28 @@ function count(n: unknown) {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null
 }
 
-export async function liveProject(owner: string, slug: string, signal: AbortSignal): Promise<object | null> {
-  if (!slugOK(slug) || signal.aborted) return null
+export async function liveProject(
+  owner: string,
+  requested: string,
+  signal: AbortSignal,
+  includeMemory = false,
+) {
+  if (signal.aborted) return null
   try {
     const db = createAdminClient()
-    const targets = (await scope(db, owner, signal)).filter((p) => p.slug === slug)
-    if (targets.length !== 1 || signal.aborted) return null
-    const { id, name } = targets[0]
-    const now = Date.now(),
-      measuredAt = new Date(now).toISOString()
+    const target = projectMatch(await scope(db, owner, signal), requested)
+    if (!target || signal.aborted) return null
+    const { id, slug } = target
+    const time = AbortSignal.any([signal, AbortSignal.timeout(6000)])
+    const measuredAt = new Date().toISOString()
     const since = measuredAt.slice(0, 7) + '-01T00:00:00.000Z'
-    async function total(
-      table: 'runs' | 'approvals' | 'leads' | 'media_scripts',
-      statuses: string[],
-      days?: number,
-    ) {
-      let q = db
-        .from(table)
+    async function leads() {
+      const r = await db
+        .from('leads')
         .select('id', { count: 'exact', head: true })
         .eq('project_id', id)
-        .in('status', statuses)
-      if (days)
-        q = q.gte(
-          table === 'media_scripts' ? 'published_at' : 'created_at',
-          new Date(now - days * 86400000).toISOString(),
-        )
-      const r = await q.abortSignal(signal)
+        .eq('status', 'qualified')
+        .abortSignal(time)
       return r.error ? null : count(r.count)
     }
     // Never present a partial page of costs or revenue as the full monthly total.
@@ -130,16 +239,18 @@ export async function liveProject(owner: string, slug: string, signal: AbortSign
               .select('cost_sek', { count: 'exact' })
               .eq('project_id', id)
               .gte('created_at', since)
+              .lte('created_at', measuredAt)
               .limit(1000)
-              .abortSignal(signal)
+              .abortSignal(time)
           : await db
               .from('revenue_events')
               .select('amount_sek', { count: 'exact' })
               .eq('project_id', id)
               .gte('occurred_at', since)
+              .lte('occurred_at', measuredAt)
               .limit(1000)
-              .abortSignal(signal)
-      if (r.error || !r.data || r.count !== r.data.length) return null
+              .abortSignal(time)
+      if (r.error || !r.data?.length || r.count !== r.data.length) return null
       let value = 0
       for (const row of r.data) {
         const part = 'cost_sek' in row ? row.cost_sek : row.amount_sek
@@ -148,63 +259,28 @@ export async function liveProject(owner: string, slug: string, signal: AbortSign
       }
       return Math.round(value * 100) / 100
     }
-    const [
-      running,
-      failed24h,
-      pending,
-      qualifiedLeads,
-      published7d,
-      costMonthSek,
-      revenueMonthSek,
-      snapshot,
-    ] = await Promise.all([
-      total('runs', ['running']),
-      total('runs', ['failed'], 1),
-      total('approvals', ['pending']),
-      total('leads', ['qualified']),
-      total('media_scripts', ['published'], 7),
-      sum('cost'),
-      sum('revenue'),
-      db
-        .from('revenue_snapshots')
-        .select('snapshot_date,active_subscribers,new_subscribers,trialing')
-        .eq('project_id', id)
-        .order('snapshot_date', { ascending: false })
-        .limit(1)
-        .abortSignal(signal)
-        .maybeSingle(),
+    const [qualifiedLeads, costMonthSek, revenueMonthSek, results, background, history] = await Promise.all([
+      within(leads(), null, time),
+      within(sum('cost'), null, time),
+      within(sum('revenue'), null, time),
+      within(portfolioFacts(db, [target], time, safeExcerpt), new Map<string, PortfolioFacts>(), time),
+      within(projectBackground(db, owner, { id, slug: target.route }, time, safeExcerpt), null, time),
+      includeMemory ? within(liveMemory(owner, 'senaste beslut', slug, time), null, time) : null,
     ])
-    if (
-      signal.aborted ||
-      !(await scope(db, owner, signal)).some((p) => p.id === id && p.slug === slug) ||
-      signal.aborted
-    )
-      return null
-    const s = snapshot.error ? null : snapshot.data
-    // The reviewed project descriptions contain no customer settings or credentials.
-    const description = OMNIRA_DEMO_PROJECTS.find((p) => p.slug === slug)?.description ?? null
+    if (signal.aborted || !unchanged([target], await scope(db, owner, signal)) || signal.aborted) return null
+    const card = overview(target)
     return {
+      ...card,
       project: slug,
-      name,
-      description,
+      description: background?.profile?.description ?? card.profile?.purpose ?? null,
+      background,
+      facts: results.get(id) ?? null,
       measuredAt,
-      running,
-      failed24h,
-      pending,
       qualifiedLeads,
-      published7d,
       monthStartUtc: since,
       costMonthSek,
       revenueMonthSek,
-      subscriptions:
-        s && /^\d{4}-\d\d-\d\d$/.test(s.snapshot_date)
-          ? {
-              asOf: s.snapshot_date,
-              active: count(s.active_subscribers),
-              createdMonthToDate: count(s.new_subscribers),
-              trialing: count(s.trialing),
-            }
-          : null,
+      ...(includeMemory ? { history } : {}),
     }
   } catch {
     return null
@@ -234,7 +310,7 @@ export async function liveMemory(
     !query.trim() ||
     query.length > 180 ||
     sensitive(query.normalize('NFKC')) ||
-    (slug !== undefined && !slugOK(slug)) ||
+    (slug !== undefined && typeof slug !== 'string') ||
     signal.aborted
   )
     return null
@@ -255,7 +331,8 @@ export async function liveMemory(
   if (!recent && !terms.length) return null
   try {
     const db = createAdminClient()
-    const selected = (await scope(db, owner, signal)).filter((p) => slug === undefined || p.slug === slug)
+    const list = await scope(db, owner, signal)
+    const selected = slug === undefined ? list : [projectMatch(list, slug)].filter((p): p is Project => !!p)
     if (!selected.length || (slug !== undefined && selected.length !== 1) || signal.aborted) return null
     const owned = new Map(selected.map((p) => [p.id, p.slug]))
     const ids = [...owned.keys()]
@@ -406,8 +483,7 @@ export async function liveMemory(
       .slice(0, 5)
       .map((r) => r.match)
     const current = await scope(db, owner, signal)
-    if (signal.aborted || !selected.every((p) => current.some((c) => c.id === p.id && c.slug === p.slug)))
-      return null
+    if (signal.aborted || !unchanged(selected, current)) return null
     return {
       matches,
       limited: true,

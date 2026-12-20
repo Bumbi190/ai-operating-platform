@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileFunction } from 'node:vm'
@@ -29,6 +30,11 @@ function example({ revoked = false, paused = false, late = false, recall = false
   ]
   const rows = {
     projects,
+    account_snapshots: [],
+    workflows: [],
+    agents: [],
+    website_build_plans: [],
+    website_content: [],
     runs: [
       { project_id: p, status: 'running' },
       { project_id: 'private', status: 'running' },
@@ -42,7 +48,14 @@ function example({ revoked = false, paused = false, late = false, recall = false
     ],
     revenue_events: [],
     revenue_snapshots: [
-      { project_id: p, snapshot_date: '2026-12-01', active_subscribers: 3, trialing: 1, raw: 'never' },
+      {
+        project_id: p,
+        snapshot_date: now.slice(0, 10),
+        captured_at: now,
+        active_subscribers: 3,
+        trialing: 1,
+        raw: 'never',
+      },
     ],
     memories: [],
     atlas_actions: [],
@@ -77,6 +90,10 @@ function example({ revoked = false, paused = false, late = false, recall = false
           data = data.filter((r) =>
             patterns.some((pattern) => r[k]?.toLowerCase().includes(pattern.slice(1, -1))),
           )
+          return this
+        },
+        lte(k, v) {
+          data = data.filter((r) => r[k] <= v)
           return this
         },
         gte(k, v) {
@@ -124,8 +141,18 @@ function example({ revoked = false, paused = false, late = false, recall = false
         return { items: rows.recalled }
       },
     },
-    '../demo/project-tour.mjs': {
-      OMNIRA_DEMO_PROJECTS: [{ slug: 'test-five', description: 'En granskad beskrivning.' }],
+    'node:crypto': { createHash },
+    '../identity': {
+      BUSINESS_PROFILES: { 'test-five': { overview: { purpose: 'En granskad beskrivning.' } } },
+    },
+    '@/lib/nav/registry': { resolveProjectSlug: (k) => (k === 'the-prompt' ? 'ai-media-automation' : null) },
+    './live-portfolio-facts': load('./live-portfolio-facts.ts', {
+      'server-only': {},
+      '../collectors/handlarborsen-marketplace': {},
+      '../project-analytics/handlarborsen-marketplace-read': {},
+    }),
+    './live-project-background': {
+      projectBackground: async () => ({ brief: { situation: 'Aktuell rapport' } }),
     },
     './owner-projects': { projectVoiceOwner: async () => (revoked || (late && ++checks > 1) ? null : 'me') },
   })
@@ -133,7 +160,16 @@ function example({ revoked = false, paused = false, late = false, recall = false
 }
 test('active owned catalog is dynamic and excludes private identifiers', async () => {
   const { api } = example()
-  assert.deepEqual(await api.liveProjects('me', signal), [{ slug: 'test-five', name: 'Framtid' }])
+  const list = await api.liveProjects('me', signal)
+  assert.deepEqual(
+    list.map(({ slug, name }) => ({ slug, name })),
+    [{ slug: 'test-five', name: 'Framtid' }],
+  )
+  assert.equal(list[0].profile.purpose, 'En granskad beskrivning.')
+  assert.equal(list[0].facts.running, 1)
+  assert.equal(list[0].facts.subscriptions.active, 3)
+  assert.equal(await example({ late: true }).api.liveProjects('me', signal), null)
+  assert.doesNotMatch(JSON.stringify(list), /private|archived|owned|owner_id|project_id/)
   for (const slug of ['hidden', 'archived', '../../../foo', '']) {
     assert.equal(await api.liveProject('me', slug, signal), null)
     assert.equal(await api.liveMemory('me', 'historik', slug, signal), null)
@@ -144,7 +180,7 @@ test('unverified access, revoked owner, changed authority, pause and abort fail 
     assert.equal(await example(opt).api.liveProject('me', 'test-five', signal), null)
     assert.equal(await example(opt).api.liveMemory('me', 'beslut', undefined, signal), null)
   }
-  assert.deepEqual(await example().api.liveProjects('them', signal), [])
+  assert.equal(await example().api.liveProjects('them', signal), null)
   const { api, calls } = example()
   assert.equal(await api.liveMemory('me', 'senaste', undefined, AbortSignal.abort()), null)
   assert.equal(calls.length, 0)
@@ -153,14 +189,63 @@ test('metrics are project-scoped, counts only, dated, and missing data is not ze
   const { api, rows, calls } = example()
   const d = await api.liveProject('me', 'test-five', signal)
   assert.equal(d.description, 'En granskad beskrivning.')
-  assert.equal(d.pending, null)
-  assert.equal(d.running, 1)
-  assert.equal(d.failed24h, 0)
+  assert.equal(d.facts.pendingApprovals, null)
+  assert.equal(d.facts.running, 1)
+  assert.equal(d.facts.failed24h, 0)
   assert.equal(d.costMonthSek, 1.55)
-  assert.deepEqual(d.subscriptions, { asOf: '2026-12-01', active: 3, createdMonthToDate: null, trialing: 1 })
+  assert.equal(d.revenueMonthSek, null)
+  assert.equal(d.facts.subscriptions.date, now.slice(0, 10))
+  assert.equal(d.facts.subscriptions.trialing, 1)
+  assert.equal(d.facts.subscriptions.newMonthToDate, null)
   assert.equal(calls.find(([t]) => t === 'leads')[2].head, true)
   rows.cost_events.push(...Array(1000).fill(rows.cost_events[0]))
   assert.equal((await api.liveProject('me', 'test-five', signal)).costMonthSek, null)
+})
+test('spoken project names, scoped history, generated site handles and ambiguous matches', async () => {
+  const { api, rows, calls } = example()
+  const web = 'webb-' + '1a'.repeat(16)
+  rows.projects.push(
+    { id: 'web', owner_id: 'me', slug: web, name: 'Hultgrens Bilvård' },
+    { id: 'hb', owner_id: 'me', slug: 'handlarborsen', name: 'Handlarbörsen' },
+    { id: 'tp', owner_id: 'me', slug: 'ai-media-automation', name: 'The Prompt' },
+    { id: 'gp', owner_id: 'me', slug: 'gainpilot', name: 'GainPilot', atlas_mode: 'hibernate' },
+    { id: 'n', owner_id: 'me', slug: 'webb-' + '1b'.repeat(16), name: 'https://example.se' },
+    { id: 'another', owner_id: 'me', slug: 'hidden-key-' + 'f'.repeat(32), name: 'No' },
+  )
+  const list = await api.liveProjects('me', signal)
+  assert.equal(list.length, 6)
+  assert.doesNotMatch(JSON.stringify(list), /example\.se|hidden-key|1a1a1a1a1a1a1a1a|owner_id|project_id/)
+  const site = list.find((c) => c.name === 'Hultgrens Bilvård')
+  assert.match(site.slug, /^webb-[a-f0-9]{12}$/)
+  assert.equal(site.kind, 'web')
+  assert.equal(await api.liveRoute('me', site.slug, signal), web)
+  assert.equal(await api.liveRoute('me', 'Hultgrens bilvard', signal), web)
+  assert.equal(await api.liveRoute('me', web, signal), null)
+  assert.equal((await api.liveProject('me', 'the-prompt', signal)).project, 'ai-media-automation')
+  assert.equal((await api.liveProject('me', 'Gain Pilot', signal)).mode, 'hibernate')
+  assert.equal((await api.liveProject('me', 'handlarbörsen', signal)).project, 'handlarborsen')
+  assert.equal(
+    calls.some(([t]) => t === 'memories'),
+    false,
+  )
+  rows.memories.push(
+    ...['hb', 'web'].map((project_id) => ({
+      project_id,
+      updated_at: now,
+      value: project_id + ' beslut',
+      key: 'decision',
+      source: 'operator',
+    })),
+  )
+  const report = await api.liveProject('me', 'Hultgrens Bilvård', signal, true)
+  assert.equal(report.history.matches.length, 1)
+  assert.equal(report.history.matches[0].excerpt, 'web beslut')
+  assert.equal(report.history.chatSearched, false)
+  assert.equal(report.background.brief.situation, 'Aktuell rapport')
+  assert.doesNotMatch(JSON.stringify(report), /1a1a1a1a1a1a1a1a|hb beslut/)
+  rows.projects.push({ id: 'other', owner_id: 'me', slug: 'other', name: 'Hultgrens Bilvård' })
+  assert.equal(await api.liveProject('me', 'Hultgrens Bilvård', signal), null)
+  assert.equal(await api.liveRoute('me', 'Hultgrens Bilvård', signal), null)
 })
 test('search returns relevant project decisions and action excerpts only; ignores untrusted sources and secret content', async () => {
   const { api, rows } = example()

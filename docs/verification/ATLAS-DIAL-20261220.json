@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-20T10:19:33.066Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Live direct dial from a trusted gesture without Hultgren pairing race or checkbox menu",
+  "workId": "ATLAS-DIAL-20261220",
+  "proposedBranch": "fix/atlas-live-direct-dial-20261220",
+  "mainSha": "f77362b600b2e055aa68a4af2d86a348ae1c22f1",
+  "openPrCount": 128,
+  "worktreeCount": 297,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 709 merged, owner reproduced disabled start when paired. All 128 open PRs inspected. PR 266 covers legacy stream latency, old voice-one-click is local only, earlier entry and trial branches were superseded. No direct Gemini dial fix active.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

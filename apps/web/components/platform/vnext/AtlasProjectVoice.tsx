@@ -12,7 +12,7 @@ import {
 } from '@/lib/atlas/voice-pilot/project-commands'
 import type { projectMicrophone } from '@/lib/atlas/voice-pilot/project-local'
 import { DesktopVoice, desktopCommand, pairingMessage } from '@/lib/atlas/voice-pilot/desktop-voice'
-import { AtlasGeminiOwnerEntry } from './AtlasGeminiOwnerEntry'
+import { AtlasGeminiOwnerEntry, type DirectDial } from './AtlasGeminiOwnerEntry'
 import { isGeneralQuestion, type LiveUplink } from '@/lib/atlas/voice-pilot/live-turn'
 import css from './AtlasProjectVoice.module.css'
 
@@ -35,17 +35,19 @@ export function AtlasProjectVoice({
   onActive,
   gemini = false,
   hosted = false,
+  onDirectDial,
   onOpenProject,
   trigger,
 }: {
   onActive: (active: boolean) => void
   gemini?: boolean
   hosted?: boolean
+  onDirectDial?: DirectDial['start']
   onOpenProject: (slug: string) => Promise<boolean>
   trigger?: React.RefObject<HTMLButtonElement>
 }) {
   const [exhausted, setExhausted] = useState(false)
-  const [assistant, setAssistant] = useState(false)
+  const [assistant, setAssistant] = useState<boolean | null>(null)
   const [cloud, setCloud] = useState(true)
   const [inCall, setInCall] = useState(false)
   const [ready, setReady] = useState(false)
@@ -342,7 +344,7 @@ export function AtlasProjectVoice({
     <section className={css.panel}>
       <header>
         <AudioLines className={calling ? css.active : ''} aria-hidden="true" />
-        <h2 id="project-voice-title">Atlas Live</h2>
+        <h2 id="project-voice-title">{onDirectDial?'Lokalt på Hultgren':'Atlas Live'}</h2>
         {!floating && canFloat && !calling && !pairing && (
           <button aria-label="Visa ovanpå andra fönster" onClick={floatPanel}>
             <PictureInPicture2 size={19} />
@@ -352,7 +354,12 @@ export function AtlasProjectVoice({
           <X size={20} />
         </button>
       </header>
-      {local && (!assistant || !cloud || connected) && (!calling || connected) && (
+      {onDirectDial && !calling && (
+        <button type="button" className={css.launch} onClick={event => onDirectDial(event)}>
+          <AudioLines size={17} aria-hidden="true" /> Starta samtal med Gemini
+        </button>
+      )}
+      {local && (!gemini || assistant === false || !cloud || connected) && (!calling || connected) && (
         <div className={css.desktop}>
           {connected ? (
             <>
@@ -398,7 +405,7 @@ export function AtlasProjectVoice({
           {assistant ? 'Använd Gemini Live (avmarkera för lokalt läge på Hultgren)' : 'Använd Gemini Live'}
         </label>
       )}
-      {!calling && gemini && cloud && !assistant && (
+      {!calling && gemini && cloud && assistant === false && (
         <small>
           {connected
             ? 'Allmänna röstfrågor skickas till Gemini. Dator, projekt och mejl hanteras separat. När Gemini avslutas fortsätter Atlas lokalt i upp till tio minuter.'

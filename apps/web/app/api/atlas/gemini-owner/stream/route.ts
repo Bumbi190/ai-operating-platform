@@ -1,7 +1,8 @@
+import { liveProjects, liveProject, liveMemory } from '@/lib/atlas/voice-pilot/live-owner-data'
 import { readProject } from '@/lib/atlas/voice-pilot/owner-projects'
 import { upgradeWebSocket } from '@vercel/functions'
 import { readAtlasRuntimeFreeSubject, reportAtlasRuntimeFreeFailure } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
-import { runtimeFreeConfig, runtimePaidDemoConfig, openVerifiedPaidDemo, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
+import { runtimeFreeConfig, runtimeAssistantConfig, runtimePaidDemoConfig, openVerifiedVoiceTrial, openVerifiedPaidDemo, claimVerifiedFreeGrant, getVerifiedFreeKey } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-free.mjs'
 import { readAtlasRuntimeFreeGrant, claimAtlasRuntimeFreeGrant, admitAtlasRuntimePaidDemo } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-store'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolveOwnerGeminiPreview } from '@/lib/atlas/voice-pilot/owner-gemini-access'
@@ -10,7 +11,8 @@ import { serveOwnerGeminiVoice } from '@/lib/atlas/voice-pilot/owner-gemini-stre
 import { watchAtlasVoiceSession } from '@/lib/atlas/voice-pilot/stream-authority'
 
 export const dynamic='force-dynamic'
-export const maxDuration=75
+// Vercel infrastructure limit. There is no separate conversation timer for the owner trial.
+export const maxDuration=800
 
 export async function GET(req:Request){
  const unavailable=()=>new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}})
@@ -20,10 +22,21 @@ export async function GET(req:Request){
  const shareProjects=phone && new URL(req.url).searchParams.get('projects')==='1'
  const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
  const paidSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_PAID_DEMO==='1'
- const paid=runtimePaidDemoConfig(process.env)
- if(paidSelected&&!paid)return unavailable()
+ const assist=runtimeAssistantConfig(process.env)
+ const query=new URL(req.url).searchParams
+ const system=query.get('assist')
+ const withMemory=query.get('memory')==='1'
+ if(process.env.ATLAS_GEMINI_RUNTIME_ASSIST!==undefined&&!assist)return unavailable()
+ if(assist){
+  if(!phone||shareProjects||!['system','audio'].includes(system??'')||(withMemory&&system!=='system'))return unavailable()
+ }else if(system!==null||withMemory)return unavailable()
+ const paid=assist?null:runtimePaidDemoConfig(process.env)
+ if(paidSelected&&!paid&&!assist)return unavailable()
+ // Require explicit consent from the new UI. A stale demo tab cannot consume this trial.
+ const wantsTrial=new URL(req.url).searchParams.get('trial')==='1'
+ if(wantsTrial!==Boolean(paid?.trialId)||(wantsTrial&&(!phone||shareProjects)))return unavailable()
  const free=paidSelected?null:runtimeFreeConfig(process.env)
- const runtime=paid??free
+ const runtime=assist??paid??free
  const grant=(freeSelected||paidSelected)?null:resolveOwnerGeminiGrant(process.env,process.env.ATLAS_GEMINI_OWNER_USER_ID)
  const userId=runtime?.owner??grant?.userId
  if(!userId||!await resolveOwnerGeminiPreview(userId)||req.signal.aborted)return unavailable()
@@ -37,6 +50,38 @@ export async function GET(req:Request){
    try{
     await access.ready
     if(access.signal.aborted||socket.readyState!==1){socket.close(1008);return}
+    if(assist){
+     const key=await getVerifiedFreeKey(assist,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure)
+     if(!key||access.signal.aborted||socket.readyState!==1||!await resolveOwnerGeminiPreview(userId)){
+      if(socket.readyState===1)socket.close(1008)
+      return
+     }
+     await serveOwnerGeminiVoice(socket,key,null,access.signal,{
+       model:'gemini-3.8-live',phone:true,singleTrial:true,
+       system:system==='system'?{
+        memory:withMemory,
+        projects:s=>liveProjects(userId,s),
+        status:(slug,s)=>liveProject(userId,slug,s),
+        recall:(q,slug,s)=>liveMemory(userId,q,slug,s,withMemory)
+       }:undefined,
+     })
+     return
+    }
+    if(paid?.trialId){
+     const result=await openVerifiedVoiceTrial({
+      config:paid,signal:access.signal,
+      verify:()=>getVerifiedFreeKey(paid,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
+      claim:async (id,owner)=>{
+       if(socket.readyState!==1||access.signal.aborted)return false
+       const {error}=await (createAdminClient() as any).from('atlas_gemini_preview_claims').insert({grant_id:id,user_id:owner})
+       if(error?.code==='23505')return 'used'
+       return error===null&&socket.readyState===1&&!access.signal.aborted
+      },
+      open:key=>serveOwnerGeminiVoice(socket,key,null,access.signal,{model:'gemini-3.8-live',phone:true,singleTrial:true}),
+     })
+     if(result!=='opened'&&socket.readyState===1)socket.close(result==='used'?4409:1008)
+     return
+    }
     if(paid){
      const result=await openVerifiedPaidDemo({config:paid,signal:access.signal,
       verify:()=>getVerifiedFreeKey(paid,()=>freeSubject,fetch,access.signal,reportAtlasRuntimeFreeFailure),
@@ -69,6 +114,6 @@ export async function GET(req:Request){
     })
     if(!result&&socket.readyState===1)socket.close(1008)
    }finally{access.dispose()}
-  },{maxPayload:6400})
+  },{maxPayload:assist&&system==='system'?146000:6400})
  }catch{return unavailable()}
 }

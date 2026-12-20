@@ -29,6 +29,7 @@ The GET renders an inert consent page. Only the operator pressing **Kör ett bud
 - `inference_incomplete` + HTTP 502: a response may have been billed, but it did not meet test completion conditions.
 - `spend_refused` + HTTP 409: budget or replay guard stopped further calls. No blind retries.
 - `budget_gate_not_enforced` / `cost_ceiling_refused` + HTTP 503: no physical inference call was started.
+- `execution_stopped` + HTTP 409: the platform stop applies to the diagnostic, or its state could not be established. No physical inference is started.
 - `provider_unavailable` + HTTP 503: ambiguous failure. The reservation is conservatively accounted if the request may have reached Anthropic; do not retry with a new identity.
 - `access_denied` + HTTP 401/403: Omnira operator or origin gate refused the action.
 

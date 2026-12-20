@@ -9,7 +9,7 @@
  *   • the provider surface is read-only, with no mutation verb and no escape hatch
  *   • Knowledge cannot reach authority, execution or policy-gate surfaces
  *   • Knowledge and Atlas Memory M4 stay separate systems in both directions
- *   • Knowledge has ZERO production consumers in this phase
+ *   • Knowledge stays within the reviewed offline tools and test suites
  *
  * That last one is the Phase-1 contract itself. When a consumer is deliberately
  * added, this test fails and forces the decision to be visible in review.
@@ -223,67 +223,75 @@ describe('SEPARATION — Knowledge and Atlas Memory M4 are different systems', (
   })
 })
 
-describe('NO PRODUCTION CONSUMER — Phase 1 wires nothing', () => {
-  function filesUnder(dir: string): string[] {
-    const out: string[] = []
-    const walk = (d: string): void => {
-      for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, entry.name)
-        if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(p); continue }
-        if (/\.(ts|tsx)$/.test(entry.name)) out.push(p)
+function filesUnder(dir: string): string[] {
+  const out: string[] = []
+  const walk = (directory: string): void => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') walk(file)
+      } else if (/\.(ts|tsx)$/.test(entry.name)) {
+        out.push(file)
       }
     }
-    if (fs.existsSync(dir)) walk(dir)
-    return out
   }
+  if (fs.existsSync(dir)) walk(dir)
+  return out
+}
 
-  /** Every file in apps/web that imports anything from lib/atlas/knowledge. */
-  function knowledgeImporters(): string[] {
-    const roots = ['app', 'lib', 'components', 'scripts'].map((d) => path.join(WEB_ROOT, d))
-    const importers: string[] = []
-    for (const root of roots) {
-      for (const file of filesUnder(root)) {
-        const rel = path.relative(WEB_ROOT, file)
-        if (rel.startsWith('lib/atlas/knowledge/')) continue // internal imports
-        const source = fs.readFileSync(file, 'utf8')
-        if (specifiersOf(source).some((s) => s.includes('atlas/knowledge'))) importers.push(rel)
-      }
-    }
-    return importers.sort()
-  }
+const webRelative = (file: string) => path.relative(WEB_ROOT, file).split(path.sep).join('/')
+const isInside = (dir: string, file: string) => file.startsWith(dir + path.sep)
+
+function importersOf(directory: string): string[] {
+  return ['app', 'lib', 'components', 'scripts'].flatMap(dir => filesUnder(path.join(WEB_ROOT, dir)))
+    .filter(file => !isInside(directory, file))
+    .filter(file => specifiersOf(fs.readFileSync(file, 'utf8')).some(spec => {
+      const imported = resolveLocal(spec, file)
+      return imported !== null && isInside(directory, imported)
+    }))
+    .map(webRelative)
+    .sort()
+}
+
+const OFFLINE_KNOWLEDGE_READERS = [
+  'lib/atlas/openviking/corpus.ts',
+  'lib/atlas/openviking/heldout-readiness.ts',
+  'lib/atlas/source-curator/review.ts',
+]
+
+describe('NO PRODUCTION CONSUMER — the vault and its reviewed consumers', () => {
+  const knowledgeImporters = () => importersOf(KNOWLEDGE_DIR)
 
   it('nothing under app/ (routes, pages, API) imports Knowledge', () => {
     const routeImporters = knowledgeImporters().filter((f) => f.startsWith('app/'))
     expect(routeImporters.join(', ')).toBe('')
   })
 
-  it('the only importers are the operator harness and these QA tests', () => {
+  it('pins the exact offline tools and test suites that can import Knowledge', () => {
     expect(knowledgeImporters()).toEqual([
+      ...OFFLINE_KNOWLEDGE_READERS,
       'lib/qa/atlas-knowledge-boundary.test.ts',
       'lib/qa/atlas-knowledge-projection.test.ts',
       'lib/qa/atlas-knowledge-provider.test.ts',
-      // Slice 3A: the snapshot core is pure and local, and its only consumer is
-      // its own suite. It builds bytes; nothing uploads or reads them yet.
       'lib/qa/atlas-knowledge-snapshot.test.ts',
+      'lib/qa/atlas-openviking-heldout-readiness.test.ts',
+      'lib/qa/atlas-openviking-project-readonly.test.ts',
       'scripts/knowledge-projection-report.ts',
       'scripts/knowledge-shadow.ts',
-    ])
+    ].sort())
   })
 
-  it('chat, Executive and Delegation do not reach Knowledge', () => {
-    for (const entry of [
-      'app/api/chat/route.ts',
-      'lib/atlas/intelligence/producers/brief-orchestrator.ts',
-      'lib/atlas/context/request.ts',
-    ]) {
-      const abs = path.join(WEB_ROOT, entry)
-      if (!fs.existsSync(abs)) continue
-      const parents = moduleGraph([abs])
-      const hits = [...parents.keys()]
-        .map((f) => path.relative(WEB_ROOT, f))
-        .filter((rel) => rel.startsWith('lib/atlas/knowledge/'))
-      expect(hits.join(', '), `${entry} reaches Knowledge`).toBe('')
-    }
+  it('routes, pages, components and Atlas runtime cannot reach the offline readers', () => {
+    const entries = [
+      ...filesUnder(path.join(WEB_ROOT, 'app')),
+      ...filesUnder(path.join(WEB_ROOT, 'components')),
+      path.join(WEB_ROOT, 'lib/atlas/intelligence/producers/brief-orchestrator.ts'),
+      path.join(WEB_ROOT, 'lib/atlas/context/request.ts'),
+    ]
+    const graph = moduleGraph(entries)
+    const paths = [...graph.keys()].filter(file =>
+      isInside(KNOWLEDGE_DIR, file) || OFFLINE_KNOWLEDGE_READERS.includes(webRelative(file)))
+    expect(paths.map(file => chainTo(graph, file))).toEqual([])
   })
 })
 
@@ -292,38 +300,20 @@ describe('NO PRODUCTION CONSUMER — Phase 1 wires nothing', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('PROJECTION SOURCE — a local boundary, never an Atlas one', () => {
-  /** Every file in apps/web that imports the projection layer. */
-  function projectionImporters(): string[] {
-    const roots = ['app', 'lib', 'components', 'scripts'].map((d) => path.join(WEB_ROOT, d))
-    const importers: string[] = []
-    for (const root of roots) {
-      if (!fs.existsSync(root)) continue
-      const stack = [root]
-      while (stack.length) {
-        const dir = stack.pop()!
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-          const p = path.join(dir, entry.name)
-          if (entry.isDirectory()) { if (entry.name !== 'node_modules') stack.push(p); continue }
-          if (!/\.(ts|tsx)$/.test(entry.name)) continue
-          const rel = path.relative(WEB_ROOT, p)
-          if (rel.startsWith('lib/atlas/knowledge/projection/')) continue // internal
-          if (specifiersOf(fs.readFileSync(p, 'utf8')).some((s) => s.includes('knowledge/projection'))) {
-            importers.push(rel)
-          }
-        }
-      }
-    }
-    return importers.sort()
-  }
+  const projectionImporters = () => importersOf(PROJECTION_DIR)
 
   it('nothing under app/ imports the projection source', () => {
     expect(projectionImporters().filter((f) => f.startsWith('app/')).join(', ')).toBe('')
   })
 
-  it('the only importers are the operator script and its QA suite', () => {
+  it('pins the exact offline tools and test suites that can import the projection', () => {
     expect(projectionImporters()).toEqual([
+      'lib/atlas/openviking/heldout-readiness.ts',
+      'lib/atlas/source-curator/review.ts',
       'lib/qa/atlas-knowledge-projection.test.ts',
       'lib/qa/atlas-knowledge-snapshot.test.ts',
+      'lib/qa/atlas-openviking-heldout-readiness.test.ts',
+      'lib/qa/atlas-openviking-project-readonly.test.ts',
       'scripts/knowledge-projection-report.ts',
     ])
   })

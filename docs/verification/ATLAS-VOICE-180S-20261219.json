@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-19T18:45:33.826Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Gemini prepaid 180-second continuous audio trial with bounded usage and single admission",
+  "workId": "ATLAS-VOICE-180S-20261219",
+  "proposedBranch": "feat/atlas-gemini-metered-trial-20261219",
+  "mainSha": "a8f5d292f900932e20f8eb9a6c4a234b8885d10d",
+  "openPrCount": 128,
+  "worktreeCount": 295,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "128 open PRs reviewed for related metadata and files. PR 578 covers Nova mic recovery and legacy streaming. PRs 698-704 merged. Archived 8ed8d11d handles desktop pairing only and predates 703/704. No active work covers this timed Gemini call.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

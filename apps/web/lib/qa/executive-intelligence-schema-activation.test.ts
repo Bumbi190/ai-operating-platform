@@ -16,6 +16,7 @@
  * column the store reads, and the exact conflict target the registry upserts on.
  */
 
+import { AUTONOMY_CLOSEOUT, canonicalFilesThrough, sha256FileNames } from './migration-history-fixtures'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -61,11 +62,9 @@ describe('EI-S1.6A — Executive Intelligence schema activation bundle', () => {
   /**
    * TRIPWIRE, not a delta assertion.
    *
-   * Despite its original name this pins the ABSOLUTE number of enforced
-   * migrations, so any migration added anywhere in the repository fails it
-   * until the number is raised deliberately. That is worth keeping: a new
-   * enforced migration is production state the build guard will demand, and it
-   * should never arrive unnoticed. Raising the number is an acknowledgement.
+   * This companion pins the historical EI inventory through M4-B. Migration
+   * Guard v2 independently pins the full current canonical inventory; later
+   * migrations belong there without rewriting this release checkpoint.
    *
    * 42 → 43: `project_api_credentials` (Security Credential Phase 1).
    * 43 → 44: `workflow_instance_core` (Workflow Instance Core, PR1).
@@ -178,7 +177,7 @@ describe('EI-S1.6A — Executive Intelligence schema activation bundle', () => {
    *          media_jobs requires re-running that suite. Applied to production
    *          2026-09-03 BEFORE this file was committed.)
    */
-  it('keeps the legacy EI companion count at exactly 83 enforced migrations', () => {
+  it('pins the EI companion inventory through M4-B at 96 enforced migrations', () => {
     // 66: `workflow_manual_privileged_provenance` (65) and Phase 2B-3C's
     // `spend_advisory_overrides` (66) landed in parallel branches, and BOTH bumped
     // this line to 65 independently. The merge conflict is the tripwire working:
@@ -301,11 +300,11 @@ describe('EI-S1.6A — Executive Intelligence schema activation bundle', () => {
     // versions 20261007094814 and 20261007095425).
     // 96: Phase 3B1B2 M4-B's `m4b_licensed_bind`. APPLIED to production on 2026-10-07
     // (ledger version 20261007100001).
-    // Migration Guard v2 owns the repository-wide 110/96 count contract. This
-    // older assertion remains as an independent EI activation companion so a
-    // canonical migration cannot move or disappear without both gates noticing.
-    const enforced = canonFiles.map(ledgerName).length - GRANDFATHERED_COUNT
-    expect(enforced).toBe(96)
+    // An insertion, deletion, or rename inside the historical inventory fails
+    // independently of the current production guard, even when counts cancel out.
+    const reviewed = canonicalFilesThrough(canonFiles, AUTONOMY_CLOSEOUT)
+    expect(reviewed.length - GRANDFATHERED_COUNT).toBe(96)
+    expect(sha256FileNames(reviewed)).toBe('b3f586f373f63b0eb81cdc0ea1053c3c719e979326411456df208d22a4274617')
     // The EI-S1.6A bundle is still exactly three of them, all canonical.
     expect(BUNDLE).toHaveLength(3)
     expect(BUNDLE.every(f => canonFiles.includes(f))).toBe(true)

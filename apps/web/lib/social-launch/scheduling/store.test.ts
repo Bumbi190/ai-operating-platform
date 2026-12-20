@@ -27,11 +27,12 @@ it('due scheduled authority replaces only temporal activation requirements while
  expect(saved.publication!.authoritySource).toBe('scheduled');expect(saved.publication!.jobId).toBe(claim.jobId)
 },20000)
 it('fresh matching release evidence may arrive after conditional approval; wrong year catalog and stale evidence deny',async()=>{
- const f=await scheduleFixture(db,{kind:'month_release',releaseMonth:'2026-11'});await approveSchedule(db,f.principal,f.approval);setScheduleClock(f.dueAt)
+ const f=await scheduleFixture(db,{kind:'month_release'});await approveSchedule(db,f.principal,f.approval);setScheduleClock(f.dueAt)
  const claim=(await claimScheduleJob(db,{workerId:'a',now:f.dueAt,dryRun:false}))!
  await expect(checkScheduleWrite(db,claim)).rejects.toMatchObject({code:'RELEASE_REQUIRED'})
  const condition=f.manifest.items[0].releaseCondition!
- for(const patch of [{releaseMonth:'2027-11'},{catalogSha256:'f'.repeat(64)}]){
+ const wrongYear=String(Number(condition.releaseMonth.slice(0,4))+1)+condition.releaseMonth.slice(4)
+ for(const patch of [{releaseMonth:wrongYear},{catalogSha256:'f'.repeat(64)}]){
   await recordReleaseEvidence(db,f.principal,{projectId:f.manifest.projectId,...condition,...patch,customerViewUrl:'https://familje-stunden.se/aktiviteter',confirmed:true})
   await expect(checkScheduleWrite(db,claim)).rejects.toMatchObject({code:'RELEASE_REQUIRED'})
  }
@@ -93,7 +94,7 @@ it('two approved batches cannot reserve the same month and channel',async()=>{
 },25000)
 it('counts ordinary and monthly occasions independently with a global weekly cap across batches',async()=>{
  const f=await scheduleFixture(db,{kind:'month_release'});await approveSchedule(db,f.principal,f.approval)
- const ordinary=await appendScheduleFixtureItem(db,f,{kind:'ordinary',releaseCondition:null,localMinute:'2026-11-01T17:00'})
+ const ordinary=await appendScheduleFixtureItem(db,f,{kind:'ordinary',releaseCondition:null,localMinute:f.manifest.items[0].localMinute.slice(0,10)+'T17:00'})
  const third=await appendScheduleFixtureItem(db,f,{kind:'ordinary',releaseCondition:null})
  const secondBatch=await proposeSchedule(db,f.principal,{projectId:f.manifest.projectId,manifest:{projectId:f.manifest.projectId,items:[ordinary,third]},expectedRevisionId:null,idempotencyKey:crypto.randomUUID()})
  await approveSchedule(db,f.principal,{...f.approval,batchId:secondBatch.batchId,revisionId:secondBatch.revisionId,sha256:secondBatch.sha256,idempotencyKey:crypto.randomUUID()})

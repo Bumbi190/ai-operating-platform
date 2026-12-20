@@ -582,7 +582,7 @@ describe('phase 11 · scope, authority and boundaries', () => {
     // legitimately fixed an existing route. The claim about Phase 11 is a fact
     // about its merge, so that is what is diffed.
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
-    const PHASE_11_MERGE = 'fcf53fd'
+    const PHASE_11_MERGE = 'fcf53fda16137bdf604ce4a402e013933c6cf157'
     const changed = execFileSync('git', ['diff', '--name-only', `${PHASE_11_MERGE}^1`, PHASE_11_MERGE], {
       cwd: WEB_ROOT, encoding: 'utf8',
     }).split('\n').filter(Boolean)

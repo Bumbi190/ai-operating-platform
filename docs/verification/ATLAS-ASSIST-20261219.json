@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-19T19:11:20.685Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Atlas Gemini contextual assistance: navigate views, recall authorized memories, compose editable emails and inspect shared screenshots",
+  "workId": "ATLAS-ASSIST-20261219",
+  "proposedBranch": "feat/atlas-live-system-tools-20261219",
+  "mainSha": "70d947ce2107b6f67a0e00a58e6ee4d2918e51e4",
+  "openPrCount": 128,
+  "worktreeCount": 296,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR 708 was merged and voice-only tested. New instruction is for system tools. Open PR 266 changes legacy latency, 578 handles Nova microphone recovery; neither owns live integration. Archived 8ed8d11d handles pairing only. Reviewed 128 open PRs and active branches.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

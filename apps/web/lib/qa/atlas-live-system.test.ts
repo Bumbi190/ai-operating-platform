@@ -1,0 +1,134 @@
+import { expect, test, vi } from "vitest";
+import {
+  createSystemTools,
+  systemSetup,
+  type OwnerSystem,
+} from "../atlas/voice-pilot/live-system-tools";
+
+function session(memory = true) {
+  const parent = new AbortController();
+  const send = vi.fn(),
+    video = vi.fn();
+  const access: OwnerSystem = {
+    memory,
+    projects: vi.fn(async () => [{ name: "Beta", slug: "beta" }]),
+    status: vi.fn(async () => ({ active: 1 })),
+    recall: vi.fn(async () => ({ matches: [] })),
+  };
+  const tools = createSystemTools(access, parent.signal, send, video);
+  const control = (message: object) =>
+    tools.control(Buffer.from(JSON.stringify(message)));
+  const run = async (id: string, name: string, args: object = {}) =>
+    (await tools.respond([{ id, name, args }]))?.toolResponse
+      .functionResponses[0]?.response;
+  return { tools, parent, send, video, access, control, run };
+}
+const denied = { error: "unavailable" };
+
+test("memory disabled means no tool declaration and no recall, even on a forged call", async () => {
+  const { run, access } = session(false);
+  expect(
+    systemSetup(false).tools[0].functionDeclarations.map((x) => x.name),
+  ).not.toContain("search_memory");
+  expect(await run("a", "search_memory", { query: "schema" })).toEqual(denied);
+  expect(access.recall).not.toHaveBeenCalled();
+  const enabled = session();
+  expect(
+    await enabled.run("b", "search_memory", {
+      query: "schema",
+      project: "beta",
+    }),
+  ).toEqual({ matches: [] });
+  expect(enabled.access.recall).toHaveBeenCalledWith(
+    "schema",
+    "beta",
+    expect.any(AbortSignal),
+  );
+});
+
+test("tool results are correlated, cancellation drops pending actions, IDs cannot repeat", async () => {
+  const { send, run, control, tools } = session();
+  const result = run("a", "open_view", { view: "calendar" });
+  expect(send).toHaveBeenCalledWith({
+    type: "navigate",
+    view: "calendar",
+    token: "1",
+    slug: undefined,
+  });
+  control({ type: "tool-result", token: "2", ok: true });
+  control({ type: "tool-result", token: "1", ok: false });
+  expect(await result).toEqual(denied);
+  expect(await run("a", "open_view", { view: "calendar" })).toEqual(denied);
+  expect(send).toHaveBeenCalledTimes(1);
+  const pending = run("b", "current_view");
+  tools.cancel(["b"]);
+  expect(await pending).toBeUndefined();
+  expect(control({ type: "tool-result", token: "2", ok: true })).toBe(true);
+});
+
+test("navigation denies foreign projects, prototype properties, free URLs and modifiers", async () => {
+  const { run, send } = session();
+  for (const [i, args] of [
+    { view: "project", project: "private" },
+    { view: "constructor" },
+    { view: "__proto__" },
+    { view: "//example.com" },
+    { view: "chat", url: "delete" },
+    { view: "project", project: "../beta" },
+  ].entries()) {
+    expect(await run(String(i), "open_view", args)).toEqual(denied);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("only allowlisted draft fields and plain subject, no send operation", async () => {
+  const { run, send, control } = session();
+  const draft = { subject: "Hej", body: "Ett utkast." };
+  expect(
+    await run("a", "write_draft", { ...draft, to: "test@example.com" }),
+  ).toEqual(denied);
+  expect(
+    await run("b", "write_draft", { ...draft, subject: "Hej\r\nBcc: other" }),
+  ).toEqual(denied);
+  expect(await run("c", "send_email", draft)).toEqual(denied);
+  const pending = run("d", "write_draft", draft);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({ type: "draft", token: "1", ...draft });
+  control({ type: "tool-result", token: "1", ok: true });
+  expect(await pending).toEqual({ ok: true });
+});
+
+test("JPEG frames are bounded, throttled and sharing stops on request and on hangup", async () => {
+  const { video, run, control, parent } = session();
+  const jpeg = Buffer.concat([
+    Buffer.from([255, 216, 255]),
+    Buffer.alloc(40),
+    Buffer.from([255, 217]),
+  ]).toString("base64");
+  expect(control({ type: "screen", jpeg: "not a JPEG" })).toBe(false);
+  expect(control({ type: "screen", jpeg: "a".repeat(145001) })).toBe(false);
+  for (let i = 0; i < 3; i++)
+    expect(control({ type: "screen", jpeg })).toBe(true);
+  expect(video).toHaveBeenCalledTimes(1);
+  const pending = run("a", "current_view");
+  control({ type: "tool-result", token: "1", ok: true, view: "atlas" });
+  expect(await pending).toEqual({ view: "atlas", recentScreen: true });
+  control({ type: "screen", jpeg: null });
+  const after = run("b", "current_view");
+  control({
+    type: "tool-result",
+    token: "2",
+    ok: true,
+    view: "?query=private",
+  });
+  expect(await after).toEqual({ view: "unknown", recentScreen: false });
+  parent.abort();
+  expect(control({ type: "screen", jpeg })).toBe(false);
+  expect(await run("c", "list_projects")).toBeUndefined();
+});
+
+test("source errors do not leave the server", async () => {
+  const { run, access } = session();
+  vi.mocked(access.status).mockRejectedValueOnce(new Error("private data"));
+  expect(await run("a", "project_status", { project: "beta" })).toEqual(denied);
+});

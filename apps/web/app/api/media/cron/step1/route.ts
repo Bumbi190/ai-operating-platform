@@ -14,6 +14,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { runNewsHunter, type HunterCandidate, type HunterResult } from '@/lib/media/news-hunter'
 import { scoreScript, shouldRegenerate, failedQualityScore } from '@/lib/media/quality'
+import { isThePromptImageProject } from '@/lib/media/prompt-image-policy'
 import { articleReadTimeoutMs } from '@/lib/media/article-read-policy'
 import { officialArticleFallbackBudgetMs } from '@/lib/media/official-source-fallback-policy'
 import { sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts } from '@/lib/media/source-evidence-readiness'
@@ -207,7 +208,20 @@ export async function GET(request: Request) {
     }
   }
 
-  const SCRIPT_SYSTEM = buildScriptSystem(competitorHooks, competitorPattern)
+  const mira = isThePromptImageProject(project.id)
+  const baseInstructions = buildScriptSystem(competitorHooks, competitorPattern)
+  const SCRIPT_SYSTEM = mira
+    ? baseInstructions.replace('~55–70 words', 'about 40–45 words') + [
+        '',
+        'MIRA V6. The script field is the entire English narration, including the opening and closing line.',
+        'Aim for 240–275 characters. Hard maximum 300 including spaces and punctuation.',
+        'Start with one short, concrete question and end with one short, complete takeaway or question.',
+        'Keep each of those two sentences to 7–10 words for the two on-camera shots.',
+        'Between them explain one source-backed finding with its limits. Preserve qualifications.',
+        'Use short complete sentences. No stage directions or speaker labels. Count before returning JSON.',
+      ].join('\n')
+    : baseInstructions
+  const exceedsVoiceLimit = (text: string) => mira && text.length > 300
   // ── End competitor intelligence ───────────────────────────────────────────
 
   // ── Hunt news once; no unused Hermes trends request ─────────────────────
@@ -239,7 +253,7 @@ export async function GET(request: Request) {
   // Hermes is optional — gracefully skipped if HERMES_URL is not set.
   const VIRALITY_THRESHOLD = 60
   const topCandidate       = hunterResult.candidates[0]
-  const shouldUseHermes    = isHermesConfigured() && (
+  const shouldUseHermes    = !mira && isHermesConfigured() && (
     !hunterResult.candidates.length ||
     (topCandidate && topCandidate.estimatedViralityScore < VIRALITY_THRESHOLD)
   )
@@ -375,7 +389,10 @@ export async function GET(request: Request) {
   // Never attempt to scrape publisher homepages or use the editorial QA reserve
   // on optional enrichment. The original news summary is the safe fallback.
   const articleTimeoutMs = articleReadTimeoutMs(articleUrl, Date.now() - t0)
-  if (isHermesConfigured() && articleUrl && articleTimeoutMs > 0) {
+  // Prefer the existing official reader and original feed when they are sufficient.
+  // Reserve optional Hermes enrichment for an otherwise thin source.
+  const needHermes = !mira || !hasEnoughSourceToWrite('', originalSourceSummary)
+  if (needHermes && isHermesConfigured() && articleUrl && articleTimeoutMs > 0) {
     console.log(`[cron/step1] Reading full article via Hermes: ${articleUrl}`)
     const read = await withTimeout(callHermesRead(articleUrl, articleTimeoutMs), articleTimeoutMs, null)
     if (read?.success && read.word_count > 100) {
@@ -457,7 +474,8 @@ export async function GET(request: Request) {
   // Quality gate. Invalid or timed-out QA must NEVER approve content.
   // Reserve time for persistence inside Vercel's 60-second cron window.
   const qaBudgetMs = Math.max(0, 52_000 - (Date.now() - t0))
-  let qualityScore = qaBudgetMs >= 1_500
+  const tooLong = () => failedQualityScore('Mira narration exceeds 300 characters. Shorten and review the exact new text.')
+  let qualityScore = exceedsVoiceLimit(script.script) ? tooLong() : qaBudgetMs >= 1_500
     ? await withTimeout(
         scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext).catch(err => {
           console.error('[cron/step1] Editorial QA request failed:', err instanceof Error ? err.message : String(err))
@@ -470,7 +488,7 @@ export async function GET(request: Request) {
 
   // Rewrite only when there is time for a second, independent quality check.
   // A new script must never inherit an older script's approval.
-  if (shouldRegenerate(qualityScore) && qualityScore.overall > 0 && Date.now() - t0 < 25_000) {
+  if (!exceedsVoiceLimit(script.script) && shouldRegenerate(qualityScore) && qualityScore.overall > 0 && Date.now() - t0 < 25_000) {
     const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
       messages: [{ role: 'user', content: `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.` }],
@@ -485,7 +503,7 @@ export async function GET(request: Request) {
         qualityScore = failedQualityScore('Rewrite response invalid — manual review required.')
       } else {
         script = rewritten.script
-        qualityScore = await withTimeout(
+        qualityScore = exceedsVoiceLimit(script.script) ? tooLong() : await withTimeout(
           scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext).catch(err => {
           console.error('[cron/step1] Editorial QA request failed:', err instanceof Error ? err.message : String(err))
           return failedQualityScore('Quality evaluator request failed — manual review required.')
@@ -497,7 +515,7 @@ export async function GET(request: Request) {
     }
   }
 
-  const scriptStatus = shouldRegenerate(qualityScore) ? 'pending_review' : 'approved'
+  const scriptStatus = exceedsVoiceLimit(script.script) || shouldRegenerate(qualityScore) ? 'pending_review' : 'approved'
 
   // Save script — voice_status='none' signals step2 to pick it up
   const { data: scriptRow } = await db.from('media_scripts').insert({
@@ -534,6 +552,6 @@ export async function GET(request: Request) {
     editorialStatus: scriptStatus,
     hook: script.hook,
     quality: qualityScore.overall,
-    next: 'step2 will run in 5 min',
+    next: mira ? (scriptStatus === 'approved' ? 'mira_private_review' : 'editorial_review') : 'step2 will run in 5 min',
   })
 }

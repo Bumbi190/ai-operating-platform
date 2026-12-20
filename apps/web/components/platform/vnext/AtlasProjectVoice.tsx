@@ -19,16 +19,33 @@ import css from './AtlasProjectVoice.module.css'
 type PiP = { requestWindow(options: { width: number; height: number }): Promise<Window> }
 const advice =
   'Fråga om en körning, väntande beslut eller prenumerationer. Säg ”öppna GainPilot” för att gå till projektet.'
+export function AtlasProjectVoiceButton({ trigger, onClick }: {
+  trigger?: React.RefObject<HTMLButtonElement>
+  onClick: () => void
+}) {
+  return (
+    <button type="button" ref={trigger} className={css.launch} onClick={onClick}>
+      <AudioLines size={17} />
+      Atlas Live
+    </button>
+  )
+}
+
 export function AtlasProjectVoice({
   onActive,
   gemini = false,
+  hosted = false,
+  onOpenProject,
   trigger,
 }: {
   onActive: (active: boolean) => void
   gemini?: boolean
+  hosted?: boolean
+  onOpenProject: (slug: string) => Promise<boolean>
   trigger?: React.RefObject<HTMLButtonElement>
 }) {
   const [exhausted, setExhausted] = useState(false)
+  const [assistant, setAssistant] = useState(false)
   const [cloud, setCloud] = useState(true)
   const [inCall, setInCall] = useState(false)
   const [ready, setReady] = useState(false)
@@ -41,7 +58,7 @@ export function AtlasProjectVoice({
     setInCall(false)
     setReady(false)
   }
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(hosted)
   const [floating, setFloating] = useState<Window | null>(null)
   const [canFloat, setCanFloat] = useState(false)
   const [listening, setListening] = useState(false)
@@ -128,8 +145,13 @@ export function AtlasProjectVoice({
     }
   }, [])
   useEffect(() => {
-    if (open && !floating) dialog.current?.showModal()
-  }, [open, floating])
+    const node = dialog.current
+    if (!node || !open || floating) return
+    // Switch the same dialog to nonmodal display without remounting its audio tree.
+    if (node.open) node.close()
+    if (calling) node.show()
+    else node.showModal()
+  }, [open, floating, calling])
   function stop(message = '') {
     endRemote()
     release()
@@ -268,8 +290,10 @@ export function AtlasProjectVoice({
       previous.current = p.slug
       setTarget(p.slug)
       if (cmd.kind === 'open') {
-        close()
-        window.location.assign(p.href)
+        const shown = await onOpenProject(p.slug)
+        if (controller.signal.aborted) return
+        if (shown && !voice && !calling) close()
+        else reply(shown ? p.name + ' är öppet.' : 'Jag kunde inte öppna projektet.')
         return
       }
       setStamp(new Date(row.measuredAt).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }))
@@ -317,7 +341,7 @@ export function AtlasProjectVoice({
   const panel = (
     <section className={css.panel}>
       <header>
-        <AudioLines className={listening ? css.active : ''} aria-hidden="true" />
+        <AudioLines className={calling ? css.active : ''} aria-hidden="true" />
         <h2 id="project-voice-title">Atlas Live</h2>
         {!floating && canFloat && !calling && !pairing && (
           <button aria-label="Visa ovanpå andra fönster" onClick={floatPanel}>
@@ -328,7 +352,7 @@ export function AtlasProjectVoice({
           <X size={20} />
         </button>
       </header>
-      {local && (!calling || connected) && (
+      {local && (!assistant || !cloud || connected) && (!calling || connected) && (
         <div className={css.desktop}>
           {connected ? (
             <>
@@ -371,20 +395,21 @@ export function AtlasProjectVoice({
       {local && gemini && !exhausted && !calling && (
         <label>
           <input type="checkbox" checked={cloud} onChange={(e) => setCloud(e.target.checked)} />
-          Låt Gemini svara på allmänna frågor
+          {assistant ? 'Använd Gemini Live (avmarkera för lokalt läge på Hultgren)' : 'Använd Gemini Live'}
         </label>
       )}
-      {!calling && gemini && cloud && (
+      {!calling && gemini && cloud && !assistant && (
         <small>
           {connected
             ? 'Allmänna röstfrågor skickas till Gemini. Dator, projekt och mejl hanteras separat. När Gemini avslutas fortsätter Atlas lokalt i upp till tio minuter.'
-            : 'Utan Hultgren går samtalsljudet till Gemini. Dator och mejl kräver anslutning före start.'}
+            : 'Samtalsljudet går till Gemini. För lokala datorfunktioner och läsning av din inkorg behöver du ansluta Hultgren före start.'}
         </small>
       )}
       {gemini && cloud && (
         <AtlasGeminiOwnerEntry
           onActive={setInCall}
           call={{
+            onAssistant: setAssistant,
             onExhausted: () => {
               setExhausted(true)
               setCloud(false)
@@ -448,78 +473,83 @@ export function AtlasProjectVoice({
           {!calling && <button onClick={() => stop('Dator och mejl har kopplats från.')}>Koppla från</button>}
         </div>
       )}
-      <div className={css.grid}>
-        {projects.map((p) => (
-          <button
-            key={p.slug}
-            aria-pressed={p.slug === target}
-            disabled={disabled}
-            onClick={() => ask(p.name)}
+      {(!inCall || connected) && (
+        <>
+          <div className={css.grid}>
+            {projects.map((p) => (
+              <button
+                key={p.slug}
+                aria-pressed={p.slug === target}
+                disabled={disabled}
+                onClick={() => ask(p.name)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          <article aria-live="polite">
+            {question && <small>{question}</small>}
+            <p>{busy ? 'Väntar på svar…' : answer}</p>
+            {link && (
+              <footer>
+                <a
+                  href={link.href}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    void onOpenProject(link.slug).then(shown => {
+                      if (!shown) setStatus('Jag kunde inte öppna projektet.')
+                      else if (!calling) close()
+                    })
+                  }}
+                >
+                  Öppna {link.name} ↗
+                </a>
+                <small>Hämtat {stamp}</small>
+              </footer>
+            )}
+          </article>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void ask(input)
+            }}
           >
-            {p.name}
-          </button>
-        ))}
-      </div>
-      <article aria-live="polite">
-        {question && <small>{question}</small>}
-        <p>{busy ? 'Väntar på svar…' : answer}</p>
-        {link && (
-          <footer>
-            <a
-              href={link.href}
-              onClick={(e) => {
-                e.preventDefault()
-                close()
-                window.location.assign(link.href)
-              }}
-            >
-              Öppna {link.name} ↗
-            </a>
-            <small>Hämtat {stamp}</small>
-          </footer>
-        )}
-      </article>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void ask(input)
-        }}
-      >
-        <input
-          maxLength={200}
-          aria-label="Din fråga"
-          placeholder="Hur går det för The Prompt?"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <button aria-label="Fråga" type="submit" disabled={!input.trim() || disabled}>
-          <ArrowUp size={19} />
-        </button>
-      </form>
+            <input
+              maxLength={200}
+              aria-label="Din fråga"
+              placeholder="Hur går det för The Prompt?"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+            <button aria-label="Fråga" type="submit" disabled={!input.trim() || disabled}>
+              <ArrowUp size={19} />
+            </button>
+          </form>
+        </>
+      )}
     </section>
   )
   return (
     <>
-      <button
-        ref={trigger}
-        className={css.launch}
-        onClick={() => {
-          if (floating) {
-            floating.focus()
-            return
-          }
-          onActive(true)
-          setOpen(true)
-        }}
-      >
-        <AudioLines size={17} />
-        Atlas Live
-      </button>
+      {!hosted && (
+        <AtlasProjectVoiceButton
+          trigger={trigger}
+          onClick={() => {
+            if (floating) {
+              floating.focus()
+              return
+            }
+            onActive(true)
+            setOpen(true)
+          }}
+        />
+      )}
       {open &&
         (floating ? (
           createPortal(panel, floating.document.body)
         ) : (
-          <dialog ref={dialog} className={css.dialog} aria-labelledby="project-voice-title" onCancel={close}>
+          <dialog ref={dialog} className={css.dialog} data-calling={calling || undefined}
+            aria-labelledby="project-voice-title" onCancel={close}>
             {panel}
           </dialog>
         ))}

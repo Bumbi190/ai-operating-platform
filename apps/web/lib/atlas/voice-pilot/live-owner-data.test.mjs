@@ -155,10 +155,40 @@ function example({ revoked = false, paused = false, late = false, recall = false
     './live-project-background': {
       projectBackground: async () => ({ brief: { situation: 'Aktuell rapport' } }),
     },
+    './live-car-market': {
+      readCarMarket: async (project) => {
+        calls.push(['market', project.slug])
+        return { inventory: { activeVehicles: 3 } }
+      },
+    },
     './owner-projects': { projectVoiceOwner: async () => (revoked || (late && ++checks > 1) ? null : 'me') },
   })
   return { api, rows, calls }
 }
+test('the dedicated marketplace is owner-only and rechecks scope after reading', async () => {
+  for (const opt of [{}, { paused: true }, { late: true }, { revoked: true }]) {
+    const { api, rows, calls } = example(opt)
+    assert.equal(await api.liveCarMarket('me', signal), null)
+    rows.projects.push({
+      id: 'hb',
+      owner_id: 'me',
+      slug: 'handlarborsen',
+      name: 'Handlarbörsen',
+      atlas_mode: 'observer',
+      execution_paused: false,
+    })
+    const result = await api.liveCarMarket('me', signal)
+    if (Object.keys(opt).length) assert.equal(result, null)
+    else assert.equal(result.inventory.activeVehicles, 3)
+    assert.equal(await api.liveCarMarket('them', signal), null)
+    assert.equal(await api.liveCarMarket('me', AbortSignal.abort()), null)
+    if (opt.paused || opt.revoked)
+      assert.equal(
+        calls.some(([t]) => t === 'market'),
+        false,
+      )
+  }
+})
 test('active owned catalog is dynamic and excludes private identifiers', async () => {
   const { api } = example()
   const list = await api.liveProjects('me', signal)

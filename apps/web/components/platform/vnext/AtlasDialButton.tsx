@@ -36,11 +36,11 @@ export function AtlasDialButton({ dial, local }: { dial: DirectDial['start']; lo
           </a>
           <small>
             Betalt via Google Gemini. Ljud och aktuell vy delas i samtalet. Projektuppgifter och utdrag ur
-            minnet och chattar hämtas på begäran. Du väljer själv om du vill dela skärmen.
+            minnet och chattar hämtas på begäran. Du väljer själv om du vill dela skärmen. Google får en separat sökfråga vid webbsökning och sparar sökunderlaget i 30 dagar. Kraken tar emot valda kryptopar.
           </small>
         </div>
       ) : (
-        <small>Gemini Live · Omnira och minne på begäran</small>
+        <small>Gemini Live · Omnira, minne och webbsökning på begäran</small>
       )}
     </div>
   )

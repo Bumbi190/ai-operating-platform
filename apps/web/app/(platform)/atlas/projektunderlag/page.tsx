@@ -179,6 +179,9 @@ export default async function ProjectMaterial({
           Här ser du vad Atlas kan hämta när du frågar om dina projekt. Den här vyn startar inget samtal och
           söker inte i dina chattar.
         </p>
+        <a className={link} href={path + '/marknad'}>
+          Öppna marknad och webbsökning <ArrowRight size={16} aria-hidden />
+        </a>
       </header>
       {detail ? (
         <ProjectCard item={detail} detail={detail} />

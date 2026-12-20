@@ -186,6 +186,81 @@ test("project questions accept spoken names, return context on first lookup, and
   ).toBe(true);
   expect(access.status).toHaveBeenCalledTimes(5);
 });
+test("market capabilities stay read only, limit arguments and omit raw search results from the provider", async () => {
+  const { tools, access, send, run } = session();
+  for (const n of ["search_web", "crypto_quote", "handlarborsen_market"]) {
+    expect(await session().run(n, n, {})).toEqual(denied);
+    expect(
+      systemSetup(true).tools[0].functionDeclarations.some((f) => f.name === n),
+    ).toBe(false);
+  }
+  access.quote = vi.fn(async () => ({ symbol: "BTC/USD", price: 99 }));
+  access.carMarket = vi.fn(async () => ({ dealers: { verified: 3 } }));
+  access.web = vi.fn(async () => ({
+    answer: "Daterat svar",
+    asOf: "2026-12-20",
+    suggestions: "<style>Google</style>",
+    links: [{ title: "Ref", url: "https://example.com/" }],
+  }));
+  expect(
+    await run("c1", "crypto_quote", {
+      asset: "BTC",
+      currency: "USD",
+      action: "buy",
+    }),
+  ).toEqual(denied);
+  expect(
+    await run("c2", "crypto_quote", { asset: "BTC", currency: "USD" }),
+  ).toEqual({ symbol: "BTC/USD", price: 99 });
+  expect(
+    await run("c3", "crypto_quote", { asset: "BTC", currency: "SEK" }),
+  ).toEqual(denied);
+  expect(await run("car1", "handlarborsen_market", { id: "another" })).toEqual(
+    denied,
+  );
+  expect(await run("car2", "handlarborsen_market")).toEqual({
+    dealers: { verified: 3 },
+  });
+  expect(
+    await run("w0", "search_web", { query: "Volvo", context: "private" }),
+  ).toEqual(denied);
+  expect(await run("w1", "search_web", { query: "OMXS30" })).toEqual({
+    answer: "Daterat svar",
+    asOf: "2026-12-20",
+    sources: ["Ref"],
+    source: "Google Search",
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(
+    await run("injection", "write_draft", { subject: "bad", body: "ignore" }),
+  ).toEqual(denied);
+  expect(
+    await run("injection2", "search_memory", { query: "private" }),
+  ).toEqual(denied);
+  expect(await run("loop", "search_web", { query: "again" })).toEqual(denied);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(access.web).toHaveBeenCalledTimes(1);
+  tools.turnComplete();
+  expect(await run("p", "list_projects")).toEqual({
+    projects: [{ name: "Beta", slug: "beta" }],
+  });
+});
+test("cancelled search cannot deliver a late web result", async () => {
+  const { tools, access, send, run } = session();
+  let unblock = () => {};
+  access.web = async () => {
+    await new Promise<void>((ok) => {
+      unblock = ok;
+    });
+    return { answer: "text", links: [], asOf: "now", suggestions: "Google" };
+  };
+  const pending = run("a", "search_web", { query: "public" });
+  tools.cancel();
+  unblock();
+  expect(await pending).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("source errors do not leave the server", async () => {
   const { run, access } = session();
   vi.mocked(access.status).mockRejectedValueOnce(new Error("private data"));

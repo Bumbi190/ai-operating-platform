@@ -1,4 +1,6 @@
-import { liveProjects, liveProject, liveMemory, liveRoute } from '@/lib/atlas/voice-pilot/live-owner-data'
+import { readCryptoQuote } from '@/lib/atlas/voice-pilot/live-crypto-quote'
+import { searchPublicWeb } from '@/lib/atlas/voice-pilot/live-web-search'
+import { liveProjects, liveProject, liveMemory, liveRoute, liveCarMarket } from '@/lib/atlas/voice-pilot/live-owner-data'
 import { readProject } from '@/lib/atlas/voice-pilot/owner-projects'
 import { upgradeWebSocket } from '@vercel/functions'
 import { readAtlasRuntimeFreeSubject, reportAtlasRuntimeFreeFailure } from '@/lib/atlas/voice-pilot/owner-gemini-runtime-verification'
@@ -60,6 +62,9 @@ export async function GET(req:Request){
        model:'gemini-3.8-live',phone:true,singleTrial:true,
        system:system==='system'?{
         memory:withMemory,
+        web:(query,s)=>searchPublicWeb(key,query,s),
+        carMarket:s=>liveCarMarket(userId,s),
+        quote:readCryptoQuote,
         projects:s=>liveProjects(userId,s),
         route:(requested,s)=>liveRoute(userId,requested,s),
         status:(slug,s)=>liveProject(userId,slug,s,withMemory),

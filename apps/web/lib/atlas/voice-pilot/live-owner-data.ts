@@ -9,6 +9,7 @@ import { BUSINESS_PROFILES } from '../identity'
 import { resolveProjectSlug } from '@/lib/nav/registry'
 import { portfolioFacts, type PortfolioFacts } from './live-portfolio-facts'
 import { projectBackground } from './live-project-background'
+import { readCarMarket } from './live-car-market'
 import { projectVoiceOwner } from './owner-projects'
 
 type Project = {
@@ -182,6 +183,20 @@ async function within<T>(data: Promise<T>, fallback: T, signal: AbortSignal): Pr
     return await Promise.race([data.catch(() => fallback), timeout])
   } finally {
     signal.removeEventListener('abort', cancel)
+  }
+}
+
+export async function liveCarMarket(owner: string, signal: AbortSignal) {
+  try {
+    const db = createAdminClient()
+    const market = projectMatch(await scope(db, owner, signal), 'handlarborsen')
+    if (!market || signal.aborted || market.slug !== 'handlarborsen' || market.paused !== false) return null
+    const result = await readCarMarket(market, signal)
+    if (!result || signal.aborted || !unchanged([market], await scope(db, owner, signal)) || signal.aborted)
+      return null
+    return result
+  } catch {
+    return null
   }
 }
 

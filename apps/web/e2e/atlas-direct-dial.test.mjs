@@ -16,10 +16,11 @@ const noop = () => {}
 
 function mount(t, options = {}) {
   const direct = { current: null }
-  const events = [], sockets = [], cleanups = []
+  const events = [], sockets = [], cleanups = [], buffers=[],refs=[]
+  let inputNode
   const hooks = {
     useCallback: fn => fn,
-    useRef: current => ({ current }),
+    useRef: current => {const r={current};refs.push(r);return r},
     useState: initial => [initial, noop],
     useEffect: fn => cleanups.push(fn()),
     useImperativeHandle: (ref, create) => { if (ref) ref.current = create() },
@@ -29,12 +30,13 @@ function mount(t, options = {}) {
     'react/jsx-runtime': { jsx: noop, jsxs: noop },
     './AtlasLiveContext': { useLiveNavigation: () => ({}) },
     './AtlasLiveAids': {},
+    './AtlasSearchResult': {},
     '@/lib/atlas/voice-pilot/live-strato-draft': {},
     './AtlasHomeVNext.module.css': { default: {} },
     'lucide-react': {},
     '@/lib/atlas/voice-pilot/live-turn': {},
     '@/lib/atlas/voice-pilot/owner-call': { startOwnerRingback: () => noop },
-    '@/lib/atlas/voice-pilot/pcm': { waitForOwnerAudioPlayback: async () => true, createPcmResampler: noop },
+    '@/lib/atlas/voice-pilot/pcm': { waitForOwnerAudioPlayback: async () => true, createPcmResampler: () => pcm=>pcm, pcm16:pcm=>new Uint8Array(pcm.length*2) },
   }
   const node = () => ({ gain: {}, connect: noop, disconnect: noop })
   class AudioContext {
@@ -42,13 +44,25 @@ function mount(t, options = {}) {
     close() { events.push('release'); return Promise.resolve() }
     createMediaStreamSource() { events.push('connected'); return node() }
     createGain = node
-    createScriptProcessor = node
+    sampleRate=16000
+    currentTime=1
+    createScriptProcessor(){inputNode=node();return inputNode}
+    createBuffer(channels,length,rate){return {duration:length/rate,getChannelData:()=>new Float32Array(length)}}
+    createBufferSource(){
+      const src={...node(),start:noop,stop(){src.stopped=true}}
+      buffers.push(src)
+      return src
+    }
   }
   class WebSocket {
     readyState = 1
     listeners = {}
     constructor(url) { this.url = new URL(url); sockets.push(this) }
     addEventListener(name, fn) { this.listeners[name] = fn }
+    sent=[]
+    send(d){this.sent.push(d)}
+    audio(){this.listeners.message({data:new ArrayBuffer(960)})}
+    control(type){this.listeners.message({data:JSON.stringify({type})})}
     ready() { this.listeners.message({ data: JSON.stringify({ type: 'ready-call' }) }) }
     close() { this.readyState = 3 }
   }
@@ -68,7 +82,7 @@ function mount(t, options = {}) {
   const window = { location, navigator, AudioContext, addEventListener: noop, removeEventListener: noop }
   const parsingContext = createContext({
     window, navigator, location, fetch, AudioContext, WebSocket, URL, AbortController, AbortSignal,
-    performance, setTimeout, clearTimeout, setInterval, clearInterval,
+    performance, setTimeout, clearTimeout, setInterval, clearInterval, ArrayBuffer, DataView, Float32Array,
   })
   const api = {}
   compileFunction(outputText, ['exports', 'require'], { parsingContext })(api, name => {
@@ -77,7 +91,9 @@ function mount(t, options = {}) {
   })
   api.AtlasGeminiOwnerEntry({ direct, onActive: noop, call: options.call })
   t.after(() => { direct.current?.close(); for (const cleanup of cleanups) cleanup?.() })
-  return { dial: direct.current, events, sockets }
+  return { dial: direct.current, events, sockets, buffers, refs,
+    mic:level=>inputNode.onaudioprocess({inputBuffer:{getChannelData:()=>new Float32Array(512).fill(level)}})
+  }
 }
 
 test('mount, URL and untrusted events never dial; one trusted gesture resumes immediately and starts only one call', async t => {
@@ -149,6 +165,51 @@ test('microphone denial releases playback and a later click can retry', async t 
   dial.start(trusted)
   await tick()
   assert.equal(sockets.length, 1)
+})
+
+test('open microphone during greeting, lookups and playback, immediate cancellation, then a clean next reply',async t=>{
+  for(const mode of ['system','audio']){
+    const {dial,sockets,mic,buffers}=mount(t)
+    dial.start(trusted,mode);await tick()
+    const ws=sockets[0];ws.ready()
+    ws.audio();mic(.09)
+    assert.equal(ws.sent.length,1)
+    ws.control('interrupt')
+    assert.ok(buffers[0].stopped)
+    ws.control('greeting-complete')
+    ws.control('lookup');mic(.09);ws.control('lookup-finished')
+    assert.equal(ws.sent.length,2)
+    ws.audio();ws.audio();mic(.04)
+    assert.equal(ws.sent.length,3)
+    assert.equal(buffers.length,3)
+    ws.control('interrupt');ws.control('turn-complete')
+    assert.ok(buffers.every(b=>b.stopped&&b.onended===null))
+    ws.audio();ws.control('turn-complete')
+    assert.equal(buffers.length,4)
+    mic(.09);mic(0);mic(0);mic(0)
+    assert.ok(!buffers[3].stopped)
+    for(let i=0;i<5;i++)mic(.08)
+    assert.equal(buffers[3].stopped,true)
+    ws.audio();assert.equal(buffers.length,5)
+    dial.close()
+    const n=ws.sent.length;mic(.5);assert.equal(ws.sent.length,n)
+  }
+})
+test('manual stop drops late chunks of the old answer but does not close the socket or mute the mic',async t=>{
+ const {dial,sockets,mic,buffers,refs}=mount(t)
+ dial.start(trusted);await tick()
+ const ws=sockets[0];ws.ready();ws.control('greeting-complete')
+ ws.audio()
+ const stop=refs.find(r=>r.current?.name==='stopAnswer')
+ assert.ok(stop);stop.current()
+ assert.equal(buffers[0].stopped,true)
+ ws.audio();mic(.05)
+ assert.equal(buffers.length,1)
+ assert.equal(ws.sent.length,1)
+ ws.control('turn-complete');ws.audio()
+ assert.equal(buffers.length,2)
+ assert.equal(ws.readyState,1)
+ dial.close();assert.equal(stop.current,null)
 })
 
 test('a stale local desktop connection cannot hijack a direct call', async t => {

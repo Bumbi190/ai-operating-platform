@@ -36,6 +36,8 @@ test('an audio-only trial crosses 3 min and 25 turns, then hangs up on manual cl
     provider.emit('open')
     assert.equal(provider.sent[0].setup.model,'models/gemini-3.8-live')
     assert.equal(provider.sent[0].setup.tools,undefined)
+    assert.equal(provider.sent[0].setup.realtimeInputConfig.activityHandling,'START_OF_ACTIVITY_INTERRUPTS')
+    assert.equal(provider.sent[0].setup.realtimeInputConfig.automaticActivityDetection.disabled,false)
     assert.equal(provider.sent[0].setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'Charon')
     assert.doesNotMatch(JSON.stringify(provider.sent[0].setup),/Handlarbörsen|GainPilot|The Prompt|Familje-Stunden/)
     receive({setupComplete:{}})
@@ -76,6 +78,11 @@ test('an audio-only trial crosses 3 min and 25 turns, then hangs up on manual cl
     live.provider.emit('open')
     assert.equal(live.provider.sent[0].setup.tools[0].functionDeclarations.length,6)
     providerMessage({setupComplete:{}})
+    providerMessage({serverContent:{modelTurn:{parts:[audio]}}})
+    live.client.emit('message',chunk,true)
+    assert.ok(live.provider.sent.at(-1).realtimeInput.audio)
+    providerMessage({serverContent:{interrupted:true}})
+    assert.deepEqual(events.slice(-2).map(e=>e.type),['interrupt','greeting-complete'])
     providerMessage({serverContent:{turnComplete:true}})
     live.client.emit('message',chunk,true)
     const jpeg=Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(40),Buffer.from([255,217])]).toString('base64')
@@ -97,6 +104,21 @@ test('an audio-only trial crosses 3 min and 25 turns, then hangs up on manual cl
     live.client.emit('close')
     await live.done
     assert.equal(live.client.code,1000)
+    const tools=start(true,{system:{memory:false, web:async query=>({answer:'Verified',asOf:'2026-12-20',links:[{title:'Source',url:'https://example.com/'}],suggestions:'Google'}),quote:async()=>({price:125}),carMarket:async()=>({inventory:{bids24h:2}})}})
+    const inject=m=>tools.provider.emit('message',Buffer.from(JSON.stringify(m)))
+    const sent=[]
+    tools.client.send=(data,{binary})=>{if(!binary)sent.push(JSON.parse(data))}
+    tools.provider.emit('open')
+    const functions=tools.provider.sent[0].setup.tools[0].functionDeclarations.map(x=>x.name)
+    for(const n of ['crypto_quote','handlarborsen_market','search_web'])assert.ok(functions.includes(n))
+    inject({setupComplete:{}});inject({serverContent:{turnComplete:true}});tools.client.emit('message',chunk,true)
+    inject({toolCall:{functionCalls:[{id:'W',name:'search_web',args:{query:'OMXS30'}}]}})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.ok(sent.find(e=>e.type==='web-result'&&e.result.suggestions==='Google'))
+    const response=tools.provider.sent.at(-1).toolResponse.functionResponses[0].response
+    assert.deepEqual(response.sources,['Source'])
+    assert.equal(response.suggestions,undefined)
+    tools.client.emit('close');await tools.done
     const audioOnly=start(true)
     audioOnly.provider.emit('open')
     audioOnly.provider.emit('message',Buffer.from(JSON.stringify({setupComplete:{}})))

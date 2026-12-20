@@ -5,6 +5,7 @@ import {sendQuestion,type LiveUplink} from '@/lib/atlas/voice-pilot/live-turn'
 import type { projectMicrophone } from '@/lib/atlas/voice-pilot/project-local'
 import { offerStratoDraft, stratoLabels, type DraftState } from '@/lib/atlas/voice-pilot/live-strato-draft'
 import { useLiveNavigation } from './AtlasLiveContext'
+import { AtlasSearchResult, type LiveSearchResult } from './AtlasSearchResult'
 import { LiveDraft, LiveScreen } from './AtlasLiveAids'
 import { AudioLines } from 'lucide-react'
 import styles from './AtlasHomeVNext.module.css'
@@ -33,6 +34,8 @@ export type DirectDial={
 export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(active:boolean)=>void;call?:IntegratedCall;direct?:Ref<DirectDial>}) {
   // The direct owner call never loads or attaches a paired desktop microphone.
   const call=direct?undefined:legacy
+  const [results,setResults]=useState<LiveSearchResult[]>([])
+  const cutOff=useRef<null|(()=>void)>(null)
   const [detail,setDetail]=useState('')
   const [durationSeconds,setDurationSeconds]=useState(45)
   const [singleTrial,setSingleTrial]=useState(false)
@@ -88,10 +91,12 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
   }
   useImperativeHandle(direct,()=>({
     start,
-    close:()=>{stop.current?.();setStatus('idle');setDrafts([]);setDelivery(null);setDetail('')}
+    close:()=>{stop.current?.();setStatus('idle');setResults([]);setDrafts([]);setDelivery(null);setDetail('')}
   }))
   async function begin(mode?:DialMode){
     if(stop.current||call?.disabled||(singleTrial&&call?.startLocal))return
+    setResults([])
+    const duplex=assistant
     const useSystem=direct?mode==='system':system
     const useMemory=useSystem&&(!!direct||memory)
     const guard=new AbortController()
@@ -110,7 +115,41 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
     let phone=false,micSend=false,awaitsGreeting=false,turnSpoke=false,canResume=false,sentBytes=0
     let cancelRing:(()=>void)|undefined,replyDeadline:ReturnType<typeof setTimeout>|undefined
     const sources=new Set<AudioBufferSourceNode>()
-    function silence(){for(const src of sources){try{src.stop()}catch{}src.disconnect()}sources.clear();next=0}
+    let skipReply=false,overlapMs=0,noise=.003
+    function silence(){
+      for(const src of sources){
+        src.onended=null
+        try{src.stop()}catch{}
+        src.disconnect()
+      }
+      sources.clear();next=0;overlapMs=0
+    }
+    function stopAnswer(){
+      if(ended||draining||!duplex||!phone)return
+      // turnComplete can arrive before the last scheduled PCM buffer plays.
+      // Only suppress later chunks if the provider is still generating this turn.
+      skipReply=!canResume
+      clearTimeout(replyDeadline);silence();stopRing()
+      canResume=true;turnSpoke=true
+      listen()
+    }
+    function clearPlaybackTail(samples:Float32Array){
+      // A server-side interrupt cannot reach audio already completed on the server.
+      // For that tail only, require sustained near-end sound after echo cancellation.
+      if(!samples.length)return
+      let energy=0
+      for(const v of samples)energy+=v*v
+      const rms=Math.sqrt(energy/samples.length)
+      if(!sources.size){
+        overlapMs=0
+        if(rms<.02)noise=.95*noise+.05*rms
+        return
+      }
+      if(!canResume){overlapMs=0;return}
+      const ms=samples.length/16
+      overlapMs=rms>Math.max(.018,noise*3.5)?overlapMs+ms:Math.max(0,overlapMs-ms*2)
+      if(overlapMs>=110)stopAnswer()
+    }
     function stopRing(){cancelRing?.();cancelRing=undefined}
     function listen(retry=false){
       if(ended||draining||!canResume||sources.size)return
@@ -123,7 +162,7 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
     }
     function finish(state:'ended'|'denied'|'no-answer'|'audio-unavailable'|'used'){
       if(ended)return
-      ended=true;stopOffering();guard.abort();frame.current=null;upload++;clearInterval(clock)
+      ended=true;cutOff.current=null;stopOffering();guard.abort();frame.current=null;upload++;clearInterval(clock)
       if(call){call.uplink.current=null;call.cancel.current=null;pause(false)}
       setLookup(false);clearTimeout(timer);clearTimeout(replyDeadline);stopRing();endUtterance.current=null;silence()
       proc?.disconnect();input?.disconnect();limiter?.disconnect();mic?.getTracks().forEach(x=>x.stop())
@@ -157,7 +196,7 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
       }else{
         if(direct)setDetail('Väntar på mikrofonen…')
         try{
-          const stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})
+          const stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})
           if(ended){stream.getTracks().forEach(t=>t.stop());return}
           mic=stream
           setDetail('')
@@ -230,19 +269,26 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
              return
            }
          }
+         if(assistant&&useSystem&&message.type==='web-result'&&sendOk&&!draining){
+           const r=message.result
+           if(typeof r?.answer==='string'&&typeof r.suggestions==='string'&&Array.isArray(r.links)&&typeof r.asOf==='string'){
+             setResults(previous=>[r,...previous])
+           }
+           return
+         }
          if(continuous&&message.type==='provider-expiring'){setExpiring(true);return}
          if(message.type==='lookup'){pause(true);
-          clearTimeout(replyDeadline);setLookup(true);micSend=false;canResume=false;return
+          clearTimeout(replyDeadline);setLookup(true);micSend=duplex;canResume=false;return
          }
          if(message.type==='lookup-finished'){setLookup(false);return}
          if(message.type==='interrupt'){
-          upload++;setLookup(false)
-          silence()
-          if(phone&&!awaitsGreeting){clearTimeout(replyDeadline);canResume=true;listen()}
+          upload++;setLookup(false);skipReply=false
+          clearTimeout(replyDeadline);silence()
+          if(phone){awaitsGreeting=false;turnSpoke=true;canResume=true;listen()}
           return
          }
          if(phone&&(message.type==='greeting-complete'||message.type==='turn-complete')){
-          upload++;const wasGreeting=awaitsGreeting
+          upload++;skipReply=false;const wasGreeting=awaitsGreeting
           awaitsGreeting=false;clearTimeout(replyDeadline);canResume=true
           listen(!wasGreeting&&!turnSpoke);return
          }
@@ -252,7 +298,8 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
           const start=performance.now()
           clock=setInterval(()=>setSeconds(Math.floor((performance.now()-start)/1000)),1000)
          }
-         phone=message.type==='ready-call';awaitsGreeting=phone;canResume=!phone;micSend=!phone
+         phone=message.type==='ready-call';awaitsGreeting=phone;canResume=!phone;micSend=duplex||!phone
+         if(duplex&&phone)cutOff.current=stopAnswer
          if(!phone)stopRing()
          setPhase(phone?'greeting':'listening')
          if(phone)endUtterance.current=()=>{
@@ -277,23 +324,25 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
          }
          if(!mic){finish('denied');return}
          const resample=createPcmResampler(active.sampleRate)
-         input=active.createMediaStreamSource(mic);proc=active.createScriptProcessor(2048,1,1);limiter=active.createGain();limiter.gain.value=0
+         input=active.createMediaStreamSource(mic);proc=active.createScriptProcessor(duplex?1024:2048,1,1);limiter=active.createGain();limiter.gain.value=0
          proc.onaudioprocess=e=>{
-          if(!ws||ended||!micSend||ws.readyState!==1||ws.bufferedAmount>131072)return
-          const bytes=pcm16(resample(e.inputBuffer.getChannelData(0)))
+          if(!ws||ended||draining||!micSend||ws.readyState!==1||ws.bufferedAmount>131072)return
+          const samples=resample(e.inputBuffer.getChannelData(0))
+          if(duplex)clearPlaybackTail(samples)
+          const bytes=pcm16(samples)
           if(bytes.length&&bytes.length<=6400){ws.send(bytes);sentBytes+=bytes.length}
          }
          input.connect(proc);proc.connect(limiter);limiter.connect(active.destination)
          sendOk=true;setStatus('speaking')
          return
         }
-        if(!(e.data instanceof ArrayBuffer)||e.data.byteLength%2!==0||!sendOk)return
+        if(!(e.data instanceof ArrayBuffer)||!e.data.byteLength||e.data.byteLength%2!==0||!sendOk||skipReply||draining)return
         clearTimeout(replyDeadline);stopRing()
-        if(phone){pause(true);micSend=false;canResume=false;turnSpoke=true;if(!awaitsGreeting)setPhase('answering')}
+        if(phone){pause(true);micSend=duplex;canResume=false;turnSpoke=true;if(!awaitsGreeting)setPhase('answering')}
         const src=active.createBufferSource(), pcm=new DataView(e.data)
         const out=active.createBuffer(1,pcm.byteLength/2,24000),mono=out.getChannelData(0)
         for(let i=0;i<mono.length;i++)mono[i]=pcm.getInt16(i*2,true)/32768
-        const at=next<active.currentTime+.012?active.currentTime+.22:next
+        const at=next<active.currentTime+.012?active.currentTime+(duplex ? .085 : .22):next
         if(at-active.currentTime>(assistant&&useSystem?125:25)||sources.size>(assistant&&useSystem?600:100)){finish('denied');return}
         receivedAudio=true;next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
         src.onended=()=>{sources.delete(src);src.disconnect();if(draining&&!sources.size)finish('ended');else if(phone)listen()};src.start(at)
@@ -370,11 +419,14 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
         <a href="https://aistudio.google.com/spend?project=gen-lang-client-0937852879" target="_blank" rel="noopener noreferrer">Se kostnaden i Google AI Studio</a> · Uppdateringen kan dröja.
       </p>}
       {(status === 'starting' || status === 'speaking' || status === 'draining') && <>
-        <p role="status">{status === 'starting' ? (detail||(!assistant&&call?.startLocal?'Förbereder Atlas på Hultgren…':'Ringer Atlas…')) : status === 'draining' ? 'Spelar upp klart…' : lookup ? 'Atlas arbetar i Omnira…' : phase === 'greeting' ? 'Atlas ansluter…' : phase === 'waiting' ? 'Väntar på Atlas…' : phase === 'answering' ? 'Atlas svarar…' : phase === 'retry' ? 'Inget röstsvar på förra frågan. Prova igen.' : 'Mikrofonen är redo.'}</p>
+        <p role="status">{status === 'starting' ? (detail||(!assistant&&call?.startLocal?'Förbereder Atlas på Hultgren…':'Ringer Atlas…')) : status === 'draining' ? 'Spelar upp klart…' : lookup ? 'Atlas hämtar uppgifter…' : phase === 'greeting' ? 'Atlas ansluter…' : phase === 'waiting' ? 'Väntar på Atlas…' : phase === 'answering' ? (assistant?'Atlas svarar · Du kan avbryta med rösten':'Atlas svarar…') : phase === 'retry' ? 'Inget röstsvar på förra frågan. Prova igen.' : 'Mikrofonen är redo.'}</p>
+        {assistant && status==='speaking' && (phase==='answering'||phase==='greeting') &&
+          <button type="button" className={styles.liveTrialSecondary} onClick={()=>cutOff.current?.()}>Avbryt svar</button>}
         {status==='speaking' && (phase==='listening'||phase==='retry') && !call?.startLocal && endUtterance.current && <button type="button" className={styles.liveTrialSecondary} onClick={()=>endUtterance.current?.()}>Jag har pratat klart</button>}
         <button type="button" className={styles.liveTrialSecondary} data-hangup={direct?'true':undefined} onClick={()=>call?call.hangup():stop.current?.()}>{direct?(status==='starting'?'Avbryt':'Lägg på'):'Avsluta Atlas Live'}</button>
       </>}
       {assistant && system && <LiveScreen active={status==='speaking'} onFrame={sendFrame} />}
+      {results.map((result,index)=><AtlasSearchResult key={result.asOf+'-'+(results.length-index)} result={result} />)}
       {delivery && <p role="status">{stratoLabels[delivery.state]}</p>}
       {drafts.map(draft=>delivery?.id===draft.id&&delivery.state==='pending'?(
         <div key={draft.id}>

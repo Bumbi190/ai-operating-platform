@@ -19,7 +19,8 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   // 16 kHz mono PCM16, with two seconds of scheduling jitter. No fixed trial byte budget.
   const inputLimit=()=>singleTrial?(Date.now()-started+2000)*32:1440000
   // Aggregate tool outcomes only. Never log voice content, arguments, or return values.
-  const reads={portfolio:0,project:0,memory:0,unavailable:0}
+  const reads={portfolio:0,project:0,memory:0,web:0,quote:0,carMarket:0,unavailable:0}
+  let answering=false,overlapBytes=0
   const usage={reports:0,prompt:0,response:0,thoughts:0,inAudio:0,inText:0,inVideo:0,outAudio:0,outText:0}
   const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:0
   const invalid=singleTrial ? (!phone||!!read||deadline!==null) : (ms===null||!Number.isFinite(ms)||ms<=0)
@@ -47,7 +48,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   function end(code:number){
    if(done)return
    done=true;tools?.cancel();clearTimeout(timer);clearTimeout(greetingDeadline);signal.removeEventListener('abort',abort)
-   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,system:!!system,screen:!!lastVideoAt,usage,reads}:{})})
+   console.info('[atlas-gemini-owner-stream]',{code,ready,inputBytes:inBytes,outputBytes:outBytes,turns,interruptions,flushes,...(singleTrial?{elapsedMs:Date.now()-started,system:!!system,screen:!!lastVideoAt,usage,reads,overlapBytes}:{})})
    browser.off('message',onMic)
    try{if(upstream.readyState===0||upstream.readyState===1)upstream.terminate()}catch{}
    try{if(browser.readyState===1)browser.close(code)}catch{}
@@ -71,8 +72,9 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
     try{upstream.send(JSON.stringify({realtimeInput:{audioStreamEnd:true}}))}catch{end(1011)}
     return
    }
-   if(greeting)return
+   if(greeting&&!singleTrial)return
    if(data.length<2||data.length%2!==0||data.length>6400||inBytes+data.length>inputLimit()||upstream.bufferedAmount>(systemTools?327680:131072)){end(1008);return}
+   if(answering)overlapBytes+=data.length
    inBytes+=data.length;turnInput+=data.length
    try{upstream.send(JSON.stringify({realtimeInput:{audio:{data:data.toString('base64'),mimeType:'audio/pcm;rate=16000'}}}))}catch{end(1011)}
   }
@@ -83,7 +85,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(system ? systemSetup(system.memory) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(singleTrial?{realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:'START_SENSITIVITY_HIGH',silenceDurationMs:650},activityHandling:'START_OF_ACTIVITY_INTERRUPTS'}}:{}),...(system ? systemSetup(system.memory,system) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return
@@ -123,6 +125,9 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
              if(r.name==='list_projects')reads.portfolio++
              else if(r.name==='project_status')reads.project++
              else if(r.name==='search_memory')reads.memory++
+             else if(r.name==='search_web')reads.web++
+             else if(r.name==='crypto_quote')reads.quote++
+             else if(r.name==='handlarborsen_market')reads.carMarket++
              else continue
              if('error' in r.response)reads.unavailable++
            }
@@ -143,19 +148,20 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
      if(!ready)return
      if(m.serverContent?.interrupted){
       tools?.cancel()
-      interruptions++
-      event('interrupt');finishGreeting();return
+      interruptions++;answering=false;systemTools?.turnComplete()
+      event('interrupt');finishGreeting()
+      if(!m.serverContent.turnComplete)return
      }
-     for(const part of m.serverContent?.modelTurn?.parts??[]){
+     for(const part of m.serverContent?.interrupted?[]:(m.serverContent?.modelTurn?.parts??[])){
       const a=part.inlineData
       if(typeof a?.mimeType!=='string'||!/^audio\/pcm(?:;\s*rate=24000)?$/i.test(a.mimeType)||typeof a.data!=='string')continue
       const bytes=Buffer.from(a.data,'base64')
       if(!bytes.length||bytes.length%2!==0||(!singleTrial&&outBytes+bytes.length>1440000)||browser.bufferedAmount>196608){end(1011);return}
-      outBytes+=bytes.length
+      answering=true;outBytes+=bytes.length
       if(browser.readyState===1)browser.send(bytes,{binary:true})
      }
      if(m.serverContent?.turnComplete){
-      turns++;turnInput=0
+      turns++;turnInput=0;answering=false;systemTools?.turnComplete()
       if(greeting)finishGreeting()
       else if(phone)event('turn-complete')
      }

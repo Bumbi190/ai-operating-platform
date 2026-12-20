@@ -11,6 +11,8 @@ import {
   validate,
   type Kind,
 } from './scene'
+import { planHeadings, recommendJourney, journeyCopy } from './journey-plan'
+import { prepare } from './scene'
 import { packageWithScene } from './export'
 
 const site = compileWebsiteArtifact({
@@ -39,7 +41,7 @@ function scene(kind: Kind) {
   return compose(s, Object.fromEntries(sources(s).map((k) => [k, image])))
 }
 describe('WebBuilder start page effects', () => {
-  it.each(['drive', 'coffee', 'product'] as const)(
+  it.each(['drive', 'coffee', 'product', 'journey'] as const)(
     'adds only the selected %s script to the sandbox',
     async (kind) => {
       const effect = await scene(kind)
@@ -57,7 +59,7 @@ describe('WebBuilder start page effects', () => {
         '&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;$&amp;',
       )
       expect(doc.match(/data:image\/webp/g)).toHaveLength(
-        { drive: 4, coffee: 1, product: 38 }[kind],
+        { drive: 4, coffee: 1, product: 38, journey: 2 }[kind],
       )
       expect(() => insertScene(doc, effect)).toThrow()
       expect(() => insertScene('<body>unsafe</body>', effect)).toThrow()
@@ -77,49 +79,96 @@ describe('WebBuilder start page effects', () => {
       validate({ ...defaults('coffee', ''), kind: 'constructor' as Kind }),
     ).toThrow()
   })
-  it('preserves revision history and hashes while adding a portable scene only to src/index.html', async () => {
-    const data = await assembleProjectExport({
-      projectId: 'p',
-      projectName: 'Kund',
-      folderName: 'kund',
-      sessionId: 's',
-      revisionId: 'r',
-      revisionNumber: 1,
-      brief: 'Kund',
-      location: null,
-      planRevision: null,
-      artifact: site,
-    })
-    const url = '/api/website-builds/s/revisions/r/export?projectId=p'
-    const effect = await scene('coffee')
-    const bytes = new Uint8Array(data).buffer
-    await expect(packageWithScene(bytes, url + '2', effect)).rejects.toThrow(
-      'WRONG_REVISION',
-    )
-    const customer = await packageWithScene(bytes, url, effect, true)
-    const delivery = await JSZip.loadAsync(await customer.blob.arrayBuffer())
-    expect(Object.keys(delivery.files).sort()).toEqual([
-      'index.html',
-      'info.html',
-      'website.js',
-    ])
-    expect(await delivery.file('index.html')!.async('string')).toBe(
-      insertScene(site.pages[0].html, effect),
-    )
-    const { blob } = await packageWithScene(bytes, url, effect)
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
-    const read = (path: string) => zip.file('kund/' + path)!.async('string')
-    expect(await read('previews/v1/index.html')).toBe(site.pages[0].html)
-    expect(await read('src/info.html')).toBe(site.pages[1].html)
-    expect(await read('src/index.html')).toBe(
-      insertScene(site.pages[0].html, effect),
-    )
-    const manifest = JSON.parse(await read('project.json'))
-    expect(manifest.preview.artifactSha256).toBe(site.sha256)
-    for (const entry of manifest.files) {
-      const file = await zip.file('kund/' + entry.path)!.async('uint8array')
-      expect(entry.sha256).toBe(createHash('sha256').update(file).digest('hex'))
-      expect(entry.bytes).toBe(file.length)
-    }
+  it('imports only three bounded headings from the Atlas feature', () => {
+    expect(
+      planHeadings(
+        'Funktioner:\nBildresa: A → B → C — DEMO i statisk preview\nFler funktioner',
+      ),
+    ).toEqual({ title: 'A', middle: 'B', end: 'C' })
+    expect(planHeadings('Bildresa: A → <b> → C')).toBeNull()
+    expect(planHeadings('Bildresa: A → B')).toBeNull()
   })
+  it('suggests a relevant theme and respects an opt-out', () => {
+    expect(recommendJourney('Bildresa till en guldsmed')).toBe('gold')
+    expect(recommendJourney('Resebyrå')).toBe('travel')
+    expect(recommendJourney('Blomsterbutik')).toBe('flowers')
+    expect(recommendJourney('Snickeri utan rörelse')).toBeNull()
+    expect(recommendJourney('Bokföringsbyrå')).toBeNull()
+  })
+  it('requires exactly three local images and safe text for the CTA', async () => {
+    const s = { ...defaults('journey', 'Kund'), ...journeyCopy('wood') }
+    expect(() => validate({ ...s, frames: [image, image] })).toThrow()
+    expect(() =>
+      validate({
+        ...s,
+        journey: { ...s.journey, target: 'https://example.org' },
+      }),
+    ).toThrow()
+    expect(() =>
+      validate({ ...s, journey: { ...s.journey, price: '1'.repeat(25) } }),
+    ).toThrow()
+    const photos = [
+      image,
+      'data:image/webp;base64,QQ==',
+      'data:image/webp;base64,Qg==',
+    ]
+    const scene = await prepare({
+      ...s,
+      frames: photos,
+      journey: { ...s.journey, cta: '<script>unsafe</script>' },
+    })
+    expect(Object.values(scene.media)).toEqual(photos)
+    expect(scene.html).toContain('&lt;script&gt;unsafe')
+    expect(scene.script).not.toContain('unsafe')
+  })
+  it.each(['coffee', 'journey'] as const)(
+    'preserves revision history and hashes while adding a portable scene only to src/index.html',
+    async (kind) => {
+      const data = await assembleProjectExport({
+        projectId: 'p',
+        projectName: 'Kund',
+        folderName: 'kund',
+        sessionId: 's',
+        revisionId: 'r',
+        revisionNumber: 1,
+        brief: 'Kund',
+        location: null,
+        planRevision: null,
+        artifact: site,
+      })
+      const url = '/api/website-builds/s/revisions/r/export?projectId=p'
+      const effect = await scene(kind)
+      const bytes = new Uint8Array(data).buffer
+      await expect(packageWithScene(bytes, url + '2', effect)).rejects.toThrow(
+        'WRONG_REVISION',
+      )
+      const customer = await packageWithScene(bytes, url, effect, true)
+      const delivery = await JSZip.loadAsync(await customer.blob.arrayBuffer())
+      expect(Object.keys(delivery.files).sort()).toEqual([
+        'index.html',
+        'info.html',
+        'website.js',
+      ])
+      expect(await delivery.file('index.html')!.async('string')).toBe(
+        insertScene(site.pages[0].html, effect),
+      )
+      const { blob } = await packageWithScene(bytes, url, effect)
+      const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+      const read = (path: string) => zip.file('kund/' + path)!.async('string')
+      expect(await read('previews/v1/index.html')).toBe(site.pages[0].html)
+      expect(await read('src/info.html')).toBe(site.pages[1].html)
+      expect(await read('src/index.html')).toBe(
+        insertScene(site.pages[0].html, effect),
+      )
+      const manifest = JSON.parse(await read('project.json'))
+      expect(manifest.preview.artifactSha256).toBe(site.sha256)
+      for (const entry of manifest.files) {
+        const file = await zip.file('kund/' + entry.path)!.async('uint8array')
+        expect(entry.sha256).toBe(
+          createHash('sha256').update(file).digest('hex'),
+        )
+        expect(entry.bytes).toBe(file.length)
+      }
+    },
+  )
 })

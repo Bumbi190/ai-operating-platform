@@ -1,8 +1,16 @@
 import { escapeHtml, websiteCsp } from '../preview-runtime'
+import { journeyMarkup, journeyStyle, journeyScript } from './journey'
+import { journeyCopy, validJourney, type Journey } from './journey-plan'
 import * as runtime from './runtime'
 import { style } from './style'
 
 export const presets = {
+  journey: {
+    name: 'Bildresa',
+    title: 'Innan vi börjar',
+    detail: 'Vägen sitter kvar i lacken.',
+    cover: 'before',
+  },
   drive: {
     name: 'Bilvård',
     title: 'Se skillnaden.',
@@ -28,6 +36,7 @@ export type Settings = {
   label: string
   title: string
   detail: string
+  journey?: Journey
   frames?: string[]
 }
 export type Scene = {
@@ -40,6 +49,8 @@ export type Scene = {
 export const base = '/webbuilder-effects/v1/'
 export function defaults(kind: Kind, label: string): Settings {
   const { title, detail } = presets[kind]
+  if (kind === 'journey')
+    return { kind, label: label.slice(0, 42), ...journeyCopy('car') }
   return { kind, label: label.slice(0, 42), title, detail }
 }
 const webp = /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/
@@ -51,8 +62,12 @@ export function validate(s: Settings) {
     [s.label, s.title, s.detail].some(
       (v, i) => typeof v !== 'string' || v.length > [42, 48, 90][i],
     ) ||
+    (s.kind === 'journey'
+      ? !validJourney(s.journey)
+      : s.journey !== undefined) ||
     (s.frames !== undefined &&
-      (s.kind !== 'product' ||
+      ((s.kind !== 'product' && s.kind !== 'journey') ||
+        (s.kind === 'journey' && s.frames?.length !== 3) ||
         !Array.isArray(s.frames) ||
         s.frames.length < 2 ||
         s.frames.length > 40 ||
@@ -62,6 +77,8 @@ export function validate(s: Settings) {
     throw Error('INVALID_SCENE')
 }
 export function sources(s: Settings) {
+  if (s.kind === 'journey')
+    return s.frames ? ['custom/0', 'custom/1', 'custom/2'] : ['before', 'after']
   if (s.kind === 'drive') return ['studio', 'bay', 'before', 'after']
   if (s.kind === 'coffee') return ['glass']
   return [
@@ -102,8 +119,8 @@ export async function prepare(s: Settings) {
   const media: Record<string, string> = {}
   await Promise.all(
     sources(s).map(async (key, i) => {
-      if (s.frames && i > 0) {
-        media[key] = s.frames[i - 1]
+      if (s.frames && (s.kind === 'journey' || i > 0)) {
+        media[key] = s.frames[s.kind === 'journey' ? i : i - 1]
         return
       }
       if (!cache.has(key))
@@ -128,7 +145,7 @@ export async function compose(
   const script = [
     '(function(){',
     runtime.common,
-    runtime[kind],
+    kind === 'journey' ? journeyScript : runtime[kind],
     runtime.start,
     '})();',
   ]
@@ -152,6 +169,20 @@ export function markup(s: Settings, url: (name: string) => string) {
     'src="' +
     escapeHtml(url(key)) +
     '">'
+  if (kind === 'journey')
+    return (
+      '<div data-wb-scene="journey" style="display:block;position:relative;width:100%;margin:0;padding:0;isolation:isolate"><template><style>' +
+      style +
+      journeyStyle +
+      '</style>' +
+      journeyMarkup(
+        s,
+        sources(s)
+          .map((key) => img(key, ''))
+          .join(''),
+      ) +
+      '</template></div>'
+    )
   const frames = sources(s).slice(1)
   const art =
     kind === 'drive'

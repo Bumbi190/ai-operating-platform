@@ -50,7 +50,7 @@
 }
 .choices {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin-bottom: 1rem;
 }
@@ -108,4 +108,23 @@
 .actions button:first-child:not(:only-child),
 .actions button:only-child:disabled {
   border-color: rgb(var(--omnira-cyan-rgb));
+}
+
+@media (max-width: 760px) {
+  .choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.panel .themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+.panel input[type='file'] {
+  width: 100%;
+}
+.panel .recommendation {
+  margin-bottom: 1rem;
+  text-align: left;
 }

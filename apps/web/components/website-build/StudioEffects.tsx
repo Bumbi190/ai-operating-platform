@@ -18,11 +18,21 @@ import {
   type Settings,
 } from '@/lib/website-build/effects/scene'
 import { selection, importFrames } from '@/lib/website-build/effects/storage'
+import {
+  journeyCopy,
+  limits,
+  recommendJourney,
+  planHeadings,
+  templates,
+  type Theme,
+  type Journey,
+} from '@/lib/website-build/effects/journey-plan'
 import styles from './StudioEffects.module.css'
 
 type State = { scene: Scene | null; busy: boolean; error: boolean }
 const empty: State = { scene: null, busy: false, error: false }
 type Context = State & {
+  brief: string
   name: string
   editable: boolean
   save: (scene: Scene | null) => Promise<void>
@@ -34,11 +44,13 @@ export function useScene() {
 }
 export function ProjectEffects({
   projectId,
+  brief = '',
   operatorId,
   name,
   disabled,
   children,
 }: {
+  brief?: string
   projectId?: string
   operatorId: string
   name: string
@@ -77,6 +89,7 @@ export function ProjectEffects({
     <Effects.Provider
       value={{
         ...state,
+        brief,
         name,
         editable: !!key && !disabled && !state.busy,
         save,
@@ -93,6 +106,32 @@ export function EffectsPanel() {
   return <Editor ctx={ctx} />
 }
 function Editor({ ctx }: { ctx: Context }) {
+  const suggested = recommendJourney(ctx.brief + ' ' + ctx.name)
+  const headings = suggested && planHeadings(ctx.brief)
+  function useTemplate(theme: Theme, fromPlan = false) {
+    const base =
+      draft?.kind === 'journey'
+        ? draft
+        : defaults('journey', draft?.label ?? ctx.name)
+    const copy = journeyCopy(theme)
+    if (fromPlan && headings) {
+      copy.title = headings.title
+      copy.journey.middle = headings.middle
+      copy.journey.end = headings.end
+      copy.detail = copy.journey.process = copy.journey.result = ''
+    }
+    change({
+      ...base,
+      ...copy,
+      journey: {
+        ...base.journey!,
+        middle: copy.journey.middle,
+        process: copy.journey.process,
+        end: copy.journey.end,
+        result: copy.journey.result,
+      },
+    })
+  }
   const [draft, set] = useState<Settings | null>(ctx.scene?.settings ?? null)
   const [example, show] = useState<Scene | null>(ctx.scene)
   const [message, tell] = useState(''),
@@ -155,10 +194,14 @@ function Editor({ ctx }: { ctx: Context }) {
     if (!draft || !files.length) return
     lock(true)
     try {
+      if (draft.kind === 'journey' && files.length !== 3)
+        throw Error('THREE_REQUIRED')
       change({ ...draft, frames: await importFrames(files) })
     } catch {
       tell(
-        'Välj 2–40 lika proportionerade bilder i PNG, JPEG eller WebP. Max 8 MB per fil och 9 MB totalt efter komprimering.',
+        draft.kind === 'journey'
+          ? 'Välj exakt tre lika proportionerade bilder i PNG, JPEG eller WebP. Max 8 MB per fil och 9 MB totalt efter komprimering.'
+          : 'Välj 2–40 lika proportionerade bilder i PNG, JPEG eller WebP. Max 8 MB per fil och 9 MB totalt efter komprimering.',
       )
     } finally {
       lock(false)
@@ -188,6 +231,17 @@ function Editor({ ctx }: { ctx: Context }) {
       )}
       <fieldset disabled={working}>
         <legend>Välj effekt</legend>
+        {suggested && !draft && (
+          <button
+            className={styles.recommendation}
+            type="button"
+            onClick={() => useTemplate(suggested, true)}
+          >
+            {headings
+              ? 'Prova Bildresa från Atlas plan'
+              : 'Prova Bildresa · ' + templates[suggested][0]}
+          </button>
+        )}
         <div className={styles.choices}>
           {(Object.keys(presets) as Kind[]).map((k) => (
             <button
@@ -195,6 +249,8 @@ function Editor({ ctx }: { ctx: Context }) {
               key={k}
               aria-pressed={draft?.kind === k}
               onClick={() => {
+                if (k === 'journey' && draft?.kind !== k && suggested)
+                  return useTemplate(suggested, true)
                 if (draft?.kind !== k)
                   change(defaults(k, draft?.label ?? ctx.name))
               }}
@@ -212,6 +268,36 @@ function Editor({ ctx }: { ctx: Context }) {
         </div>
         {draft && (
           <>
+            {draft.kind === 'journey' && (
+              <>
+                <h3>Berätta i tre steg</h3>
+                <p>
+                  Välj en textmall för att ersätta stegens texter. Följ samma
+                  motiv genom alla tre bilderna. Låt en färg eller detalj
+                  återkomma.
+                </p>
+                <div className={styles.themes}>
+                  {(Object.keys(templates) as Theme[]).map((t) => (
+                    <button
+                      type="button"
+                      key={t}
+                      onClick={() => useTemplate(t)}
+                    >
+                      {templates[t][0]}
+                    </button>
+                  ))}
+                </div>
+                {headings && suggested && (
+                  <button
+                    type="button"
+                    onClick={() => useTemplate(suggested, true)}
+                  >
+                    Hämta rubriker från planen
+                  </button>
+                )}
+                <h4>1 · Utgångsläge</h4>
+              </>
+            )}
             <div className={styles.fields}>
               {(['label', 'title', 'detail'] as const).map((field, i) => (
                 <label key={field}>
@@ -234,6 +320,85 @@ function Editor({ ctx }: { ctx: Context }) {
                 </label>
               ))}
             </div>
+            {draft.kind === 'journey' && draft.journey && (
+              <>
+                {(
+                  [
+                    ['2 · Förvandling', ['middle', 'process']],
+                    ['3 · Resultat', ['end', 'result']],
+                    ['Erbjudande', ['price', 'cta', 'target']],
+                  ] as const
+                ).map(([name, keys]) => (
+                  <div key={name}>
+                    <h4>{name}</h4>
+                    <div className={styles.fields}>
+                      {keys.map((k: keyof Journey) => (
+                        <label key={k}>
+                          {
+                            {
+                              middle: 'Rubrik 2',
+                              process: 'Beskrivning 2',
+                              end: 'Rubrik 3',
+                              result: 'Beskrivning 3',
+                              price: 'Pris (valfritt)',
+                              cta: 'Knapptext',
+                              target: 'Avsnittets id (valfritt)',
+                            }[k]
+                          }
+                          <input
+                            value={draft.journey![k]}
+                            maxLength={limits[k]}
+                            onChange={(ev) => {
+                              const value = ev.currentTarget.value
+                              if (
+                                k === 'target' &&
+                                value &&
+                                !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(value)
+                              )
+                                return
+                              change({
+                                ...draft,
+                                journey: { ...draft.journey!, [k]: value },
+                              })
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <p>
+                  Ange t.ex. kontakt utan #. Om id saknas går knappen till
+                  sidans första innehåll. Testa länken i Preview. Använd bara
+                  bekräftade priser.
+                </p>
+                <label>
+                  Tre egna bilder · {draft.frames ? 'valda' : 'demo med bil'}
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg"
+                    multiple
+                    onChange={(ev) => {
+                      void upload(Array.from(ev.target.files ?? []))
+                      ev.target.value = ''
+                    }}
+                  />
+                  <span>
+                    Välj tre lika stora bilder med filnamn som börjar med 1, 2
+                    och 3. Håll motivet nära mitten. Demobilen visar före och
+                    efter med en övergång i mitten.
+                  </span>
+                </label>
+                {draft.frames && (
+                  <button
+                    type="button"
+                    onClick={() => change({ ...draft, frames: undefined })}
+                  >
+                    Visa demobilen
+                  </button>
+                )}
+              </>
+            )}
             {draft.kind === 'product' && (
               <label>
                 Egna produktbilder ·{' '}
@@ -298,6 +463,10 @@ function Editor({ ctx }: { ctx: Context }) {
                 !ctx.editable ||
                 example?.settings !== draft ||
                 !draft.title.trim() ||
+                (draft.kind === 'journey' &&
+                  (!draft.journey?.middle.trim() ||
+                    !draft.journey.end.trim() ||
+                    !draft.journey.cta.trim())) ||
                 ctx.scene === example
               }
               onClick={() => apply(example)}

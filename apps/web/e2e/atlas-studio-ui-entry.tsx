@@ -13,7 +13,7 @@ import {previewSession} from './atlas-preview-fixture'
 function PreviewFixture(){
  return <section className={studioStyles.studio} aria-label="Bygg med Atlas">
   <header className={studioStyles.header}><h1>Testprojekt</h1></header>
-  <ProjectEffects operatorId="test" projectId={previewSession.projectId} name="Testprojekt" disabled={false}>
+  <ProjectEffects operatorId="test" projectId={previewSession.projectId} name="Testprojekt" brief={'En hemsida för ett snickeri\nFunktioner:\nBildresa: Råträ → Vid hyvelbänken → Färdigt bord — DEMO i statisk preview'} disabled={false}>
   <StudioLayout chat={<label>Chattutkast<input aria-label="Chattutkast"/></label>}
    website={<BuildPreviewPane initialSession={previewSession} embedded onRenderedRevision={()=>{}} onSession={()=>{}}/>}
    desktop={null} files={null} tasks={null}/>

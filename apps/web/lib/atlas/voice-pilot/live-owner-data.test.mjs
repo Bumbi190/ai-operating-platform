@@ -31,6 +31,7 @@ function example({ revoked = false, paused = false, late = false, recall = false
   const rows = {
     projects,
     account_snapshots: [],
+    social_publication_events: [],
     workflows: [],
     agents: [],
     website_build_plans: [],

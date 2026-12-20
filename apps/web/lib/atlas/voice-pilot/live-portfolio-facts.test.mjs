@@ -155,7 +155,7 @@ test('one projection per source, project isolation, published content and UTC wi
   })
   const results = await f.read([a, b])
   assert.equal(results.size, 2)
-  assert.equal(f.calls.length, 10)
+  assert.equal(f.calls.length, 11)
   assert.equal(f.markets.length, 0)
   for (const call of f.calls) {
     assert.deepEqual(call.scope, ['project_id', [a.id, b.id]])
@@ -349,7 +349,7 @@ test('only active, filtered workflow names and the single current site revision 
   })
   const results = await f.read([site, b], signal, clean)
   const facts = results.get(a.id)
-  assert.equal(f.calls.length, 11)
+  assert.equal(f.calls.length, 12)
   assert.equal(f.calls.find((c) => c.table === 'workflows').columns, 'project_id,name')
   const call = f.calls.find((c) => c.table === 'website_build_plan_revisions')
   assert.deepEqual(call.scope, ['project_id', [a.id]])
@@ -386,11 +386,11 @@ test('ambiguous plan, wrong project, wrong revision or incomplete revision read 
     assert.equal(facts.sitePlan, undefined)
     assert.equal(facts.partial, true)
     assert.equal(facts.websitePlans, plans.length)
-    if (plans.length > 1) assert.equal(f.calls.length, 10)
+    if (plans.length > 1) assert.equal(f.calls.length, 11)
   }
   const f = fixture({ website_build_plans: [plan], website_build_plan_revisions: [revision] })
   assert.equal((await f.read([site])).get(a.id).sitePlan, undefined)
-  assert.equal(f.calls.length, 10)
+  assert.equal(f.calls.length, 11)
 })
 
 test('followers compare the same project, platform and calendar date only', async () => {
@@ -423,4 +423,22 @@ test('followers compare the same project, platform and calendar date only', asyn
     },
     { platform: 'instagram', date: '2026-12-20', followers: 0, stale: false },
   ])
+})
+
+test('only confirmed channel deliveries count and projects without a media history have no video estimate', async () => {
+  const row = { project_id: a.id, publication_id: 'private-post', created_at: ago(2), to_state: 'published' }
+  const f = fixture({
+    social_publication_events: [
+      row,
+      row,
+      { ...row, project_id: b.id, publication_id: 'other' },
+      { ...row, publication_id: 'pending', to_state: 'uncertain' },
+      { ...row, publication_id: 'old', created_at: ago(169) },
+    ],
+  })
+  const fact = (await f.read([a])).get(a.id)
+  assert.deepEqual(fact.socialDeliveries, { confirmed7d: 1, lastAt: ago(2) })
+  assert.equal(fact.publishedMedia7d, null)
+  assert.equal(fact.publishedArticles7d, null)
+  assert.doesNotMatch(JSON.stringify(fact), /private-post/)
 })

@@ -67,6 +67,12 @@ function ProjectCard({ item, detail }: { item: Card; detail?: Detail }) {
           {detail && !!f.activeWorkflowNames?.length && (
             <p>Aktiva flöden · {f.activeWorkflowNames.join(', ')}</p>
           )}
+          {f.socialDeliveries && (
+            <p>
+              Bekräftade publiceringar i sociala kanaler senaste veckan · {f.socialDeliveries.confirmed7d} ·
+              Senast {date(f.socialDeliveries.lastAt)}
+            </p>
+          )}
           {f.lastMediaAt && (
             <p>
               Publicerade medieposter senaste veckan · {f.publishedMedia7d} · Senast {date(f.lastMediaAt)}

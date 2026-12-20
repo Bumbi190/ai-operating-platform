@@ -149,6 +149,22 @@ function dated(rows: Row[] | undefined, field: 'published_at' | 'updated_at', no
   return { last, recent }
 }
 
+// A confirmed social publication is a channel delivery, not necessarily a unique
+// production. Repeated state notifications must not multiply a delivery.
+function socialDeliveries(rows: Row[] | undefined, now: number) {
+  if (!rows) return null
+  const ids = new Set<string>()
+  let last: string | null = null
+  for (const row of rows) {
+    const at = timestamp(row.created_at, now)
+    if (!at || typeof row.publication_id !== 'string' || !row.publication_id) return null
+    if (Date.parse(at) < now - 7 * 24 * HOUR) continue
+    ids.add(row.publication_id)
+    if (!last || at > last) last = at
+  }
+  return last ? { confirmed7d: ids.size, lastAt: last } : undefined
+}
+
 // Report platforms separately. Changes in channel coverage can otherwise look like growth or loss.
 function channelLevels(rows: Row[] | undefined, now: number) {
   return ['youtube', 'instagram', 'facebook'].flatMap((platform) => {
@@ -221,6 +237,7 @@ export type PortfolioFacts = {
   failed24h: number | null
   pendingApprovals: number | null
   activeWorkflows: number | null
+  socialDeliveries?: { confirmed7d: number; lastAt: string }
   channels?: ReturnType<typeof channelLevels>
   activeWorkflowNames?: string[]
   sitePlan?: ReturnType<typeof sitePlan>
@@ -279,6 +296,9 @@ export async function portfolioFacts(
       for (const [key, value] of Object.entries(filters)) q = q.eq(key, value)
       if (table === 'runs' && filters.status === 'failed') {
         q = q.gte('created_at', new Date(now - 24 * HOUR).toISOString()).lte('created_at', asOf)
+      }
+      if (table === 'social_publication_events') {
+        q = q.gte('created_at', new Date(now - 7 * 24 * HOUR).toISOString()).lte('created_at', asOf)
       }
       if (table === 'account_snapshots') {
         q = q
@@ -345,6 +365,7 @@ export async function portfolioFacts(
     market,
     revisions,
     accounts,
+    deliveries,
   ] = await Promise.all([
     batch('runs', 'project_id', { status: 'running' }),
     batch('runs', 'project_id', { status: 'failed' }),
@@ -370,6 +391,7 @@ export async function portfolioFacts(
       : null,
     revisionRead,
     batch('account_snapshots', 'project_id,snapshot_date,captured_at,platform,followers'),
+    batch('social_publication_events', 'project_id,publication_id,created_at', { to_state: 'published' }),
   ])
   if (signal.aborted) return result
   for (const id of ids) {
@@ -382,6 +404,7 @@ export async function portfolioFacts(
       ?.map((row) => excerpt(row.name, 90, clean))
       .filter((s): s is string => !!s)
       .slice(0, 8)
+    const social = socialDeliveries(deliveries?.get(id), now)
     const channels = channelLevels(accounts?.get(id), now)
     const stripe = subscriptions(revenue?.get(id), now)
     const stats = id === hb?.id ? market : null
@@ -398,6 +421,7 @@ export async function portfolioFacts(
       !web ||
       !revenue ||
       !accounts ||
+      social === null ||
       (!!revenue?.get(id)?.length &&
         (!stripe ||
           [
@@ -420,9 +444,10 @@ export async function portfolioFacts(
       ...(names?.length ? { activeWorkflowNames: names } : {}),
       ...(details ? { sitePlan: details } : {}),
       agents: agents?.get(id)?.length ?? null,
-      publishedMedia7d: posts?.recent ?? null,
+      ...(social ? { socialDeliveries: social } : {}),
+      publishedMedia7d: posts?.last ? posts.recent : null,
       lastMediaAt: posts?.last ?? null,
-      publishedArticles7d: web?.recent ?? null,
+      publishedArticles7d: web?.last ? web.recent : null,
       lastArticleAt: web?.last ?? null,
       websitePlans: plans?.get(id)?.length ?? null,
       lastPlanAt: plan?.last ?? null,

@@ -1,4 +1,5 @@
-"use client";
+'use client'
+import { EffectDownload } from './StudioEffects'
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import {
@@ -184,7 +185,7 @@ export function BuildPreviewPane({
             <button type="button" onClick={() => setMobile((v) => !v)}>
               {mobile ? "Desktopbredd" : "Mobilbredd"}
             </button>
-            <a
+            <EffectDownload
               href={
                 "/api/website-builds/" +
                 session.sessionId +
@@ -195,7 +196,7 @@ export function BuildPreviewPane({
               }
             >
               Ladda ner ZIP
-            </a>
+            </EffectDownload>
           </>
         )}
       </div>

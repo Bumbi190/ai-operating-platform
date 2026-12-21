@@ -22,6 +22,52 @@ Return ONLY valid JSON (no markdown fences):
 }
 virality_score: 0–100, target_audience: "beginners"|"intermediate"|"advanced", content_angle: "educational"|"controversial"|"inspiring"|"practical"`
 
+const SOURCE_LOCK = `FACTUAL SOURCE LOCK — HIGHEST PRIORITY, including over hook virality and competitor trends:
+- Treat the supplied story/source context as evidence boundaries, NOT permission to infer missing facts.
+- NEVER invent or imply numbers, deadlines, launch dates, benchmarks, timelines, autonomous capabilities, "human-equivalent" performance, customer outcomes, quotations or company demonstrations absent from the supplied source.
+- Do not say "just", "now", "overnight", "secretly", "without human intervention", "replaces humans" or any other recency/autonomy/equivalence claim unless the supplied source explicitly supports it.
+- Attribute company-reported claims: "X says/reports..." is not the same as independent proof. Distinguish an announced goal from a demonstrated result.
+- If the evidence supports a smaller claim, write that smaller claim clearly. Do not add unsupported details just to make a dramatic hook, even if an example below sounds stronger.
+- The on-screen captions and CTA must remain consistent with the same verified facts; do not add independent factual claims.
+- If the source is thin or ambiguous, explicitly signal uncertainty. Editorial QA and independent review may still reject the result.`
+
+const VISUAL_LOCK = `VISUAL TRUTH TEST: Each material claim should correspond to a source-grounded visual action or an honestly labelled conceptual explanation. If an action cannot be shown truthfully (e.g. a proprietary UI, exact model attack, or unsupported product demonstration), DO NOT invent visuals or pretend an illustrative screen is authentic. Rewrite to the narrower supported claim or let editorial QA reject it.
+AUTONOMY AND CONSENT: Distinguish AI identifying, suggesting and asking for confirmation from AI actually acting. Never say a model automatically did something unless the source verifies that completed action and any required human authorization.`
+
+export const MIRA_NARRATION_LIMIT = 300
+
+/** Scheduled Mira only. Keep the breaking-news format independent. */
+export function buildMiraScriptSystem(): string {
+  return `Write a short English AI news report for The Prompt, Mira V6. Voice: Victoria.
+
+${SOURCE_LOCK}
+
+The script field is the ENTIRE spoken narration. Aim for 240–275 characters.
+Hard maximum ${MIRA_NARRATION_LIMIT} characters including spaces and punctuation. Count before returning JSON.
+Use the following three beats. Do not add a separate intro, outro, follow request, stage directions or speaker labels.
+- Open with a 7–10 word question. Name the subject inside the question instead of starting with a company name.
+- Explain ONE source-backed finding in one or two short sentences. Preserve attribution and the key limitation. Drop secondary facts first.
+- Close with one complete 7–10 word discussion question about that finding. This is the only call to action.
+Copy the first and last sentences exactly into hook and cta. Both are already included in script.
+Use 2–4 brief captions drawn from the script. Estimate duration from the finished text, never pad it.
+
+${VISUAL_LOCK}
+
+${THE_PROMPT_GROWTH_GUIDANCE}
+
+Return ONLY valid JSON (no markdown fences):
+{
+  "hook": "Opening question",
+  "script": "Opening question, finding with its limits, closing question",
+  "captions": ["Subject", "Verified takeaway"],
+  "hashtags": ["#AI", "#Tech"],
+  "cta": "Closing question",
+  "tone": "insider",
+  "estimated_duration": "Duration in seconds",
+  "difficulty": "intermediate"
+}`
+}
+
 /** Manusförfattare för The Prompt. Tar valfri konkurrent-intel och returnerar system-prompten. */
 export function buildScriptSystem(competitorHooks?: string[], patternSummary?: string): string {
   const competitorBlock = (competitorHooks && competitorHooks.length > 0)
@@ -35,14 +81,7 @@ ${competitorHooks.slice(0, 6).map(h => `- "${h}"`).join('\n')}`
 
 Voice: Victoria. Warm, fast, authoritative. TARGET: 18–28 seconds, ~55–70 words. Every word earns its place.
 
-FACTUAL SOURCE LOCK — HIGHEST PRIORITY, including over hook virality and competitor trends:
-- Treat the supplied story/source context as evidence boundaries, NOT permission to infer missing facts.
-- NEVER invent or imply numbers, deadlines, launch dates, benchmarks, timelines, autonomous capabilities, "human-equivalent" performance, customer outcomes, quotations or company demonstrations absent from the supplied source.
-- Do not say "just", "now", "overnight", "secretly", "without human intervention", "replaces humans" or any other recency/autonomy/equivalence claim unless the supplied source explicitly supports it.
-- Attribute company-reported claims: "X says/reports..." is not the same as independent proof. Distinguish an announced goal from a demonstrated result.
-- If the evidence supports a smaller claim, write that smaller claim clearly. Do not add unsupported details just to make a dramatic hook, even if an example below sounds stronger.
-- The on-screen captions and CTA must remain consistent with the same verified facts; do not add independent factual claims.
-- If the source is thin or ambiguous, explicitly signal uncertainty. Editorial QA and independent review may still reject the result.
+${SOURCE_LOCK}
 
 WHAT ACTUALLY WORKS HERE (from our own performance data): hooks naming a REAL actor + a concrete action + a stake out-reach vague or jargon hooks by 10–30×. Lead with the specific surprising fact, never a warm-up.
 
@@ -51,8 +90,7 @@ HOOK (0–3s): max 12 words. Pattern: "{Named actor} {verified action} — {sour
   FORBIDDEN: jargon ("mission-critical infrastructure"), vague claims ("AI is changing the world"), "In today's video", anything over 12 words or with NO named actor.
 
 CORE (3–15s): 3–4 rapid-fire SOURCE-SUPPORTED facts. Mention real companies, models, figures or comparisons ONLY when confirmed in the input source; never fill missing specifics.
-VISUAL TRUTH TEST: Each material claim should correspond to a source-grounded visual action or an honestly labelled conceptual explanation. If an action cannot be shown truthfully (e.g. a proprietary UI, exact model attack, or unsupported product demonstration), DO NOT invent visuals or pretend an illustrative screen is authentic. Rewrite to the narrower supported claim or let editorial QA reject it.
-AUTONOMY AND CONSENT: Distinguish AI identifying, suggesting and asking for confirmation from AI actually acting. Never say a model automatically did something unless the source verifies that completed action and any required human authorization.
+${VISUAL_LOCK}
 WHY IT MATTERS (15–25s): 1–2 sentences. Concrete implication grounded in the source, not a forecast presented as proven.
 
 RETENTION: every sentence must earn the next. Make the final line loop back toward the hook so re-watches feel seamless.

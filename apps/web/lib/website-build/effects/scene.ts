@@ -1,3 +1,4 @@
+import { serviceScripts, serviceMarkup } from './service'
 import { escapeHtml, websiteCsp } from '../preview-runtime'
 import { journeyMarkup, journeyStyle, journeyScript } from './journey'
 import { journeyCopy, validJourney, type Journey } from './journey-plan'
@@ -16,6 +17,24 @@ export const presets = {
     title: 'Se skillnaden.',
     detail: 'Före och efter',
     cover: 'after',
+  },
+  wash: {
+    name: 'Moppsvep',
+    title: 'Rent från golv till tak.',
+    detail: 'Skrolla för att se resultatet.',
+    cover: 'mop-sm',
+  },
+  compare: {
+    name: 'Före och efter',
+    title: 'Se skillnaden.',
+    detail: 'Dra handtaget för att jämföra.',
+    cover: 'after',
+  },
+  polish: {
+    name: 'Fönsterputs',
+    title: 'Släpp in ljuset.',
+    detail: 'Dra skrapan över rutan.',
+    cover: 'room-sm',
   },
   coffee: {
     name: 'Kaffe',
@@ -66,10 +85,12 @@ export function validate(s: Settings) {
       ? !validJourney(s.journey)
       : s.journey !== undefined) ||
     (s.frames !== undefined &&
-      ((s.kind !== 'product' && s.kind !== 'journey') ||
+      (!['journey', 'product', 'polish', 'wash', 'compare'].includes(s.kind) ||
+        (s.kind === 'compare' && s.frames.length !== 2) ||
+        ((s.kind === 'wash' || s.kind === 'polish') && s.frames.length !== 1) ||
         (s.kind === 'journey' && s.frames?.length !== 3) ||
         !Array.isArray(s.frames) ||
-        s.frames.length < 2 ||
+        (s.kind === 'product' && s.frames.length < 2) ||
         s.frames.length > 40 ||
         s.frames.some((x) => typeof x !== 'string' || !webp.test(x)) ||
         s.frames.join('').length > 12000000))
@@ -79,6 +100,13 @@ export function validate(s: Settings) {
 export function sources(s: Settings) {
   if (s.kind === 'journey')
     return s.frames ? ['custom/0', 'custom/1', 'custom/2'] : ['before', 'after']
+  if (s.kind === 'wash' || s.kind === 'polish')
+    return [
+      s.frames ? 'custom/0' : 'room-sm',
+      s.kind === 'wash' ? 'mop-sm' : 'blade',
+    ]
+  if (s.kind === 'compare')
+    return s.frames ? ['custom/0', 'custom/1'] : ['before', 'after']
   if (s.kind === 'drive') return ['studio', 'bay', 'before', 'after']
   if (s.kind === 'coffee') return ['glass']
   return [
@@ -119,8 +147,8 @@ export async function prepare(s: Settings) {
   const media: Record<string, string> = {}
   await Promise.all(
     sources(s).map(async (key, i) => {
-      if (s.frames && (s.kind === 'journey' || i > 0)) {
-        media[key] = s.frames[s.kind === 'journey' ? i : i - 1]
+      if (s.frames && key.startsWith('custom/')) {
+        media[key] = s.frames[s.kind === 'product' ? i - 1 : i]
         return
       }
       if (!cache.has(key))
@@ -145,7 +173,11 @@ export async function compose(
   const script = [
     '(function(){',
     runtime.common,
-    kind === 'journey' ? journeyScript : runtime[kind],
+    kind === 'journey'
+      ? journeyScript
+      : kind === 'wash' || kind === 'compare' || kind === 'polish'
+        ? serviceScripts[kind]
+        : runtime[kind],
     runtime.start,
     '})();',
   ]
@@ -183,6 +215,17 @@ export function markup(s: Settings, url: (name: string) => string) {
       ) +
       '</template></div>'
     )
+  if (kind === 'wash' || kind === 'compare' || kind === 'polish') {
+    const [photo, tool] = sources(s)
+    return serviceMarkup(
+      s,
+      img(photo, 'photo'),
+      img(
+        tool,
+        kind === 'wash' ? 'mop' : kind === 'compare' ? 'result' : 'blade',
+      ),
+    )
+  }
   const frames = sources(s).slice(1)
   const art =
     kind === 'drive'

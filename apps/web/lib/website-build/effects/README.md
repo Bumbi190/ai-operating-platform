@@ -6,6 +6,7 @@
   - Byt ut demobilen mot tre egna numrerade bilder i samma proportioner. Samma motiv och bildutsnitt ger en mjukare övergång. Besökaren kan skrolla eller välja steg med tangentbord eller pekskärm. Vid minskad rörelse sker bildbytet direkt med stegknapparna.
   - Fyll i bekräftat pris om det ska visas. Knappen leder till ett befintligt avsnitt på startsidan, exempelvis `kontakt` utan #. Om id saknas används första innehållet efter bildresan. Prova knappen i Preview och i den exporterade webbplatsen. Den är inaktiv i den fristående provytan.
 - **Bilvård** flyttar bilen mellan två miljöer och låter besökaren jämföra före och efter. WebGL använder en bildbaserad modell med separata hjul. Vid utebliven WebGL används canvas. Bil och kameravinkel är fasta.
+- **Moppsvep** visar en resultatbild med en skrollstyrd mopp. **Fönsterputs** låter besökaren själv putsa bilden eller använda en knapp. Byt ut demobilden mot ett eget foto. **Före och efter** visar två numrerade bilder i samma proportioner med reglage för mus, touch och tangentbord.
 - **Kaffe** fyller koppen vid skrollning. Kaffets geometri följer glaset i den medföljande bilden.
 - **Produkt** låter besökaren vrida demoflaskan mellan 37 renderade vinklar. Välj 2–40 egna numrerade bilder i samma proportioner för en kundprodukt. Håll kamera, ljus och produktens mittpunkt stilla mellan exponeringarna. Webbbyggaren sorterar filerna numeriskt och konverterar lokalt till WebP. Bakgrunden är fast.
 

@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   currentDb: null as any,
+  rewriterSignal: undefined as AbortSignal | undefined,
   runNewsHunter: vi.fn(),
   logRun: vi.fn(),
   anthropicCreate: vi.fn(),
@@ -40,25 +41,23 @@ vi.mock('@/lib/media/hermes', () => ({
 }))
 
 vi.mock('@/lib/media/text-client', () => ({
-  getMediaTextClient: (ctx: { operation: string }) => ({ messages: {
-    create: ctx.operation === 'Analyze News' ? vi.fn(async () => ({
-      content: [{ type: 'text', text: JSON.stringify({
-        title: 'Synthetic story', summary: 'Synthetic analyst summary', key_insight: 'Synthetic insight',
-        virality_score: 82, content_angle: 'educational',
-      }) }],
-    })) : mocks.anthropicCreate,
-  } }),
+  getMediaTextClient: (ctx: { operation: string; signal?: AbortSignal }) => {
+    if (ctx.operation === 'Rewrite Script') mocks.rewriterSignal = ctx.signal
+    return { messages: {
+      create: ctx.operation === 'Analyze News' ? vi.fn(async () => ({
+        content: [{ type: 'text', text: JSON.stringify({
+          title: 'Synthetic story', summary: 'Synthetic analyst summary', key_insight: 'Synthetic insight',
+          virality_score: 82, content_angle: 'educational',
+        }) }],
+      })) : mocks.anthropicCreate,
+    } }
+  },
 }))
 vi.mock('@/lib/media/alert', () => ({ sendPipelineAlert: vi.fn(async () => undefined) }))
 vi.mock('@/lib/media/quality', () => ({
   scoreScript: mocks.scoreScript,
   shouldRegenerate: mocks.shouldRegenerate,
   failedQualityScore: (verdict: string) => ({ overall: 0, passed: false, verdict, weak_spots: [] }),
-}))
-
-vi.mock('@/lib/media/script-prompt', () => ({
-  NEWS_SYSTEM: 'news-system',
-  buildScriptSystem: () => 'script-system',
 }))
 
 vi.mock('@/lib/cost/track', () => ({
@@ -69,6 +68,8 @@ vi.mock('@/lib/atlas/content-tags', () => ({
   classifyTopic: () => 'ai-news',
 }))
 
+import { THE_PROMPT_IMAGE_PROJECT, THE_PROMPT_IMAGE_SLUG } from '@/lib/media/prompt-image-policy'
+import { shouldRegenerate } from '@/lib/media/quality-evaluation'
 import { GET as newsCronGET } from '@/app/api/media/news/cron/route'
 import { GET as step1GET } from '@/app/api/media/cron/step1/route'
 
@@ -174,6 +175,7 @@ function cronRequest(path: string) {
 describe('News Hunter persistence contract', () => {
   beforeEach(() => {
     process.env.CRON_SECRET = 'test-secret'
+    mocks.rewriterSignal = undefined
     mocks.runNewsHunter.mockReset()
     mocks.logRun.mockReset()
     mocks.anthropicCreate.mockReset()
@@ -377,5 +379,127 @@ describe('News Hunter persistence contract', () => {
       vi.clearAllTimers()
       vi.useRealTimers()
     }
+  })
+  describe('scheduled Mira narration', () => {
+    const run = () => step1GET(cronRequest('/api/media/cron/step1'))
+    const draftOfLength = (length: number) => ({ ...validDraft, script: 'x'.repeat(length) })
+    const revised = { ...validDraft, hook: 'What did the researchers find at the workshop?',
+      script: 'What did the researchers find at the workshop? Their test revealed a constraint. How would you check the result yourself?' }
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubEnv('H1_SPEND_GATE', '1')
+      mocks.currentDb = makeDb({
+        projectRows: [{ id: THE_PROMPT_IMAGE_PROJECT, slug: THE_PROMPT_IMAGE_SLUG }],
+        mediaNewsInsertResults: [{ data: { id: 'mira-news' }, error: null }],
+      })
+      mocks.shouldRegenerate.mockImplementation(shouldRegenerate)
+      mocks.scoreScript.mockResolvedValue({ overall: 9, hook_strength: 9, hallucination_risk: 9, passed: true })
+    })
+    afterEach(() => {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    })
+
+    it('sends one coherent brief and accepts exactly 300 characters only after QA', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(300)))
+      expect(await (await run()).json()).toMatchObject({ next: 'mira_private_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1)
+      const system = mocks.anthropicCreate.mock.calls[0][0].system
+      expect(system).toContain('Hard maximum 300 characters')
+      expect(system).toContain('FACTUAL SOURCE LOCK')
+      expect(system).toContain('VISUAL TRUTH TEST')
+      expect(system).toContain('ONE source-backed finding')
+      expect(system).not.toMatch(/30-second AI news|55–70 words|3–4 rapid-fire|18–28 seconds|~22 seconds/)
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([[301, 10_000], [379, 39_301], [425, 32_764]])(
+      'shortens %i characters once with the original evidence at %i ms', async (length, elapsed) => {
+        mocks.anthropicCreate.mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.now() + elapsed)
+          return done(draftOfLength(length))
+        }).mockResolvedValueOnce(done(revised))
+        expect(await (await run()).json()).toMatchObject({ editorialStatus: 'approved', next: 'mira_private_review' })
+        expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+        const [[first], [repair, format]] = mocks.anthropicCreate.mock.calls
+        expect(format).toBe('prompt_script_v1')
+        expect(repair.system).toBe(first.system)
+        expect(repair.messages[0].content).toContain(length + ' characters')
+        expect(repair.messages[0].content).toContain('previously covered story')
+        expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
+        expect(mocks.scoreScript).toHaveBeenCalledWith(expect.anything(), revised.hook, revised.script,
+          expect.stringContaining('previously covered story'))
+        expect(mocks.currentDb.inserts.media_scripts).toEqual([expect.objectContaining({
+          news_item_id: 'mira-news', script: revised.script, hook: revised.hook, status: 'approved',
+          voice_status: 'none', video_status: 'none',
+        })])
+      })
+
+    it.each(['missing budget', 'too late', 'wrong slug'])('holds without dispatch for %s', async reason => {
+      if (reason === 'missing budget') vi.stubEnv('H1_SPEND_GATE', '0')
+      if (reason === 'wrong slug') mocks.currentDb = makeDb({
+        projectRows: [{ id: THE_PROMPT_IMAGE_PROJECT, slug: 'unrelated' }], mediaNewsInsertResults: [],
+      })
+      mocks.anthropicCreate.mockImplementationOnce(async () => {
+        if (reason === 'too late') vi.setSystemTime(Date.now() + 43_000)
+        return done(draftOfLength(425))
+      })
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1)
+      expect(mocks.scoreScript).not.toHaveBeenCalled()
+    })
+
+    it.each(['over limit', 'incomplete', '529', 'timeout'])('holds after one failed repair (%s)', async failure => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(425))).mockImplementationOnce(async () => {
+        if (failure === '529') throw new Error('529 overloaded')
+        if (failure === 'timeout') return new Promise(() => {})
+        if (failure === 'incomplete') return { ...done(revised), stop_reason: 'max_tokens' }
+        return done(draftOfLength(301))
+      })
+      const pending = run()
+      await vi.advanceTimersByTimeAsync(12_100)
+      expect(await (await pending).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      expect(mocks.scoreScript).not.toHaveBeenCalled()
+      if (failure === 'timeout') expect(mocks.rewriterSignal?.aborted).toBe(true)
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
+        voice_status: 'none', video_status: 'none', quality_score: { passed: false },
+      })
+    })
+
+    it('reserves the final seconds for storage when the independent review stalls', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(425))).mockResolvedValueOnce(done(revised))
+      mocks.scoreScript.mockImplementationOnce(() => new Promise(() => {}))
+      const pending = run()
+      await vi.advanceTimersByTimeAsync(8_001)
+      expect(await (await pending).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({ script: revised.script, quality_score: { passed: false } })
+    })
+
+    it('does not turn a rejected shortened script into approval or a second rewrite', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(425))).mockResolvedValueOnce(done(revised))
+      mocks.scoreScript.mockResolvedValueOnce({ passed: false, overall: 7, hook_strength: 7, verdict: 'review' })
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not interpret missing QA as an overlength draft', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft))
+      mocks.scoreScript.mockRejectedValueOnce(new Error('unavailable'))
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('leaves other projects on the original format without the Mira ceiling', async () => {
+    sourceReadyDb()
+    mocks.anthropicCreate.mockResolvedValueOnce(done({ ...validDraft, script: 'x'.repeat(425) }))
+    expect(await (await step1GET(cronRequest('/api/media/cron/step1'))).json()).toMatchObject({ editorialStatus: 'approved' })
+    expect(mocks.anthropicCreate.mock.calls[0][0].system).toContain('~55–70 words')
+    expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
   })
 })

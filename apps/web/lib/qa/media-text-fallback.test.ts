@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ anthropic: vi.fn(), openai: vi.fn() }))
+const mocks = vi.hoisted(() => ({ primaryContext: vi.fn(), anthropic: vi.fn(), openai: vi.fn() }))
 vi.mock('@/lib/ai/anthropic', () => ({
-  getAnthropic: () => ({ messages: { create: mocks.anthropic } }),
+  getAnthropic: (ctx: unknown) => {
+    mocks.primaryContext(ctx)
+    return { messages: { create: mocks.anthropic } }
+  },
 }))
 vi.mock('@/lib/ai/openai-client', () => ({ openAIChatCompletion: mocks.openai }))
 
@@ -41,6 +44,7 @@ function completion(text = '{"hook":"A source-grounded hook"}', finish = 'stop',
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('OPENAI_API_KEY', 'test-key')
+  vi.stubEnv('ATLAS_TEXT_FAILOVER_ENABLED', 'false')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   mocks.openai.mockResolvedValue(completion())
 })
@@ -178,6 +182,24 @@ describe('media text credit recovery', () => {
 })
 
 describe('The Prompt scheduled writer output contract', () => {
+  it('passes a shortening deadline to both governed providers', async () => {
+    const { signal } = new AbortController()
+    mocks.anthropic.mockRejectedValueOnce(creditError())
+    await getMediaTextClient({ ...ctx, operation: 'Rewrite Script', signal }).messages.create(input, 'prompt_script_v1')
+    expect(mocks.primaryContext.mock.calls[0][0].signal).toBe(signal)
+    expect(mocks.openai.mock.calls[0][2].signal).toBe(signal)
+  })
+
+  it('does not start a reserve after cancellation or dispatch an expired request', async () => {
+    const controller = new AbortController()
+    const writer = getMediaTextClient({ ...ctx, operation: 'Rewrite Script', signal: controller.signal })
+    mocks.anthropic.mockImplementationOnce(async () => { controller.abort(); throw creditError() })
+    await expect(writer.messages.create(input, 'prompt_script_v1')).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(writer.messages.create(input, 'prompt_script_v1')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mocks.anthropic).toHaveBeenCalledTimes(1)
+    expect(mocks.openai).not.toHaveBeenCalled()
+  })
+
   it.each(['Generate Script', 'Rewrite Script'])('requests strict Anthropic JSON for %s without changing the model or the token ceiling', async operation => {
     const reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] }
     mocks.anthropic.mockResolvedValue(reply)

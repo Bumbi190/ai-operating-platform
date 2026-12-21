@@ -14,7 +14,8 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { runNewsHunter, type HunterCandidate, type HunterResult } from '@/lib/media/news-hunter'
 import { scoreScript, shouldRegenerate, failedQualityScore } from '@/lib/media/quality'
-import { isThePromptImageProject } from '@/lib/media/prompt-image-policy'
+import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
+import { isThePromptImageProject, THE_PROMPT_IMAGE_SLUG } from '@/lib/media/prompt-image-policy'
 import { articleReadTimeoutMs } from '@/lib/media/article-read-policy'
 import { officialArticleFallbackBudgetMs } from '@/lib/media/official-source-fallback-policy'
 import { sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts } from '@/lib/media/source-evidence-readiness'
@@ -27,7 +28,7 @@ import { logLlmCost } from '@/lib/cost/track'
 import type { NewsHunterOutput } from '@/lib/media/types'
 import { readPromptScript } from '@/lib/media/prompt-script-format'
 import { classifyTopic } from '@/lib/atlas/content-tags'
-import { NEWS_SYSTEM, buildScriptSystem } from '@/lib/media/script-prompt'
+import { NEWS_SYSTEM, buildScriptSystem, buildMiraScriptSystem, MIRA_NARRATION_LIMIT } from '@/lib/media/script-prompt'
 import { toJson } from '@/lib/supabase/json'
 import { getMediaTextClient } from '@/lib/media/text-client'
 import { MEDIA_PIPELINE_PROJECT } from '@/lib/cost/governed-spend'
@@ -39,11 +40,16 @@ export const maxDuration = 60
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Race a promise against a timeout; resolve to `fallback` if it doesn't finish in time. */
-function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms)),
-  ])
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T, controller?: AbortController): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<T>(resolve => {
+    timer = setTimeout(() => {
+      resolve(fallback)
+      controller?.abort()
+    }, ms)
+  })
+  try { return await Promise.race([p, deadline]) }
+  finally { clearTimeout(timer) }
 }
 
 async function withRetry<T>(fn: () => Promise<T>, attempts = 3, baseDelayMs = 2000): Promise<T> {
@@ -164,9 +170,6 @@ export async function GET(request: Request) {
   const scriptWriter = getMediaTextClient({
     project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) }, agent: 'Script Writer', operation: 'Generate Script',
   })
-  const scriptRewriter = getMediaTextClient({
-    project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) }, agent: 'Script Writer', operation: 'Rewrite Script',
-  })
   const t0     = Date.now()   // budget tracker — step1 must finish within Vercel's 60s
 
   const { searchParams } = new URL(request.url)
@@ -181,13 +184,15 @@ export async function GET(request: Request) {
   const { data: project } = await (q as ReturnType<typeof db.from>).limit(1).single()
   if (!project) return NextResponse.json({ error: 'No project found' }, { status: 404 })
 
+  const mira = isThePromptImageProject(project.id)
+
   // ── Load competitor intelligence (weekly cache) ───────────────────────────
   // Stored in memories table as JSON text under key 'competitor_intelligence'.
   // Re-fetched from Hermes if cache is older than 7 days.
   let competitorHooks:   string[] | undefined
   let competitorPattern: string   | undefined
 
-  if (isHermesConfigured()) {
+  if (!mira && isHermesConfigured()) {
     // READ-ONLY — never fetches in step1 to protect the 60s Vercel budget.
     // The /api/media/cron/competitors route refreshes this cache weekly.
     const { data: cached } = await db
@@ -208,20 +213,8 @@ export async function GET(request: Request) {
     }
   }
 
-  const mira = isThePromptImageProject(project.id)
-  const baseInstructions = buildScriptSystem(competitorHooks, competitorPattern)
-  const SCRIPT_SYSTEM = mira
-    ? baseInstructions.replace('~55–70 words', 'about 40–45 words') + [
-        '',
-        'MIRA V6. The script field is the entire English narration, including the opening and closing line.',
-        'Aim for 240–275 characters. Hard maximum 300 including spaces and punctuation.',
-        'Start with one short, concrete question and end with one short, complete takeaway or question.',
-        'Keep each of those two sentences to 7–10 words for the two on-camera shots.',
-        'Between them explain one source-backed finding with its limits. Preserve qualifications.',
-        'Use short complete sentences. No stage directions or speaker labels. Count before returning JSON.',
-      ].join('\n')
-    : baseInstructions
-  const exceedsVoiceLimit = (text: string) => mira && text.length > 300
+  const SCRIPT_SYSTEM = mira ? buildMiraScriptSystem() : buildScriptSystem(competitorHooks, competitorPattern)
+  const exceedsVoiceLimit = (text: string) => mira && text.length > MIRA_NARRATION_LIMIT
   // ── End competitor intelligence ───────────────────────────────────────────
 
   // ── Hunt news once; no unused Hermes trends request ─────────────────────
@@ -474,8 +467,9 @@ export async function GET(request: Request) {
   // Quality gate. Invalid or timed-out QA must NEVER approve content.
   // Reserve time for persistence inside Vercel's 60-second cron window.
   const qaBudgetMs = Math.max(0, 52_000 - (Date.now() - t0))
-  const tooLong = () => failedQualityScore('Mira narration exceeds 300 characters. Shorten and review the exact new text.')
-  let qualityScore = exceedsVoiceLimit(script.script) ? tooLong() : qaBudgetMs >= 1_500
+  const tooLong = () => failedQualityScore(`Mira narration exceeds ${MIRA_NARRATION_LIMIT} characters. Shorten and review the exact new text.`)
+  const needsShortening = exceedsVoiceLimit(script.script)
+  let qualityScore = needsShortening ? tooLong() : qaBudgetMs >= 1_500
     ? await withTimeout(
         scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext).catch(err => {
           console.error('[cron/step1] Editorial QA request failed:', err instanceof Error ? err.message : String(err))
@@ -488,14 +482,40 @@ export async function GET(request: Request) {
 
   // Rewrite only when there is time for a second, independent quality check.
   // A new script must never inherit an older script's approval.
-  if (!exceedsVoiceLimit(script.script) && shouldRegenerate(qualityScore) && qualityScore.overall > 0 && Date.now() - t0 < 25_000) {
+  // A length rejection skipped the first QA. It is not a failed/unknown QA verdict.
+  // Leave 8s for final QA and 8s for persistence. Never retry a shortening on 529.
+  const elapsedMs = Date.now() - t0
+  const rewriteMs = needsShortening ? Math.min(12_000, 52_000 - elapsedMs - 8_000) : 12_000
+  const mayRewrite = needsShortening
+    ? project.slug === THE_PROMPT_IMAGE_SLUG && isSpendGateEnforced() && rewriteMs >= 4_000
+    : shouldRegenerate(qualityScore) && qualityScore.overall > 0 && elapsedMs < 25_000
+  if (needsShortening && !mayRewrite) {
+    console.warn('[cron/step1] Shortening held', {
+      length: script.script.length, elapsedMs, spendEnforced: isSpendGateEnforced(),
+      projectMatches: project.slug === THE_PROMPT_IMAGE_SLUG,
+    })
+  }
+  if (mayRewrite) {
+    const controller = needsShortening ? new AbortController() : undefined
+    const scriptRewriter = getMediaTextClient({
+      project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) },
+      agent: 'Script Writer', operation: 'Rewrite Script', signal: controller?.signal,
+    })
+    const content = needsShortening
+      ? [
+          `The previous narration was ${script.script.length} characters. Write a shorter version from the original evidence.`,
+          'Aim for 240–260 characters total. Remove secondary facts, never attribution or a necessary caveat.',
+          'Count the complete script including both questions, spaces and punctuation. Return the full JSON object.',
+          scriptContext,
+        ].join('\n')
+      : `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.`
     const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
-      messages: [{ role: 'user', content: `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.` }],
-    }, 'prompt_script_v1')).catch(err => {
-      console.error('[cron/step1] Rewrite failed; keeping original for review:', err instanceof Error ? err.message : String(err))
+      messages: [{ role: 'user', content }],
+    }, 'prompt_script_v1'), needsShortening ? 1 : 3).catch(() => {
+      console.warn('[cron/step1] Rewrite failed; keeping original for review')
       return null
-    }), 12_000, null)
+    }), rewriteMs, null, controller)
     if (rewriteRes) {
       const rewritten = readPromptScript(rewriteRes)
       if (!rewritten.ok) {
@@ -503,14 +523,19 @@ export async function GET(request: Request) {
         qualityScore = failedQualityScore('Rewrite response invalid — manual review required.')
       } else {
         script = rewritten.script
-        qualityScore = exceedsVoiceLimit(script.script) ? tooLong() : await withTimeout(
-          scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext).catch(err => {
-          console.error('[cron/step1] Editorial QA request failed:', err instanceof Error ? err.message : String(err))
-          return failedQualityScore('Quality evaluator request failed — manual review required.')
-        }),
-          8_000,
-          failedQualityScore('Rewritten script was not re-scored in time — manual review required.'),
-        )
+        const finalQaMs = Math.min(8_000, 52_000 - (Date.now() - t0))
+        if (exceedsVoiceLimit(script.script)) {
+          qualityScore = tooLong()
+        } else if (finalQaMs < 1_500) {
+          qualityScore = failedQualityScore('No time left for editorial QA — manual review required.')
+        } else {
+          qualityScore = await withTimeout(
+            scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext)
+              .catch(() => failedQualityScore('Quality evaluator request failed — manual review required.')),
+            finalQaMs,
+            failedQualityScore('Rewritten script was not re-scored in time — manual review required.'),
+          )
+        }
       }
     }
   }

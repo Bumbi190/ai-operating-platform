@@ -34,8 +34,8 @@ export async function selection(
   }
 }
 
-export async function importFrames(files: File[]) {
-  if (files.length < 2 || files.length > 40) throw Error('FRAME_COUNT')
+export async function importFrames(files: File[], minimum = 2) {
+  if (files.length < minimum || files.length > 40) throw Error('FRAME_COUNT')
   const urls: string[] = []
   let aspect = 0,
     total = 0

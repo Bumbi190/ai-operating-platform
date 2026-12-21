@@ -41,10 +41,19 @@ function scene(kind: Kind) {
   return compose(s, Object.fromEntries(sources(s).map((k) => [k, image])))
 }
 describe('WebBuilder start page effects', () => {
-  it.each(['drive', 'coffee', 'product', 'journey'] as const)(
+  it.each([
+    'drive',
+    'coffee',
+    'product',
+    'journey',
+    'wash',
+    'polish',
+    'compare',
+  ] as const)(
     'adds only the selected %s script to the sandbox',
     async (kind) => {
       const effect = await scene(kind)
+      expect(() => new Function(effect.script)).not.toThrow()
       const doc = insertScene(
         makePreviewDocument(site, 'index', 'token'),
         effect,
@@ -59,12 +68,40 @@ describe('WebBuilder start page effects', () => {
         '&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;$&amp;',
       )
       expect(doc.match(/data:image\/webp/g)).toHaveLength(
-        { drive: 4, coffee: 1, product: 38, journey: 2 }[kind],
+        {
+          wash: 2,
+          polish: 2,
+          compare: 2,
+          drive: 4,
+          coffee: 1,
+          product: 38,
+          journey: 2,
+        }[kind],
       )
       expect(() => insertScene(doc, effect)).toThrow()
       expect(() => insertScene('<body>unsafe</body>', effect)).toThrow()
     },
   )
+  it('uses the customer pair in order and requires the right image count', async () => {
+    const second = 'data:image/webp;base64,QQ=='
+    const result = await prepare({
+      ...defaults('compare', 'Kund'),
+      frames: [image, second],
+    })
+    expect(Object.values(result.media)).toEqual([image, second])
+    expect(result.html.indexOf(image)).toBeLessThan(result.html.indexOf(second))
+    expect(() =>
+      validate({ ...defaults('compare', 'Kund'), frames: [image] }),
+    ).toThrow()
+    for (const kind of ['wash', 'polish'] as const) {
+      const single = { ...defaults(kind, 'Kund'), frames: [image] }
+      expect(sources(single)).toEqual([
+        'custom/0',
+        kind === 'wash' ? 'mop-sm' : 'blade',
+      ])
+      expect(() => validate({ ...single, frames: [image, image] })).toThrow()
+    }
+  })
   it('rejects invalid local settings and remote URLs', () => {
     expect(() =>
       validate({
@@ -121,7 +158,7 @@ describe('WebBuilder start page effects', () => {
     expect(scene.html).toContain('&lt;script&gt;unsafe')
     expect(scene.script).not.toContain('unsafe')
   })
-  it.each(['coffee', 'journey'] as const)(
+  it.each(['coffee', 'journey', 'wash', 'polish', 'compare'] as const)(
     'preserves revision history and hashes while adding a portable scene only to src/index.html',
     async (kind) => {
       const data = await assembleProjectExport({

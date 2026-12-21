@@ -144,3 +144,62 @@ for (const width of [390, 1440]) {
     },
   )
 }
+
+for (const width of [390, 1440]) {
+  test('Service effects at ' + width, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+    await page.setViewportSize({ width, height: 844 })
+    // Inspect the closed scene only in the isolated browser fixture.
+    await page.addInitScript(() => {
+      const attach = Element.prototype.attachShadow
+      Element.prototype.attachShadow = function (options) {
+        return attach.call(
+          this,
+          this.hasAttribute('data-wb-scene')
+            ? { ...options, mode: 'open' }
+            : options,
+        )
+      }
+    })
+    await page.route('**/api/website-builds/**', (route) =>
+      route.fulfill({
+        json: route.request().url().includes('/revisions/')
+          ? previewArtifact
+          : previewSession,
+      }),
+    )
+    await page.goto('/build?preview=1')
+    async function edit() {
+      if (width < 1000)
+        await page.getByLabel('Fler arbetsvyer').selectOption('effects')
+      else await page.getByRole('tab', { name: 'Effekter' }).click()
+    }
+    await edit()
+    const demo = page.frameLocator('iframe[title="Prova effekt"]')
+    for (const [name, kind] of [
+      ['Moppsvep', 'wash'],
+      ['Fönsterputs', 'polish'],
+      ['Före och efter', 'compare'],
+    ]) {
+      await page.getByRole('button', { name, exact: true }).click()
+      await expect(
+        demo.locator('[data-wb-scene="' + kind + '"] #photo'),
+      ).toBeVisible()
+      if (kind === 'wash') await expect(demo.locator('#mop')).toBeVisible()
+      if (kind === 'polish') {
+        await demo.locator('#wipe').click()
+        await expect(demo.locator('#shineStatus')).toHaveText('Skinande rent!')
+        await demo.locator('#reset').click()
+        await expect(demo.locator('#shineStatus')).toHaveText(
+          'Dra för att putsa',
+        )
+      }
+      if (kind === 'compare') {
+        await demo.locator('#slider').press('Home')
+        await expect(demo.locator('#slider')).toHaveValue('0')
+      }
+    }
+    expect(errors).toEqual([])
+  })
+}

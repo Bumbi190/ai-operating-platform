@@ -196,7 +196,17 @@ function Editor({ ctx }: { ctx: Context }) {
     try {
       if (draft.kind === 'journey' && files.length !== 3)
         throw Error('THREE_REQUIRED')
-      change({ ...draft, frames: await importFrames(files) })
+      const single = draft.kind === 'wash' || draft.kind === 'polish'
+      if (
+        (single && files.length !== 1) ||
+        (draft.kind === 'compare' && files.length !== 2)
+      ) {
+        tell(
+          single ? 'Välj en bild.' : 'Välj två bilder med samma proportioner.',
+        )
+        return
+      }
+      change({ ...draft, frames: await importFrames(files, single ? 1 : 2) })
     } catch {
       tell(
         draft.kind === 'journey'
@@ -399,6 +409,32 @@ function Editor({ ctx }: { ctx: Context }) {
                 )}
               </>
             )}
+            {['wash', 'polish', 'compare'].includes(draft.kind) && (
+              <>
+                <label>
+                  {draft.kind === 'compare'
+                    ? 'Välj 01 före och 02 efter med samma proportioner'
+                    : 'Välj en egen resultatbild'}
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg"
+                    multiple={draft.kind === 'compare'}
+                    onChange={(ev) => {
+                      void upload(Array.from(ev.target.files ?? []))
+                      ev.target.value = ''
+                    }}
+                  />
+                </label>
+                {draft.frames && (
+                  <button
+                    type="button"
+                    onClick={() => change({ ...draft, frames: undefined })}
+                  >
+                    Visa demobilder
+                  </button>
+                )}
+              </>
+            )}
             {draft.kind === 'product' && (
               <label>
                 Egna produktbilder ·{' '}
@@ -427,9 +463,13 @@ function Editor({ ctx }: { ctx: Context }) {
               </label>
             )}
             <p>
-              {draft.kind === 'product'
-                ? 'Dra för att vrida produkten.'
-                : 'Skrolla i bilden för att prova.'}{' '}
+              {draft.kind === 'polish'
+                ? 'Dra skrapan över rutan.'
+                : draft.kind === 'compare'
+                  ? 'Dra i handtaget.'
+                  : draft.kind === 'product'
+                    ? 'Dra för att vrida produkten.'
+                    : 'Skrolla i bilden för att prova.'}{' '}
               Kontrollera att bilderna får användas för kunden.
             </p>
             {src ? (

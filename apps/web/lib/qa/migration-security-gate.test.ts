@@ -775,6 +775,33 @@ describe('Phase 3B1B2 M3 — DB_INTERNAL is judged on the FINAL replayed grant s
   })
 })
 
+describe('The Prompt Mira private schema — exact reviewed boundary', () => {
+  it('models exactly two RLS-protected tables with no direct API-role privilege or policy', () => {
+    const tables = [...FULL.model.rels.values()].filter(rel => rel.schema === 'theprompt_release_private')
+    expect(tables.map(rel => rel.key).sort()).toEqual(['theprompt_release_private.mira_intents', 'theprompt_release_private.mira_pins'])
+    for (const table of tables) {
+      expect(table.rls, table.key).toBe(true)
+      for (const role of ['public', 'anon', 'authenticated', 'service_role', 'theprompt_mira_import']) {
+        expect(table.grants.get(role)?.size ?? 0, table.key + ':' + role).toBe(0)
+      }
+    }
+    expect([...FULL.model.pols.values()].filter(policy => policy.table.startsWith('theprompt_release_private.'))).toHaveLength(0)
+  })
+
+  it('still blocks every client schema or table grant after the schema is classified', () => {
+    for (const role of ['public', 'anon', 'authenticated']) {
+      const schema = probe('grant usage on schema theprompt_release_private to ' + role + ';')
+      const table = probe('grant select on theprompt_release_private.mira_pins to ' + role + ';')
+      expect(schema.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+      expect(table.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+    }
+  })
+
+  it('does not admit similarly named unreviewed schemas', () => {
+    expect(probe('create table theprompt_release_private_shadow.mira_pins(id uuid);').blocking).toContain('UNKNOWN_SCHEMA')
+  })
+})
+
 describe('Office visit private schema — exact reviewed boundary', () => {
   it('models exactly two RLS-protected tables with no direct API-role privilege or policy', () => {
     const tables = [...FULL.model.rels.values()].filter(rel => rel.schema === 'office_private')

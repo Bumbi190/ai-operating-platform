@@ -12,7 +12,12 @@ for (const blocked of [false, true]) {
         pages: previewArtifact.pages.map((p, i) => ({
           ...p,
           html: p.html
-            .replace('</head>', designRepairs + '</head>')
+            .replace(
+              '</head>',
+              '<style>nav a{line-height:20px}</style>' +
+                designRepairs +
+                '</head>',
+            )
             .replace(
               '<h1>',
               '<main style="width:810px"><p>Kontroll</p></main>' +
@@ -40,6 +45,11 @@ for (const blocked of [false, true]) {
       await expect(
         report.locator('li').filter({ hasText: 'Rättat automatiskt' }),
       ).toHaveCount(6)
+      await expect(
+        report
+          .locator('li')
+          .filter({ hasText: /Rättat automatiskt.*Liten tryckyta/ }),
+      ).toHaveCount(6)
       const approve = report.getByRole('button', { name: /Godkänn design/ })
       if (blocked) {
         await expect(
@@ -47,6 +57,9 @@ for (const blocked of [false, true]) {
         ).toBeVisible()
         await expect(approve).toHaveCount(0)
       } else {
+        await expect(
+          report.locator('li').filter({ hasText: /— OK/ }),
+        ).toHaveCount(9)
         await approve.click()
         await expect(summary).toContainText('Godkänd')
         await report.getByText('Testa igen').click()

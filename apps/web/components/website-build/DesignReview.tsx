@@ -77,7 +77,9 @@ export function DesignReview({
       </summary>
       <p>
         {artifact.pages.length} sidor i 320, 390 och 1440 px. {fixed} åtgärdade
-        avvikelser. Kontrollera även bildval, rörelser och menyer själv.
+        avvikelser. Rullning mäts i din webbläsare med 24 bildintervall före och
+        efter CSS-optimering. P95 visas i millisekunder. Kontrollera även bilder
+        och menyer på en riktig mobil.
       </p>
       <ul style={{ paddingLeft: 20 }}>
         {rows.map((r) => (
@@ -90,6 +92,15 @@ export function DesignReview({
             {r.failed
               ? 'Kunde inte testas'
               : r.remaining.map((k) => checks[k]).join(', ') || 'OK'}
+            {r.metrics && (
+              <small style={{ display: 'block' }}>
+                Rullning P95 {Math.round(r.metrics.before.p95)} →{' '}
+                {Math.round(r.metrics.after.p95)} ms · {r.metrics.after.slow}/24
+                över 34 ms · {Math.ceil(r.metrics.bytes / 1024)} KiB
+                provdokument · {(r.metrics.pixels / 1000000).toFixed(1)} MP
+                bilder · {r.metrics.nodes} element
+              </small>
+            )}
             {r.fixed.length > 0 &&
               ' · Rättat automatiskt — ' +
                 r.fixed.map((k) => checks[k]).join(', ')}
@@ -98,8 +109,8 @@ export function DesignReview({
       </ul>
       {done && issues.length > 0 && (
         <p>
-          Justera i Atlas eller byt bilder och testa den nya versionen. En
-          blockerad vy kan inte godkännas här.
+          Minska tunga effekter, bildstorlek eller mängden innehåll. Håll fliken
+          synlig och testa igen. En blockerad vy kan inte godkännas här.
         </p>
       )}
       {done && (

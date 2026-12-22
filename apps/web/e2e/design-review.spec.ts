@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test'
 import { previewArtifact, previewSession } from './atlas-preview-fixture'
 import { designRepairs } from '../lib/website-build/design-repairs'
-for (const blocked of [false, true]) {
+for (const cause of ['none', 'layout', 'performance']) {
+  const blocked = cause !== 'none'
   test(
     'Atlas measures all pages, applies repairs and gates unresolved designs ' +
-      blocked,
+      cause,
     async ({ page }) => {
+      test.setTimeout(60000)
       await page.setViewportSize({ width: blocked ? 390 : 1440, height: 844 })
       const artifact = {
         ...previewArtifact,
@@ -21,7 +23,11 @@ for (const blocked of [false, true]) {
             .replace(
               '<h1>',
               '<main style="width:810px"><p>Kontroll</p></main>' +
-                (blocked && i === 2 ? '<button></button>' : '') +
+                (blocked && i === 2
+                  ? cause === 'layout'
+                    ? '<button></button>'
+                    : '<i></i>'.repeat(1510)
+                  : '') +
                 '<h1>',
             ),
         })),
@@ -41,7 +47,7 @@ for (const blocked of [false, true]) {
         .filter({ hasText: 'Atlas designkontroll' })
       await summary.click()
       const report = summary.locator('..')
-      await expect(report.locator('li')).toHaveCount(9, { timeout: 15000 })
+      await expect(report.locator('li')).toHaveCount(9, { timeout: 40000 })
       await expect(
         report.locator('li').filter({ hasText: 'Rättat automatiskt' }),
       ).toHaveCount(6)
@@ -50,11 +56,14 @@ for (const blocked of [false, true]) {
           .locator('li')
           .filter({ hasText: /Rättat automatiskt.*Liten tryckyta/ }),
       ).toHaveCount(6)
+      await expect(
+        report.locator('li small').filter({ hasText: /Rullning P95/ }),
+      ).toHaveCount(9)
       const approve = report.getByRole('button', { name: /Godkänn design/ })
       if (blocked) {
-        await expect(
-          report.getByText(/Kontroll utan namn/).first(),
-        ).toBeVisible()
+        const problem =
+          cause === 'layout' ? /Kontroll utan namn/ : /För många element/
+        await expect(report.getByText(problem).first()).toBeVisible()
         await expect(approve).toHaveCount(0)
       } else {
         await expect(

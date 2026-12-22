@@ -31,6 +31,7 @@ function validateMarkup(html: string, pageKeys: Set<string>, homeAlias = false, 
   const anchorTargets: string[] = []
   let forms = false, linkNumber = 0
   const invalidLink = (reason:string):never => { throw new WebsiteArtifactError('INVALID_LINK', 'Sidan '+pageKey+', länk '+linkNumber+': '+reason+' Tillåtna sidor: '+[...pageKeys].map(key=>key+'.html').join(', ')+'. Använd #id för en befintlig sektion eller en button för en demoåtgärd.') }
+  let imageIndex=0
   const walk = (nodes: Node[], depth: number): void => {
     if (depth > 100) fail('MARKUP_TOO_DEEP')
     for (const node of nodes) {
@@ -63,6 +64,14 @@ function validateMarkup(html: string, pageKeys: Set<string>, homeAlias = false, 
         if (attr.name === 'src') {
           if (node.tagName !== 'img' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(attr.value)) fail('INVALID_IMAGE')
         }
+      }
+      // Keep the lead image eager. Only defer dimensioned images to avoid layout shifts.
+      if(node.tagName==='img'){
+        const attr=(name:string)=>node.attrs.find(a=>a.name===name)
+        const sized=['width','height'].every(name=>/^[1-9]\d*$/.test(attr(name)?.value??''))
+        if(!attr('decoding'))node.attrs.push({name:'decoding',value:'async'})
+        if(!attr('loading')&&(imageIndex===0||sized))node.attrs.push({name:'loading',value:imageIndex===0?'eager':'lazy'})
+        imageIndex++
       }
       walk(node.childNodes, depth + 1)
     }

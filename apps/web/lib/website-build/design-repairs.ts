@@ -14,4 +14,12 @@ body :is(button,a,input,select,textarea):focus-visible{outline:3px solid current
  body :is(h1,h2,h3,p,li,label,button,a){hyphens:auto}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style id="__atlas_speed">
+@media(max-width:600px){
+ body,body :is(header,section,main,footer,article,div){background-attachment:scroll!important}
+}
+@media(min-width:601px){
+ body :is(section,article,main,header,footer){background-attachment:scroll!important}
+}
 </style>`

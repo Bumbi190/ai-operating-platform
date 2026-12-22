@@ -187,3 +187,14 @@ describe('canonical internal website links',()=>{
   }
  })
 })
+
+it('optimises image scheduling in the hashed export without changing image data', async()=>{
+ const image='<img width="80" height="80" alt="" src="data:image/png;base64,AAAA">'
+ const result=compileWebsiteArtifact(draft(image+image))
+ expect(result.pages[0].html).toContain('loading="eager"')
+ expect(result.pages[0].html).toContain('loading="lazy"')
+ expect(result.pages[0].html).toContain('decoding="async"')
+ expect(result.pages[0].html).toContain('__atlas_speed')
+ const zip=await JSZip.loadAsync(await exportWebsiteZip(result))
+ expect(await zip.file('index.html')?.async('string')).toContain('__atlas_speed')
+})

@@ -3,6 +3,7 @@ export const common = String.raw`const host=document.currentScript.previousEleme
 const root=host.attachShadow({mode:'closed'})
 root.append(host.querySelector('template').content)
 const $=id=>root.getElementById(id)
+const lightDevice=navigator.hardwareConcurrency<=2||navigator.deviceMemory<=2||navigator.connection?.saveData
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const ease=x=>{const t=Math.min(1,Math.max(0,x));return t*t*(3-2*t)}
 const story=$('story'),stage=$('stage')
@@ -186,7 +187,7 @@ export const drive =
     const u = {};
     for (const k of ["aspect", "screen", "center", "scale", "yaw", "roll", "travel", "phase", "weight", "divide"]) u[k] = gl.getUniformLocation(program, k);
     return ({ w, h, x, y, scale, phase, weight, divide }) => {
-      const ratio = Math.min(1.65, devicePixelRatio, Math.sqrt(235e4 / (w * h)));
+      const ratio = Math.min(lightDevice?1:w<700?1.35:1.65, devicePixelRatio, Math.sqrt(235e4 / (w * h)));
       const cw = Math.round(w * ratio), ch = Math.round(h * ratio);
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
@@ -219,7 +220,7 @@ return fallbackDriver(flat,img,dirty,coupeMesh().outline)
 function fallbackDriver(flat,img,dirty,outline){
  const c=flat.getContext('2d')
  return ({w,h,x,y,scale,phase,divide})=>{
-  const ratio=Math.min(1.7,devicePixelRatio,Math.sqrt(2350000/(w*h)))
+  const ratio=Math.min(lightDevice?1:w<700?1.35:1.7,devicePixelRatio,Math.sqrt(2350000/(w*h)))
   if(flat.width!==Math.round(w*ratio)||flat.height!==Math.round(h*ratio)){
    flat.width=Math.round(w*ratio);flat.height=Math.round(h*ratio)
   }
@@ -466,7 +467,7 @@ function draw(t,w,h,small,now){
   $('cue').textContent=t<.02?'Skrolla för att fylla koppen ↓':t>=1?'Nybryggt':'Brygger · '+Math.round(t*100)+' %'
   clearTimeout(steamTimer)
   // Scroll events still redraw at screen refresh. Limit idle steam to ~24 fps.
-  if(t>0 && !reduced.matches && !document.hidden)steamTimer=setTimeout(requestDraw,32)
+  if(t>0 && !reduced.matches && !document.hidden)steamTimer=setTimeout(requestDraw,lightDevice?96:32)
 }`
 
 export const product = String.raw`const frames=Array.from($('frames').children),dial=$('turn')

@@ -11,6 +11,12 @@
   },
   "internal_schemas": [
     {
+      "schema": "theprompt_release_private",
+      "exposed_via_data_api": false,
+      "verified": "2026-12-22: Omnira Data API read with Accept-Profile theprompt_release_private returned HTTP 406/PGRST106. Production catalog confirms RLS on both tables, zero policies and no direct client access.",
+      "justification": "Mira private import foundation only. Pin mira_intents and mira_pins, deny direct table privileges to API roles and the import role, and keep client grants blocking. No statement exception."
+    },
+    {
       "schema": "office_private",
       "exposed_via_data_api": false,
       "verified": "2026-11-13: read-only request to Omnira project iboepohjwrhtgshrqaol with Accept-Profile: office_private returned 406/PGRST106. Schema/tables are not applied; RLS and role privileges tested in a disposable PostgreSQL fixture.",

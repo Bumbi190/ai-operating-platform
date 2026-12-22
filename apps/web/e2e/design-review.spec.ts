@@ -73,6 +73,7 @@ for (const cause of ['none', 'layout', 'performance']) {
         await expect(summary).toContainText('Godkänd')
         await report.getByText('Testa igen').click()
         await expect(summary).not.toContainText('Godkänd')
+        await expect(report.locator('li small')).toHaveCount(9, { timeout: 24000 })
       }
       await expect(
         page.locator('iframe[title="Atlas layoutkontroll"]'),

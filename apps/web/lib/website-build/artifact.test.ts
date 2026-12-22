@@ -14,6 +14,16 @@ function draft(bodyHtml = '<h1>Vår idé</h1><a href="about.html">Om oss</a>') {
 }
 
 describe('static website artifacts', () => {
+  it('ships responsive repairs on every page without exporting the audit',async()=>{
+    const a=compileWebsiteArtifact(draft())
+    const zip=await JSZip.loadAsync(await exportWebsiteZip(a))
+    for(const p of a.pages){
+      const html=await zip.file(p.key+'.html')!.async('string')
+      expect(html).toContain('__atlas_responsive')
+      expect(html).not.toContain('atlas-design-report')
+      expect(p.html).toContain('overflow-wrap:anywhere')
+    }
+  })
   it('tabs require an explicit validated group and preserve it in the artifact', () => {
     const input = draft('<button id="tab">Flik</button><div id="panel">Innehåll</div>')
     const withGroup = (groupId?: string) => ({ ...input, pages: [{ ...input.pages[0], behaviors: [{ kind: 'tabs', triggerId: 'tab', targetIds: ['panel'], ...(groupId === undefined ? {} : { groupId }) }] }] })

@@ -1,5 +1,5 @@
-import {describe,expect,it} from 'vitest'
-import {sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts} from '../media/source-evidence-readiness'
+import {describe,expect,it,vi} from 'vitest'
+import {sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts,resolveMiraSourceEvidence} from '../media/source-evidence-readiness'
 
 describe('The Prompt - do not script headline-only news',()=>{
  const weakHn={url:'https://www.theverge.com/ai-artificial-intelligence/1039745/dario-amodei-video-games-ai-joblessness',summary:''}
@@ -72,5 +72,47 @@ describe('The Prompt - do not script headline-only news',()=>{
   expect(()=>composeSourceBackedEditorialContexts({
     originalTitle:'',originalSummary:'A'.repeat(120),fullArticleText:'',
   })).toThrow('THE_PROMPT_VERIFIABLE_SOURCE_REQUIRED')
+ })
+})
+
+describe('Mira original source depth before analysis',()=>{
+ const wired={title:'Congress Just Took the AI Chip War Against China Into Its Own Hands',url:'https://www.wired.com/story/congress-just-took-the-ai-chip-war-against-china-into-its-own-hands/',source:'rss_wired',summary:'Nvidia CEO Jensen Huang’s affairs galvanized Congress to pass sweeping measures designed to slow China’s development of advanced AI.'}
+ const rich={...wired,summary:'The agency released its draft rules for advanced AI chips on Monday. The proposal requires a public review before the final rules take effect.'}
+ const official={...wired,url:'https://openai.com/index/technical-safety-report/',source:'hackernews',summary:''}
+ it('holds the exact Dec22 one-sentence deck without a new third-party fetch',async()=>{
+  const read=vi.fn(async()=>null)
+  expect(await resolveMiraSourceEvidence(wired,read)).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+  expect(hasEnoughSourceToWrite('',wired.summary)).toBe(true) // legacy unchanged
+ })
+ it('holds a detailed secondary RSS summary without an official article',async()=>{
+  const read=vi.fn(async()=>null)
+  expect(await resolveMiraSourceEvidence(rich,read)).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+ })
+ it('rejects repeated sentences, truncated second sentence and social commentary',async()=>{
+  const read=vi.fn(async()=>null)
+  const one=rich.summary.split('. ')[0]+'.'
+  for(const candidate of [{...rich,summary:one+' '+one},{...rich,summary:one+' The second paragraph is truncated here with no complete sentence'},{...rich,source:'reddit_ml'}]){
+   expect(await resolveMiraSourceEvidence(candidate,read)).toBeNull()
+  }
+  expect(read).not.toHaveBeenCalled()
+ })
+ it('reuses verified official article text instead of a weak feed',async()=>{
+  const body=Array.from({length:160},(_,i)=>'detail'+i).join(' ')
+  const read=vi.fn(async()=>body)
+  expect(await resolveMiraSourceEvidence(official,read)).toEqual({fullArticleText:body})
+  expect(read).toHaveBeenCalledTimes(1)
+ })
+ it('holds when the bounded official read is absent or too short',async()=>{
+  expect(await resolveMiraSourceEvidence(official,async()=>null)).toBeNull()
+  expect(await resolveMiraSourceEvidence(official,async()=>'short article')).toBeNull()
+ })
+ it('does not read an unsafe URL or missing title',async()=>{
+  const read=vi.fn(async()=>null)
+  for(const candidate of [{...official,url:'https://user:password@openai.com/index/report/'},{...official,title:''}]){
+   expect(await resolveMiraSourceEvidence(candidate,read)).toBeNull()
+  }
+  expect(read).not.toHaveBeenCalled()
  })
 })

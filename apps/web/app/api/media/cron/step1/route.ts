@@ -2,10 +2,10 @@
  * GET /api/media/cron/step1
  *
  * Autonomous pipeline — Step 1 of 3 (< 60s, runs on Vercel Hobby)
- * Schedule: 07:20 UTC and 17:20 UTC
+ * Scheduled by pg_cron at 07:20 and 17:20 Europe/Stockholm.
  *
  * Does: News hunt → article analysis → script writing → quality gate → save to DB
- * Next: /api/media/cron/step2 picks up 5 min later
+ * Approved Mira scripts await private review. This route does not dispatch media.
  *
  * Protected by: Authorization: Bearer {CRON_SECRET}
  */
@@ -18,7 +18,7 @@ import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
 import { isThePromptImageProject, THE_PROMPT_IMAGE_SLUG } from '@/lib/media/prompt-image-policy'
 import { articleReadTimeoutMs } from '@/lib/media/article-read-policy'
 import { officialArticleFallbackBudgetMs } from '@/lib/media/official-source-fallback-policy'
-import { sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts } from '@/lib/media/source-evidence-readiness'
+import { sourceCandidateMayBeEvaluated,hasEnoughSourceToWrite,composeSourceBackedEditorialContexts,resolveMiraSourceEvidence } from '@/lib/media/source-evidence-readiness'
 import { readDirectOfficialArticle } from '@/lib/article/primary-source-reader'
 import { sendPipelineAlert } from '@/lib/media/alert'
 import { callHermesScrape, callHermesRead, callHermesCompetitors, isHermesConfigured } from '@/lib/media/hermes'
@@ -100,8 +100,10 @@ async function saveFirstHunterCandidate(
   db: ReturnType<typeof createAdminClient>,
   projectId: string,
   candidates: HunterCandidate[],
+  readMiraOfficial?: (candidate:HunterCandidate)=>Promise<string|null>,
+  observations?: ReadonlyMap<string, Record<string, unknown>>,
 ): Promise<
-  | { status: 'saved'; newsItemId: string; candidate: HunterCandidate; duplicateCount: number }
+  | { status: 'saved'; newsItemId: string; candidate: HunterCandidate; duplicateCount: number; fullArticleText:string }
   | { status: 'duplicates_only'; duplicateCount: number }
   | { status: 'no_candidates'; duplicateCount: number }
   | { status: 'error'; message: string; duplicateCount: number }
@@ -117,6 +119,14 @@ async function saveFirstHunterCandidate(
       console.warn('[cron/step1] Skipping headline-only candidate without verifiable source text')
       continue
     }
+    const evidence = readMiraOfficial
+      ? await resolveMiraSourceEvidence(top.story,()=>readMiraOfficial(top))
+      : {fullArticleText:''}
+    const observation = observations?.get(top.story.url)
+    if (!evidence || (readMiraOfficial && !observation)) {
+      console.warn('[cron/step1] Skipping Mira candidate with insufficient original evidence depth')
+      continue
+    }
     const save = await saveNewsItem(db, {
       project_id: projectId,
       title: top.story.title,
@@ -128,6 +138,7 @@ async function saveFirstHunterCandidate(
       key_insight: top.editorialNote ?? null,
       status: 'approved',
       raw_output: {
+        ...(observation ? {mira_source_observation: observation} : {}),
         title: top.story.title,
         summary: top.story.summary,
         key_insight: top.editorialNote,
@@ -140,7 +151,7 @@ async function saveFirstHunterCandidate(
     })
 
     if (save.status === 'saved') {
-      return { status: 'saved', newsItemId: save.id, candidate: top, duplicateCount }
+      return { status: 'saved', newsItemId: save.id, candidate: top, duplicateCount, fullArticleText:evidence.fullArticleText }
     }
     if (save.status === 'duplicate') {
       duplicateCount += 1
@@ -167,8 +178,9 @@ export async function GET(request: Request) {
   const newsHunter = getMediaTextClient({
     project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) }, agent: 'News Hunter', operation: 'Analyze News',
   })
+  const writerController = new AbortController()
   const scriptWriter = getMediaTextClient({
-    project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) }, agent: 'Script Writer', operation: 'Generate Script',
+    project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) }, agent: 'Script Writer', operation: 'Generate Script', signal: writerController.signal,
   })
   const t0     = Date.now()   // budget tracker — step1 must finish within Vercel's 60s
 
@@ -213,7 +225,9 @@ export async function GET(request: Request) {
     }
   }
 
-  const SCRIPT_SYSTEM = mira ? buildMiraScriptSystem() : buildScriptSystem(competitorHooks, competitorPattern)
+  const SCRIPT_SYSTEM = mira
+    ? buildMiraScriptSystem() + '\nBefore drafting, pick one observable detail from the primary source: a named example, measured result or demonstrated action. Put that detail in the narration. State its supported consequence before the closing question. Tie the last question to this detail. Do not infer preferences from rankings or causation from a correlation. Preserve attribution, limitations and the actual status of the finding. Omit speculative causes, generic predictions and repetitions of the hook.'
+    : buildScriptSystem(competitorHooks, competitorPattern)
   const exceedsVoiceLimit = (text: string) => mira && text.length > MIRA_NARRATION_LIMIT
   // ── End competitor intelligence ───────────────────────────────────────────
 
@@ -228,7 +242,7 @@ export async function GET(request: Request) {
   let hunterResult: HunterResult | null
   try {
     hunterResult = await withTimeout(
-      runNewsHunter({ context: 'AUTONOMOUS' as const, scope: projectScope({ projectId: project.id }) }, db, project.id, 5, []),
+      runNewsHunter({ context: 'AUTONOMOUS' as const, scope: projectScope({ projectId: project.id }) }, db, project.id, 5, [], mira ? 'mira-primary' : 'editorial'),
       24_000,
       null,
     )
@@ -238,6 +252,10 @@ export async function GET(request: Request) {
   if (!hunterResult) {
     console.warn('[cron/step1] Hunt exceeded 24s; deferring to next scheduled retry')
     return NextResponse.json({ status: 'hunt_deferred', reason: 'News hunter exceeded the time budget' }, { status: 503 })
+  }
+
+  if (mira && 'miraHold' in hunterResult && hunterResult.miraHold) {
+    return NextResponse.json({status:'quality_hold',reason:hunterResult.miraHold})
   }
 
   // ── Hermes fallback ──────────────────────────────────────────────────────
@@ -261,6 +279,52 @@ export async function GET(request: Request) {
   let originalSourceTitle: string | null = null
   let originalSourceUrl: string | null = null
   let duplicateCount = 0
+  let miraFullArticleText = ''
+  // Probe at most three already ranked stories within ONE existing six-second
+  // allowance. A failed, stale or unrelated page must not consume a news row.
+  const sourceDeadline = Math.min(t0 + 28_000, Date.now() + 6_000)
+  const checked = new Set<string>()
+  // Match the companion article's freshness check at the actual Stockholm slot.
+  // Both slots are on whole hours, outside the daylight saving transition.
+  const localHour = Number(new Intl.DateTimeFormat('sv-SE', {
+    hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Stockholm',
+  }).format(t0))
+  const nextHour = (Math.floor(t0 / 3_600_000) + 1) * 3_600_000
+  const slot = (localHour === 7 || localHour === 17) && nextHour - t0 <= 40 * 60_000
+    ? nextHour : null
+  const observations = new Map<string, Record<string, unknown>>()
+  const readMiraOfficial = async (candidate: HunterCandidate): Promise<string | null> => {
+    const { url, title } = candidate.story
+    const now = Date.now()
+    const budget = Math.min(officialArticleFallbackBudgetMs(url, now - t0, false), sourceDeadline - now)
+    if (budget < 1_500 || checked.size >= 3 || checked.has(url)) return null
+    checked.add(url)
+    try {
+      const page = await withTimeout(readDirectOfficialArticle(url, title, budget, true), budget, null)
+      const origin = page?.acquisition
+      const publication = origin?.publication
+      const finishedAt = Date.now()
+      if (!page || !origin || publication?.precision !== 'instant' || finishedAt >= sourceDeadline ||
+          origin.requestedUrl !== url || origin.finalUrl !== page.canonicalUrl ||
+          page.grounding.mode !== 'strong' || page.grounding.wordCount < 150) return null
+      const exact = origin.finalUrl === url && origin.redirects.length === 0
+      const redirect = origin.redirects[0]
+      const slash = !url.endsWith('/') && origin.finalUrl === url + '/' && origin.redirects.length === 1 &&
+        redirect.from === url && redirect.to === origin.finalUrl && [301, 308].includes(redirect.status)
+      const published = Date.parse(publication.value)
+      if ((!exact && !slash) || !Number.isFinite(published) || published > finishedAt ||
+          published < (slot ?? finishedAt) - 36 * 3_600_000 || (slot && finishedAt >= slot)) return null
+      // Store hashes and publisher metadata only. This observation is not a grant.
+      observations.set(url, {
+        canonical: origin.finalUrl, publishedAt: publication.value, evidence: publication.evidence,
+        observedAt: new Date(finishedAt).toISOString(), slot: slot ? new Date(slot).toISOString() : null,
+        bodySha256: origin.bodySha256, contextSha256: origin.contextSha256,
+      })
+      return page.grounding.text
+    } catch {
+      return null
+    }
+  }
 
   if (shouldUseHermes) {
     console.log('[cron/step1] Calling Hermes for web-scraped news...')
@@ -341,14 +405,22 @@ export async function GET(request: Request) {
       newsItemId = candidateSave.newsItemId
     }
   } else {
-    // Standard path: use the first API candidate that actually persists.
-    const candidateSave = await saveFirstHunterCandidate(db, project.id, hunterResult.candidates)
+    // Mira checks the source before saving.
+    // Use the original ranking and shared deadline. No second hunt.
+    const candidateSave = await saveFirstHunterCandidate(db, project.id, hunterResult.candidates, mira ? readMiraOfficial : undefined, observations)
     duplicateCount += candidateSave.duplicateCount
 
     if (candidateSave.status === 'error') {
       return NextResponse.json({ status: 'news_persistence_failed', error: candidateSave.message }, { status: 500 })
     }
     if (candidateSave.status !== 'saved') {
+      if (mira && !duplicateCount && hunterResult.candidates.length > 0) {
+        return NextResponse.json({
+          status: 'insufficient_source_evidence',
+          reason: 'No current, verified first-party article within the source budget.',
+          checked: checked.size,
+        }, { status: 422 })
+      }
       return NextResponse.json({
         status: duplicateCount > 0 ? 'duplicate_existing_story' : 'no_news',
         duplicateCount,
@@ -359,10 +431,21 @@ export async function GET(request: Request) {
     originalSourceSummary = top.story.summary ?? null
     originalSourceTitle = top.story.title
     originalSourceUrl = top.story.url
-    const articleText = [top.story.title, top.story.summary ?? '', top.editorialNote ? `Key insight: ${top.editorialNote}` : '', `Source: ${top.story.sourceLabel}`].filter(Boolean).join('\n\n')
-    // Analyze article
-    const newsRes = await withRetry(() => newsHunter.messages.create({ model: 'claude-haiku-4-5-20251001', max_tokens: 800, system: NEWS_SYSTEM, messages: [{ role: 'user', content: `Analyze this article for short-form video:\n\n${articleText}` }] }))
-    news = JSON.parse((newsRes.content[0].type === 'text' ? newsRes.content[0].text : '').replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()) as NewsHunterOutput
+    miraFullArticleText = candidateSave.fullArticleText
+    if (mira) {
+      // Only a style hint was consumed from the second analyst. Keep the writer
+      // and the independent review on the verified article and skip that call.
+      news = {
+        title: top.story.title, summary: originalSourceSummary, key_insight: '',
+        virality_score: top.estimatedViralityScore, target_audience: 'intermediate',
+        content_angle: top.suggestedAngle, source_url: top.story.url, source_name: top.story.sourceLabel,
+      }
+    } else {
+      const articleText = [top.story.title, top.story.summary ?? '', top.editorialNote ? `Key insight: ${top.editorialNote}` : '', `Source: ${top.story.sourceLabel}`].filter(Boolean).join('\n\n')
+      // Analyze article
+      const newsRes = await withRetry(() => newsHunter.messages.create({ model: 'claude-haiku-4-5-20251001', max_tokens: 800, system: NEWS_SYSTEM, messages: [{ role: 'user', content: `Analyze this article for short-form video:\n\n${articleText}` }] }))
+      news = JSON.parse((newsRes.content[0].type === 'text' ? newsRes.content[0].text : '').replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()) as NewsHunterOutput
+    }
     newsItemId = candidateSave.newsItemId
   }
   // ── End Hermes fallback ───────────────────────────────────────────────────
@@ -375,16 +458,15 @@ export async function GET(request: Request) {
   // If Hermes is available and the story has a URL, fetch the full article text.
   // This gives Claude real quotes, exact numbers and concrete details —
   // far better than RSS summaries for writing punchy scripts.
-  let fullArticleText = ''
+  let fullArticleText = miraFullArticleText
   // Always read the URL selected from the original news candidate, not a
   // URL generated/rephrased by the analyst model.
   const articleUrl = originalSourceUrl
   // Never attempt to scrape publisher homepages or use the editorial QA reserve
   // on optional enrichment. The original news summary is the safe fallback.
   const articleTimeoutMs = articleReadTimeoutMs(articleUrl, Date.now() - t0)
-  // Prefer the existing official reader and original feed when they are sufficient.
-  // Reserve optional Hermes enrichment for an otherwise thin source.
-  const needHermes = !mira || !hasEnoughSourceToWrite('', originalSourceSummary)
+  // The verified page is the writer and reviewer's shared source for Mira.
+  const needHermes = !mira
   if (needHermes && isHermesConfigured() && articleUrl && articleTimeoutMs > 0) {
     console.log(`[cron/step1] Reading full article via Hermes: ${articleUrl}`)
     const read = await withTimeout(callHermesRead(articleUrl, articleTimeoutMs), articleTimeoutMs, null)
@@ -392,7 +474,7 @@ export async function GET(request: Request) {
       fullArticleText = read.text
       console.log(`[cron/step1] Got ${read.word_count} words from article`)
     }
-  } else if (articleUrl && isHermesConfigured()) {
+  } else if (!mira && articleUrl && isHermesConfigured()) {
     console.log('[cron/step1] Skipping optional full article read (URL or QA time reserve)')
   }
 
@@ -401,7 +483,7 @@ export async function GET(request: Request) {
   // Do not use a generic fetch or a model-generated URL as factual authority.
   // The same 28s enrichment deadline applies; no paid API calls or bypass
   // of editorial QA can occur here.
-  const officialBudgetMs = officialArticleFallbackBudgetMs(
+  const officialBudgetMs = mira ? 0 : officialArticleFallbackBudgetMs(
     articleUrl,Date.now()-t0,!!fullArticleText)
   if (officialBudgetMs > 0 && articleUrl) {
     try {
@@ -449,10 +531,10 @@ export async function GET(request: Request) {
   const scriptRes = await withTimeout(withRetry(() => scriptWriter.messages.create({
     model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
     messages: [{ role: 'user', content: `Write a short-form video script:\n${scriptContext}` }],
-  }, 'prompt_script_v1')).catch(err => {
+  }, 'prompt_script_v1'), mira ? 1 : 3).catch(err => {
     console.error('[cron/step1] Script writer failed:', err instanceof Error ? err.message : String(err))
     return null
-  }), Math.min(14_000, writerBudgetMs), null)
+  }), Math.min(14_000, writerBudgetMs), null, writerController)
   if (!scriptRes) {
     return NextResponse.json({ status: 'script_deferred', reason: 'Script writer exceeded the time budget' }, { status: 503 })
   }
@@ -485,10 +567,11 @@ export async function GET(request: Request) {
   // A length rejection skipped the first QA. It is not a failed/unknown QA verdict.
   // Leave 8s for final QA and 8s for persistence. Never retry a shortening on 529.
   const elapsedMs = Date.now() - t0
-  const rewriteMs = needsShortening ? Math.min(12_000, 52_000 - elapsedMs - 8_000) : 12_000
+  const rewriteMs = mira ? Math.min(12_000, 52_000 - elapsedMs - 8_000) : 12_000
   const mayRewrite = needsShortening
     ? project.slug === THE_PROMPT_IMAGE_SLUG && isSpendGateEnforced() && rewriteMs >= 4_000
-    : shouldRegenerate(qualityScore) && qualityScore.overall > 0 && elapsedMs < 25_000
+    : shouldRegenerate(qualityScore) && qualityScore.overall > 0 &&
+      (mira ? project.slug === THE_PROMPT_IMAGE_SLUG && isSpendGateEnforced() && rewriteMs >= 4_000 : elapsedMs < 25_000)
   if (needsShortening && !mayRewrite) {
     console.warn('[cron/step1] Shortening held', {
       length: script.script.length, elapsedMs, spendEnforced: isSpendGateEnforced(),
@@ -496,7 +579,7 @@ export async function GET(request: Request) {
     })
   }
   if (mayRewrite) {
-    const controller = needsShortening ? new AbortController() : undefined
+    const controller = mira ? new AbortController() : undefined
     const scriptRewriter = getMediaTextClient({
       project: MEDIA_PIPELINE_PROJECT, execution: { context: 'AUTONOMOUS', scope: projectScope(MEDIA_PIPELINE_PROJECT) },
       agent: 'Script Writer', operation: 'Rewrite Script', signal: controller?.signal,
@@ -512,7 +595,7 @@ export async function GET(request: Request) {
     const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
       messages: [{ role: 'user', content }],
-    }, 'prompt_script_v1'), needsShortening ? 1 : 3).catch(() => {
+    }, 'prompt_script_v1'), mira ? 1 : 3).catch(() => {
       console.warn('[cron/step1] Rewrite failed; keeping original for review')
       return null
     }), rewriteMs, null, controller)

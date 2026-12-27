@@ -385,9 +385,29 @@ describe('News Hunter persistence contract', () => {
     const draftOfLength = (length: number) => ({ ...validDraft, script: 'x'.repeat(length) })
     const revised = { ...validDraft, hook: 'What did the researchers find at the workshop?',
       script: 'What did the researchers find at the workshop? Their test revealed a constraint. How would you check the result yourself?' }
+    const feedCandidate = (slug: string) => {
+      const row = makeCandidate('https://deepmind.google/blog/' + slug + '/')
+      row.story.source = 'rss_deepmind'
+      row.story.sourceLabel = 'DeepMind Blog'
+      row.story.title = 'Laboratory measures task completion during a controlled trial'
+      row.story.summary = 'A brief discovery notice.'
+      row.story.publishedAt = new Date(Date.now() - 3_600_000)
+      return row
+    }
+    const makePage = (stamp: string, word = 'evidence') => new Response(
+      '<head><meta property="article:published_time" content="' + stamp + '"></head>' +
+      '<main><h1>Laboratory measures task completion during a controlled trial</h1>' +
+      '<p>' + (word + ' ').repeat(170) + '</p></main>',
+      { headers: { 'content-type': 'text/html' } },
+    )
+    const useCandidates = (...slugs: string[]) => mocks.runNewsHunter.mockResolvedValue({
+      ...makeHunterResult(), candidates: slugs.map(feedCandidate),
+    })
     beforeEach(() => {
       vi.useFakeTimers()
       vi.stubEnv('H1_SPEND_GATE', '1')
+      useCandidates('first-party')
+      vi.stubGlobal('fetch', vi.fn(async () => makePage(new Date(Date.now() - 3_600_000).toISOString())))
       mocks.currentDb = makeDb({
         projectRows: [{ id: THE_PROMPT_IMAGE_PROJECT, slug: THE_PROMPT_IMAGE_SLUG }],
         mediaNewsInsertResults: [{ data: { id: 'mira-news' }, error: null }],
@@ -399,6 +419,90 @@ describe('News Hunter persistence contract', () => {
       vi.clearAllTimers()
       vi.useRealTimers()
       vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    })
+
+    it('uses the exact primary page before Hermes when only 6.336 seconds remain', async () => {
+      mocks.isHermesConfigured.mockReturnValue(true)
+      mocks.runNewsHunter.mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 21_664)
+        return { ...makeHunterResult(), candidates: [feedCandidate('verified')] }
+      })
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft))
+      expect(await (await run()).json()).toMatchObject({ next: 'mira_private_review' })
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(fetch).toHaveBeenCalledWith(feedCandidate('verified').story.url, expect.objectContaining({ redirect: 'manual' }))
+      expect(mocks.callHermesRead).not.toHaveBeenCalled()
+      expect(mocks.anthropicCreate.mock.calls[0][0].messages[0].content).toContain('evidence evidence')
+      expect(mocks.scoreScript.mock.calls[0][3]).toContain('evidence evidence')
+    })
+
+    it('skips the stale article even with a fresh feed date and saves only the next verified story', async () => {
+      vi.setSystemTime(new Date('2026-12-23T16:20:00Z'))
+      useCandidates('old', 'fresh')
+      vi.mocked(fetch).mockResolvedValueOnce(makePage('2026-12-21T14:00:00Z', 'stale'))
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft))
+      expect(await (await run()).json()).toMatchObject({ next: 'mira_private_review' })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(mocks.currentDb.inserts.media_news_items).toEqual([
+        expect.objectContaining({ url: feedCandidate('fresh').story.url,
+          raw_output: expect.objectContaining({mira_source_observation:{
+            canonical:feedCandidate('fresh').story.url, publishedAt:'2026-12-23T15:20:00.000Z',
+            observedAt:'2026-12-23T16:20:00.000Z', slot:'2026-12-23T17:00:00.000Z',
+            evidence:'article:published_time', bodySha256:expect.stringMatching(/^[a-f0-9]{64}$/),
+            contextSha256:expect.stringMatching(/^[a-f0-9]{64}$/),
+          }}),
+        }),
+      ])
+      expect(mocks.anthropicCreate).toHaveBeenCalledOnce()
+      expect(mocks.scoreScript.mock.calls[0][3]).not.toContain('stale stale')
+    })
+
+    it('rejects a story that will have expired by the summer morning slot', async () => {
+      vi.setSystemTime(new Date('2026-07-06T05:20:00Z'))
+      useCandidates('expires-before-slot')
+      vi.mocked(fetch).mockResolvedValueOnce(makePage('2026-07-04T17:45:00Z'))
+      expect(await (await run()).json()).toMatchObject({status:'insufficient_source_evidence'})
+      expect(mocks.currentDb.inserts.media_news_items).toBeUndefined()
+      expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+    })
+
+    it('uses at most three probes, does not reread a URL and stops before persistence on failure', async () => {
+      useCandidates('first', 'first', 'second', 'third', 'fourth')
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }))
+      const response = await run()
+      expect(response.status).toBe(422)
+      expect(await response.json()).toMatchObject({ status: 'insufficient_source_evidence', checked: 3 })
+      expect(fetch).toHaveBeenCalledTimes(3)
+      expect(mocks.currentDb.inserts.media_news_items).toBeUndefined()
+      expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+      expect(mocks.scoreScript).not.toHaveBeenCalled()
+    })
+
+    it('charges the first timeout to the same budget as any second read', async () => {
+      useCandidates('first', 'second')
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 4_501)
+        return new Response(null, { status: 504 })
+      })
+      await run()
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+      expect(mocks.currentDb.inserts.media_news_items).toBeUndefined()
+    })
+
+    it('ignores future-dated metadata and preserves the independent QA deadline', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(makePage(new Date(Date.now() + 60_000).toISOString()))
+      await run()
+      expect(mocks.anthropicCreate).not.toHaveBeenCalled()
+      expect(mocks.currentDb.inserts.media_news_items).toBeUndefined()
+    })
+
+    it('keeps upstream custody holds ahead of article requests and model work', async () => {
+      mocks.runNewsHunter.mockResolvedValue({ ...makeHunterResult(), miraHold: 'MIRA_SOURCE_CUSTODY_REQUIRED' })
+      expect(await (await run()).json()).toEqual({ status: 'quality_hold', reason: 'MIRA_SOURCE_CUSTODY_REQUIRED' })
+      expect(fetch).not.toHaveBeenCalled()
+      expect(mocks.anthropicCreate).not.toHaveBeenCalled()
     })
 
     it('sends one coherent brief and accepts exactly 300 characters only after QA', async () => {
@@ -410,9 +514,28 @@ describe('News Hunter persistence contract', () => {
       expect(system).toContain('FACTUAL SOURCE LOCK')
       expect(system).toContain('VISUAL TRUTH TEST')
       expect(system).toContain('ONE source-backed finding')
+      expect(mocks.runNewsHunter.mock.calls[0][5]).toBe('mira-primary')
+      expect(system).toContain('observable detail')
+      expect(system).toContain('supported consequence before the closing question')
       expect(system).not.toMatch(/30-second AI news|55–70 words|3–4 rapid-fire|18–28 seconds|~22 seconds/)
       expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
     })
+
+    it.each([[33000,true,true],[41000,true,false],[33000,false,false]] as const)(
+      'rechecks a 6.8 rejection at %i ms with spend gate %s only within budget',async (elapsed,gate,repair)=>{
+        if (!gate) vi.stubEnv('H1_SPEND_GATE','0')
+        mocks.anthropicCreate.mockImplementationOnce(async ()=>{
+          vi.setSystemTime(Date.now()+elapsed)
+          return done(draftOfLength(240))
+        }).mockResolvedValueOnce(done(revised))
+        mocks.scoreScript.mockResolvedValueOnce({overall:6.8,hook_strength:7,passed:false,
+          verdict:'Missing a specific example',weak_spots:['No concrete detail']})
+        const result=await (await run()).json()
+        expect(result.editorialStatus).toBe(repair?'approved':'pending_review')
+        expect(mocks.anthropicCreate).toHaveBeenCalledTimes(repair?2:1)
+        expect(mocks.scoreScript).toHaveBeenCalledTimes(repair?2:1)
+        if(repair) expect(mocks.scoreScript.mock.calls[1][2]).toBe(revised.script)
+      })
 
     it.each([[301, 10_000], [379, 39_301], [425, 32_764]])(
       'shortens %i characters once with the original evidence at %i ms', async (length, elapsed) => {
@@ -426,10 +549,11 @@ describe('News Hunter persistence contract', () => {
         expect(format).toBe('prompt_script_v1')
         expect(repair.system).toBe(first.system)
         expect(repair.messages[0].content).toContain(length + ' characters')
-        expect(repair.messages[0].content).toContain('previously covered story')
+        expect(first.messages[0].content).toContain('evidence evidence')
+        expect(repair.messages[0].content).toContain('evidence evidence')
         expect(mocks.scoreScript).toHaveBeenCalledTimes(1)
         expect(mocks.scoreScript).toHaveBeenCalledWith(expect.anything(), revised.hook, revised.script,
-          expect.stringContaining('previously covered story'))
+          expect.stringContaining('evidence evidence'))
         expect(mocks.currentDb.inserts.media_scripts).toEqual([expect.objectContaining({
           news_item_id: 'mira-news', script: revised.script, hook: revised.hook, status: 'approved',
           voice_status: 'none', video_status: 'none',

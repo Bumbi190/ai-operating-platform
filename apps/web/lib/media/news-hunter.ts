@@ -13,6 +13,8 @@
  *   4. claudeEditorialPick(execution, )   — Claude selects top 3 with editorial reasoning
  */
 
+import { officialPrimarySourceUrl } from '../article/daily-editorial-policy'
+import { isThePromptImageProject } from './prompt-image-policy'
 import { Anthropic } from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getMediaTextClient } from '@/lib/media/text-client'
@@ -217,7 +219,7 @@ function parseRssFeed(xml: string, key: string, label: string): RawStory[] {
 
 // ─── Hacker News (Algolia API) ────────────────────────────────────────────────
 
-async function fetchHackerNews(): Promise<RawStory[]> {
+async function fetchHackerNews(shared?: AbortSignal): Promise<RawStory[]> {
   const cutoff = Math.floor((Date.now() - 48 * 3600 * 1000) / 1000)
   const queries = [
     'artificial intelligence',
@@ -230,9 +232,10 @@ async function fetchHackerNews(): Promise<RawStory[]> {
   const seenUrls = new Set<string>()
 
   for (const q of queries) {
+    if (shared?.aborted) break
     try {
       const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&numericFilters=created_at_i>${cutoff},points>25&hitsPerPage=8`
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      const res = await fetch(url, { signal: shared ?? AbortSignal.timeout(8000) })
       if (!res.ok) continue
 
       const data = await res.json() as {
@@ -326,14 +329,22 @@ async function fetchRSSFeed(feed: typeof RSS_FEEDS[0]): Promise<RawStory[]> {
 
 // ─── Fetch all sources in parallel ───────────────────────────────────────────
 
-export async function fetchAllSources(): Promise<RawStory[]> {
+export async function fetchAllSources(miraPrimary = false): Promise<RawStory[]> {
+  const hackerNewsSignal = miraPrimary ? AbortSignal.timeout(8000) : undefined
   const results = await Promise.allSettled([
-    fetchHackerNews(),
+    fetchHackerNews(hackerNewsSignal),
     fetchReddit('artificial'),
     fetchReddit('MachineLearning'),
     fetchReddit('singularity'),
     fetchReddit('OpenAI'),
     ...RSS_FEEDS.map(feed => fetchRSSFeed(feed)),
+    ...(miraPrimary ? [fetchRSSFeed({
+      key: 'rss_aws_ml', label: 'AWS Machine Learning Blog',
+      url: 'https://aws.amazon.com/blogs/machine-learning/feed/',
+    }), fetchRSSFeed({
+      key: 'rss_google_ai', label: 'Google AI',
+      url: 'https://blog.google/innovation-and-ai/technology/ai/rss/',
+    })] : []),
   ])
 
   const stories: RawStory[] = []
@@ -349,14 +360,16 @@ export async function deduplicateAgainstDB(
   stories: RawStory[],
   db: SupabaseClient,
   projectId: string,
+  requireRead = false,
 ): Promise<RawStory[]> {
   // Match the database contract: media_news_items has an all-time unique
   // constraint on (project_id, url), so dedupe must not be time-windowed.
-  const { data: existingItems } = await db
+  const { data: existingItems, error } = await db
     .from('media_news_items')
     .select('url, title')
     .eq('project_id', projectId)
 
+  if (requireRead && (error || !Array.isArray(existingItems))) throw new Error('Mira deduplication unavailable')
   const seenUrls = new Set((existingItems ?? []).map(i => i.url?.toLowerCase()))
   const seenTitles = new Set(
     (existingItems ?? []).map(i =>
@@ -522,16 +535,43 @@ export async function runNewsHunter(
   projectId: string,
   maxCandidates = 3,
   trendingTopics: string[] = [],   // Optional: from Hermes /trends
+  selection: 'editorial' | 'mira-primary' = 'editorial',
 ): Promise<HunterResult> {
   const fetchedAt = new Date().toISOString()
 
   // 1. Fetch all sources
-  const allStories = await fetchAllSources()
+  const mira = selection === 'mira-primary'
+  if (mira && !isThePromptImageProject(projectId)) throw new Error('Invalid Mira project')
+  const allStories = await fetchAllSources(mira)
 
   // 2. Dedup against DB
-  const fresh = await deduplicateAgainstDB(allStories, db, projectId)
+  const fresh = await deduplicateAgainstDB(allStories, db, projectId, mira)
 
   // 3. Score and rank
+  // Discovery only. Step 1 verifies the page, timestamp and evidence before analysis.
+  if (mira) {
+    const eligible = fresh.filter(s => officialPrimarySourceUrl(s.url) &&
+      s.title.trim().length >= 20 && s.title.length <= 160 &&
+      Number.isFinite(s.publishedAt.getTime()) && s.publishedAt.getTime() <= Date.now())
+    // Only three pages can be checked. Prioritize recent links and give
+    // different publishers a chance before a single feed fills the budget.
+    // Feed dates influence order only. The page timestamp is authoritative.
+    const ranked = scoreAndRank(eligible)
+    const seen = new Set<string>()
+    const byPriority = ranked.map(story => {
+      const host = new URL(story.url).hostname.replace(/^www\./, '')
+      const old = Date.now() - story.publishedAt.getTime() > 36 * 3_600_000
+      const group = host + String(old)
+      const priority = Number(old) * 2 + Number(seen.has(group))
+      seen.add(group)
+      return { story, priority }
+    }).sort((a,b) => a.priority - b.priority)
+    const candidates = byPriority.slice(0, maxCandidates).map(({story},index) => ({
+      story, rank:index+1, estimatedViralityScore:story.viralityScore,
+      editorialNote:'Selected by source authority, recency and engagement', suggestedAngle:'educational' as const,
+    }))
+    return {fetchedAt,totalFetched:allStories.length,afterDedup:fresh.length,candidates,claudeSummary:''}
+  }
   const scored = scoreAndRank(fresh)
 
   // Bind a project-ID-based reserve to The Prompt's DB-verified slug. A

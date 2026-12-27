@@ -776,16 +776,28 @@ describe('Phase 3B1B2 M3 — DB_INTERNAL is judged on the FINAL replayed grant s
 })
 
 describe('The Prompt Mira private schema — exact reviewed boundary', () => {
-  it('models exactly two RLS-protected tables with no direct API-role privilege or policy', () => {
-    const tables = [...FULL.model.rels.values()].filter(rel => rel.schema === 'theprompt_release_private')
-    expect(tables.map(rel => rel.key).sort()).toEqual(['theprompt_release_private.mira_intents', 'theprompt_release_private.mira_pins'])
-    for (const table of tables) {
-      expect(table.rls, table.key).toBe(true)
-      for (const role of ['public', 'anon', 'authenticated', 'service_role', 'theprompt_mira_import']) {
-        expect(table.grants.get(role)?.size ?? 0, table.key + ':' + role).toBe(0)
+  it('pins the private foundation, the two append-only inbox tables and the current-slot projection', () => {
+    const rels = [...FULL.model.rels.values()].filter(rel => rel.schema === 'theprompt_release_private')
+    expect(rels.map(rel => rel.name).sort()).toEqual([
+      'mira_intents', 'mira_pins', 'mira_work_candidate', 'mira_work_drafts', 'mira_work_packages',
+    ])
+    for (const rel of rels) {
+      const view = rel.name === 'mira_work_candidate'
+      const inbox = rel.name === 'mira_work_drafts' || rel.name === 'mira_work_packages'
+      expect(rel.kind, rel.key).toBe(view ? 'view' : 'table')
+      if (!view) expect(rel.rls, rel.key).toBe(true)
+      for (const role of ['public', 'anon', 'authenticated', 'service_role']) {
+        expect(rel.grants.get(role)?.size ?? 0, rel.key + ':' + role).toBe(0)
+      }
+      expect([...(rel.grants.get('theprompt_mira_import') ?? [])].sort(), rel.key)
+        .toEqual(view ? ['select'] : inbox ? ['insert', 'select'] : [])
+      const policies = [...FULL.model.pols.values()].filter(p => p.table === rel.key)
+      expect(policies.map(p => p.cmd).sort(), rel.key).toEqual(inbox ? ['insert', 'select'] : [])
+      for (const policy of policies) {
+        expect(policy.explicitRoles).toBe(true)
+        expect(policy.roles).toEqual(['theprompt_mira_import'])
       }
     }
-    expect([...FULL.model.pols.values()].filter(policy => policy.table.startsWith('theprompt_release_private.'))).toHaveLength(0)
   })
 
   it('still blocks every client schema or table grant after the schema is classified', () => {

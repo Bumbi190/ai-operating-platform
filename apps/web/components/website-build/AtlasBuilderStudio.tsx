@@ -7,6 +7,7 @@ import {useOptionalAtlas} from '@/lib/atlas/runtime'
 import {AtlasConversationComposer} from '@/components/platform/vnext/AtlasConversationComposer'
 import {AtlasBuildSurface} from '@/components/platform/vnext/AtlasBuildSurface'
 import type {EnsureStudioInput,StudioSelection,StudioView,StudioWorkspaceRef} from '@/lib/website-build/studio/types'
+import {StudioCalls} from './StudioCalls'
 import {StudioProjectPicker} from './StudioProjectPicker'
 import {StudioEmptyPreview} from './StudioEmptyPreview'
 import {ProjectEffects} from './StudioEffects'
@@ -94,6 +95,7 @@ export function AtlasBuilderStudio({model}:{model:StudioView}){
    <StudioProjectPicker id={controlsId+'-project'} projects={view.projects} selected={selected} onChange={id=>{const p=view.projects.find(p=>p.id===id)??(selected?.id===id?selected:null);void open(p?{projectSlug:p.slug}:{})}}/>
    <div className={styles.headerActions}>
     <div id={controlsId+'-actions'} className={styles.headerActionButtons}>
+     <StudioCalls operatorId={model.operatorId}/>
      <StudioSettings key={selected?.id??'new'}>
       <label>Visa <select aria-label="Projektlista" value={view.include??'active'} onChange={e=>void open({},e.target.value as Filter)}><option value="active">Aktiva projekt</option><option value="archived">Arkiverade projekt</option><option value="trashed">Papperskorgen</option></select></label>
       {selected&&<div className={styles.setup}>

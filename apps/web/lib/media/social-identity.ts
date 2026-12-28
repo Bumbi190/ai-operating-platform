@@ -158,10 +158,13 @@ export async function attestFacebookPage(credential: string, pageId: string): Pr
     if (page) pageToken = page.access_token
   }
 
-  const me = await providerGet(`${FB_BASE}/me?fields=id,name`, pageToken)
+  const me = await providerGet(`${FB_BASE}/me?fields=id,name,category`, pageToken)
   if (unavailable(me)) return fail('provider_unavailable')
   if (me!.status !== 200 || me!.body?.error) return fail('credential_invalid')
   if (String(me!.body?.id ?? '') !== pageId) return fail('account_not_found')
+  // A User token also answers /me with its own id and name. The Page-only
+  // category field must be present: an id match alone never proves a Page.
+  if (!displayLabel(me!.body?.category)) return fail('account_not_found')
   return { ok: true, pageId, pageName: displayLabel(me!.body?.name), pageToken }
 }
 

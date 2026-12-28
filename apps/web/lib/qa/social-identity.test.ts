@@ -187,28 +187,34 @@ describe('social identity · Facebook pages', () => {
       { id: '1000000000000009', access_token: `EAAO${'o'.repeat(60)}` },
       { id: PAGE, access_token: PAGE_TOKEN },
     ] }))
-    on(`${FB_BASE}/me?fields=id,name`, (call) => call.headers.Authorization === `Bearer ${PAGE_TOKEN}`
-      ? json({ id: PAGE, name: 'The Prompt' })
+    on(`${FB_BASE}/me?fields=id,name,category`, (call) => call.headers.Authorization === `Bearer ${PAGE_TOKEN}`
+      ? json({ id: PAGE, name: 'The Prompt', category: 'Media' })
       : graphError(400, 190, FB_TOKEN))
     expect(await attestFacebookPage(FB_TOKEN, PAGE)).toEqual({ ok: true, pageId: PAGE, pageName: 'The Prompt', pageToken: PAGE_TOKEN })
     expect(CALLS.map((c) => [c.url, c.headers.Authorization])).toEqual([
       [`${FB_BASE}/me/accounts?fields=id,access_token&limit=200`, `Bearer ${FB_TOKEN}`],
-      [`${FB_BASE}/me?fields=id,name`, `Bearer ${PAGE_TOKEN}`],
+      [`${FB_BASE}/me?fields=id,name,category`, `Bearer ${PAGE_TOKEN}`],
     ])
   })
 
   it('a page credential already is the page: /me/accounts refuses it, and /me decides', async () => {
     on(`${FB_BASE}/me/accounts?fields=id,access_token`, graphError(400, 100, PAGE_TOKEN))
-    on(`${FB_BASE}/me?fields=id,name`, json({ id: PAGE, name: 'The Prompt' }))
+    on(`${FB_BASE}/me?fields=id,name,category`, json({ id: PAGE, name: 'The Prompt', category: 'Media' }))
     expect(await attestFacebookPage(PAGE_TOKEN, PAGE)).toEqual({ ok: true, pageId: PAGE, pageName: 'The Prompt', pageToken: PAGE_TOKEN })
   })
 
   it('a credential that does not reach the page is account_not_found — it is never handed another page', async () => {
     on(`${FB_BASE}/me/accounts?fields=id,access_token`, json({ data: [{ id: '1000000000000009', access_token: `EAAO${'o'.repeat(60)}` }] }))
-    on(`${FB_BASE}/me?fields=id,name`, json({ id: '100000000000001', name: 'A Person' }))
+    on(`${FB_BASE}/me?fields=id,name,category`, json({ id: '100000000000001', name: 'A Person' }))
     expect(await attestFacebookPage(FB_TOKEN, PAGE)).toEqual({ ok: false, failure: 'account_not_found' })
   })
 
+  it('a matching personal profile with an empty Page list is never a Page', async () => {
+    const person = '100000000000001'
+    on(`${FB_BASE}/me/accounts?fields=id,access_token`, json({ data: [] }))
+    on(`${FB_BASE}/me?fields=id,name,category`, json({ id: person, name: 'A Person' }))
+    expect(await attestFacebookPage(FB_TOKEN, person)).toEqual({ ok: false, failure: 'account_not_found' })
+  })
   it('an impossible page id is refused without asking anyone', async () => {
     for (const pageId of ['', '1;drop table', 'a'.repeat(65)]) {
       expect(await attestFacebookPage(FB_TOKEN, pageId)).toEqual({ ok: false, failure: 'account_not_found' })
@@ -220,7 +226,7 @@ describe('social identity · Facebook pages', () => {
     const attempt = async (accounts: Reply, me: Reply) => {
       ROUTES = []
       on(`${FB_BASE}/me/accounts?fields=id,access_token`, accounts)
-      on(`${FB_BASE}/me?fields=id,name`, me)
+      on(`${FB_BASE}/me?fields=id,name,category`, me)
       return attestFacebookPage(FB_TOKEN, PAGE)
     }
     const pages = json({ data: [{ id: PAGE, access_token: PAGE_TOKEN }] })
@@ -370,7 +376,7 @@ describe('social identity · nothing a provider says comes back', () => {
     results.push(await attestInstagramCredential(IG_TOKEN, null))
     ROUTES = []
     on(`${FB_BASE}/me/accounts`, graphError(400, 190, FB_TOKEN))
-    on(`${FB_BASE}/me?fields=id,name`, graphError(400, 190, FB_TOKEN))
+    on(`${FB_BASE}/me?fields=id,name,category`, graphError(400, 190, FB_TOKEN))
     results.push(await attestInstagramCredential(FB_TOKEN, IG_ACCOUNT), await attestFacebookPage(FB_TOKEN, PAGE))
     ROUTES = []
     on('https://oauth2.googleapis.com/token', json({ error: 'invalid_grant', error_description: `${PROVIDER_TEXT} ${GRANT.refreshToken}` }, 400))

@@ -23,7 +23,7 @@ const item = (id: string, subscribed_fields: string[]) => ({ id, name: 'Test app
 const provider = vi.fn(async (input: string | URL | Request) => {
   const url = new URL(String(input))
   if (url.pathname.endsWith('/me/accounts')) return json({ error: { code: 100 } }, 400)
-  if (url.pathname.endsWith('/me')) return json({ id: returnedPage, name: 'Test page' })
+  if (url.pathname.endsWith('/me')) return json({ id: returnedPage, name: 'Test page', category: 'Media' })
   if (url.pathname.endsWith(edge)) {
     const reply = replies.shift()
     if (reply) return reply

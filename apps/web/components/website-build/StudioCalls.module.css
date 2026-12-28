@@ -1,0 +1,121 @@
+.panel {
+  padding: 0;
+  margin: auto;
+  width: min(96vw, 740px);
+  max-width: 96vw;
+  height: 90dvh;
+  max-height: 92dvh;
+  border: 0;
+  border-radius: 20px;
+  background: #f3f6f7;
+  color: #142d39;
+  overscroll-behavior: contain;
+}
+.panel::backdrop {
+  background: #071922bd;
+}
+.body {
+  padding: clamp(14px, 4vw, 32px);
+  font: 16px/1.5 system-ui;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: #142d39;
+}
+.body * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.body h2 {
+  font-size: 28px;
+  line-height: 1.15;
+  margin: 1rem 0;
+}
+.body h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 18px;
+  font-weight: 700;
+}
+.body p {
+  white-space: pre-line;
+  margin: 0.6rem 0 1rem;
+}
+.body button,
+.body a,
+.body input,
+.body select,
+.body textarea {
+  display: block;
+  max-width: 100%;
+  padding: 11px 13px;
+  border: 1px solid #c8d6dd;
+  border-radius: 10px;
+  font: inherit;
+  background: white;
+  color: #142d39;
+}
+.body button,
+.body a,
+.body summary {
+  cursor: pointer;
+}
+.body label {
+  display: block;
+  margin: 10px 0;
+}
+.body input,
+.body select,
+.body textarea {
+  width: 100%;
+  margin-top: 4px;
+}
+.body a,
+.body button[type='submit'] {
+  background: #08675e;
+  color: white;
+  text-align: center;
+  text-decoration: none;
+}
+.body b,
+.body [role='status'] {
+  color: #056259;
+}
+.body [role='alert'] {
+  color: #992e17;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row input {
+  flex: 2 1 270px;
+}
+.row select {
+  flex: 1 1 155px;
+}
+.body .card {
+  width: 100%;
+  text-align: left;
+  margin: 9px 0;
+}
+.card strong,
+.card span {
+  display: block;
+}
+.card span {
+  font-size: 14px;
+  color: #496272;
+}
+.body button:hover {
+  border-color: #08675e;
+}
+.body form,
+.body details {
+  padding: 15px;
+  background: white;
+  border-radius: 12px;
+  margin: 12px 0;
+}

@@ -50,6 +50,7 @@ const qualityDraft = {
   hook: 'What changed?', script: 'A short, sourced script.', status: 'pending_review',
   version: 1, generated_at: '2026-10-23T10:00:00Z', published_at: null,
   audio_url: null, video_url: null, voice_status: 'none', video_status: 'none',
+  media_news_items: { project_id: THE_PROMPT_IMAGE_PROJECT, raw_output: {} },
   quality_score: { passed: false, verdict: 'Quality check timed out' },
 }
 let qualityCandidate: Record<string, unknown> | null = null
@@ -233,6 +234,11 @@ describe('The Prompt retry dispatch boundaries', () => {
   })
 
   it.each([
+    { media_news_items: null },
+    { media_news_items: { project_id: projectId, raw_output: {} } },
+    { media_news_items: { project_id: THE_PROMPT_IMAGE_PROJECT, raw_output: null } },
+    { media_news_items: { project_id: THE_PROMPT_IMAGE_PROJECT, raw_output: { mira_source_observation: null } } },
+    { media_news_items: { project_id: THE_PROMPT_IMAGE_PROJECT, raw_output: { mira_source_observation: { slot: '2026-12-28T17:00:00Z' } } } },
     { script: 'x'.repeat(352) },
     { script: 'x'.repeat(299) + String.fromCodePoint(0x1f600) },
     { quality_score: { passed: false, verdict: 'Inaccurate source claims' } },

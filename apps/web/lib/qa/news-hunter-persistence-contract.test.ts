@@ -505,6 +505,72 @@ describe('News Hunter persistence contract', () => {
       expect(mocks.anthropicCreate).not.toHaveBeenCalled()
     })
 
+    const opener = 'Could a more detailed plan make it easier for you to stick to a budget?'
+    const closer = 'Which of these planning features would actually change how you shop?'
+    const report = 'Example Labs says a planner can build a shopping list from a weekly menu and group the items by aisle. The example uses a three-day plan and does not establish that people spend less on groceries.'
+    const oversized = {
+      ...validDraft, hook: opener, cta: closer, script: [opener, report, closer].join(' '),
+      captions: ['Can planning cut your bill?', 'What would you try first?'],
+    }
+
+    it.each(['writer', 'rewrite'])('fits only the questions on an overlong %s and reviews the exact result', async stage => {
+      const expected = [oversized.captions[0], report, oversized.captions[1]].join(' ')
+      expect(oversized.script.length).toBeGreaterThan(300)
+      if (stage === 'rewrite') {
+        mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(235)))
+        mocks.scoreScript.mockResolvedValueOnce({ overall: 6.8, passed: false, verdict: 'needs example', weak_spots: [] })
+      }
+      mocks.anthropicCreate.mockResolvedValueOnce(done(oversized))
+      expect(await (await run()).json()).toMatchObject({ next: 'mira_private_review' })
+      const calls = stage === 'writer' ? 1 : 2
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(calls)
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(calls)
+      const finalReview = mocks.scoreScript.mock.calls[calls - 1]
+      expect(finalReview[1]).toBe(oversized.captions[0])
+      expect(finalReview[2]).toBe(expected)
+      expect(finalReview[3]).toContain('evidence evidence')
+      expect(finalReview[3]).toBe(mocks.scoreScript.mock.calls[0][3])
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
+        status: 'approved', script: expected, hook: oversized.captions[0], cta: oversized.captions[1],
+        raw_output: { script: expected, captions: oversized.captions },
+      })
+    })
+
+    it('can reframe an attributed body without removing a limitation or overruling a factual veto', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(235)))
+        .mockResolvedValueOnce(done({ ...oversized, captions: ['Topic', 'Detail'] }))
+      mocks.scoreScript.mockResolvedValueOnce({ overall: 6.8, passed: false, verdict: 'needs example', weak_spots: [] })
+        .mockResolvedValueOnce({ overall: 8.6, hook_strength: 9, hallucination_risk: 5, passed: false, verdict: 'unsupported' })
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      const row = mocks.currentDb.inserts.media_scripts[0]
+      expect(row.script.length).toBeLessThanOrEqual(300)
+      expect(row.script).toBe([row.hook, report, row.cta].join(' '))
+      expect(row.script).toBe(mocks.scoreScript.mock.calls[1][2])
+      expect(row.quality_score.verdict).toBe('unsupported')
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not replace a scored rejection with an unreviewable longer rewrite', async () => {
+      const original = draftOfLength(242)
+      const rejection = { overall: 7.4, hook_strength: 6, passed: false, verdict: 'weak hook', weak_spots: [] }
+      mocks.anthropicCreate.mockResolvedValueOnce(done(original)).mockResolvedValueOnce(done(draftOfLength(352)))
+      mocks.scoreScript.mockResolvedValueOnce(rejection)
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.scoreScript).toHaveBeenCalledOnce()
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({ script: original.script, quality_score: rejection })
+    })
+
+    it.each(['unclear ending', 'unbounded body', 'misaligned hook'])('holds unsafe reframing for %s', async reason => {
+      const draft = { ...oversized }
+      if (reason === 'unclear ending') draft.script = draft.script.replace('groceries.', 'groceries...')
+      if (reason === 'unbounded body') draft.script = draft.script.replace(report, report + ' ' + report)
+      if (reason === 'misaligned hook') draft.hook = 'What does the supplier actually say?'
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draft)).mockResolvedValueOnce(done(draft))
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.scoreScript).not.toHaveBeenCalled()
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+    })
+
     it('sends one coherent brief and accepts exactly 300 characters only after QA', async () => {
       mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(300)))
       expect(await (await run()).json()).toMatchObject({ next: 'mira_private_review' })

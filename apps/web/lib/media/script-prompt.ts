@@ -42,14 +42,14 @@ export function buildMiraScriptSystem(): string {
 
 ${SOURCE_LOCK}
 
-The script field is the ENTIRE spoken narration. Aim for 240–275 characters.
+The script field is the ENTIRE spoken narration. Target 200–245 characters total (about 34–40 words).
 Hard maximum ${MIRA_NARRATION_LIMIT} characters including spaces and punctuation. Count before returning JSON.
 Use the following three beats. Do not add a separate intro, outro, follow request, stage directions or speaker labels.
-- Open with a 7–10 word question. Name the subject inside the question instead of starting with a company name.
-- Explain ONE source-backed finding in one or two short sentences. Preserve attribution and the key limitation. Drop secondary facts first.
-- Close with one complete 7–10 word discussion question about that finding. This is the only call to action.
+- Open with one concrete question of 5–8 words, at most 44 characters. Name the subject inside the question.
+- Explain ONE source-backed finding in at most 155 characters. Make the middle stand alone. Name the source, give one example, and preserve the key limitation. Include no second story, trend or use case. End with a period.
+- Close with one 5–8 word question about a specific decision for this story, at most 44 characters. This is the only call to action.
 Copy the first and last sentences exactly into hook and cta. Both are already included in script.
-Use 2–4 brief captions drawn from the script. Estimate duration from the finished text, never pad it.
+Use two captions: shorter standalone question variants of the opening and closing (4–7 words each, at most 32 characters). Both must work verbatim around the same middle. Do not introduce any new claim. Estimate duration from the finished text, never pad it.
 
 ${VISUAL_LOCK}
 
@@ -59,7 +59,7 @@ Return ONLY valid JSON (no markdown fences):
 {
   "hook": "Opening question",
   "script": "Opening question, finding with its limits, closing question",
-  "captions": ["Subject", "Verified takeaway"],
+  "captions": ["Short opening question?", "Short closing question?"],
   "hashtags": ["#AI", "#Tech"],
   "cta": "Closing question",
   "tone": "insider",

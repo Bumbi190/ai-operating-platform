@@ -27,6 +27,7 @@ import { logRun } from '@/lib/media/run-log'
 import { logLlmCost } from '@/lib/cost/track'
 import type { NewsHunterOutput } from '@/lib/media/types'
 import { readPromptScript } from '@/lib/media/prompt-script-format'
+import { fitMiraNarration } from '@/lib/media/mira-narration'
 import { classifyTopic } from '@/lib/atlas/content-tags'
 import { NEWS_SYSTEM, buildScriptSystem, buildMiraScriptSystem, MIRA_NARRATION_LIMIT } from '@/lib/media/script-prompt'
 import { toJson } from '@/lib/supabase/json'
@@ -544,7 +545,16 @@ export async function GET(request: Request) {
     console.warn('[cron/step1] Script writer response rejected:', written.reason)
     return NextResponse.json({ status: 'script_invalid_format', reason: written.reason }, { status: 502 })
   }
-  let script = written.script
+  const prepareNarration = (draft: typeof written.script, phase: 'writer' | 'rewrite') => {
+    if (!mira) return draft
+    const fitted = fitMiraNarration(draft)
+    console.log('[cron/step1] Mira narration', {
+      phase, received: draft.script.length, submitted: fitted.script.length,
+      reframed: fitted !== draft, overLimit: exceedsVoiceLimit(fitted.script),
+    })
+    return fitted
+  }
+  let script = prepareNarration(written.script, 'writer')
 
   // Quality gate. Invalid or timed-out QA must NEVER approve content.
   // Reserve time for persistence inside Vercel's 60-second cron window.
@@ -587,11 +597,12 @@ export async function GET(request: Request) {
     const content = needsShortening
       ? [
           `The previous narration was ${script.script.length} characters. Write a shorter version from the original evidence.`,
-          'Aim for 240–260 characters total. Remove secondary facts, never attribution or a necessary caveat.',
+          'Aim for 200–230 characters total. Remove secondary facts, never attribution or a necessary caveat.',
           'Count the complete script including both questions, spaces and punctuation. Return the full JSON object.',
           scriptContext,
         ].join('\n')
-      : `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.`
+      : `Rewrite — previous rejected.\nSTORY:\n${scriptContext}\nREJECTED HOOK: "${script.hook}"\nVERDICT: ${qualityScore.verdict}\nWEAK SPOTS: ${qualityScore.weak_spots.join(', ')}\nFix everything. Hook must score 8+.` +
+        (mira ? '\nKeep the WHOLE spoken script under 245 characters. Replace weak details instead of adding facts. One example only. Keep the attribution and limitation.' : '')
     const rewriteRes = await withTimeout(withRetry(() => scriptRewriter.messages.create({
       model: 'claude-sonnet-4-6', max_tokens: 2000, system: SCRIPT_SYSTEM,
       messages: [{ role: 'user', content }],
@@ -605,13 +616,18 @@ export async function GET(request: Request) {
         console.warn('[cron/step1] Rewrite response rejected:', rewritten.reason)
         qualityScore = failedQualityScore('Rewrite response invalid — manual review required.')
       } else {
-        script = rewritten.script
+        const candidate = prepareNarration(rewritten.script, 'rewrite')
         const finalQaMs = Math.min(8_000, 52_000 - (Date.now() - t0))
-        if (exceedsVoiceLimit(script.script)) {
-          qualityScore = tooLong()
+        if (exceedsVoiceLimit(candidate.script)) {
+          // A length failure cannot displace an already scored shorter draft.
+          // Preserve the actual rejection and its verdict for manual review.
+          if (needsShortening) qualityScore = tooLong()
+          console.warn('[cron/step1] Rewrite over voice limit, retaining rejected input for manual review')
         } else if (finalQaMs < 1_500) {
+          script = candidate
           qualityScore = failedQualityScore('No time left for editorial QA — manual review required.')
         } else {
+          script = candidate
           qualityScore = await withTimeout(
             scoreScript({ context: 'AUTONOMOUS' as const, scope: projectScope(MEDIA_PIPELINE_PROJECT) }, script.hook, script.script, sourceContext)
               .catch(() => failedQualityScore('Quality evaluator request failed — manual review required.')),

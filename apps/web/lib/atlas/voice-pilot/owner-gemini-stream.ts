@@ -85,7 +85,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},...(singleTrial?{realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:'START_SENSITIVITY_HIGH',silenceDurationMs:650},activityHandling:'START_OF_ACTIVITY_INTERRUPTS'}}:{}),...(system ? systemSetup(system.memory,system) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}},...(model==='gemini-3.8-live'?{languageCode:'sv'}:{})}},...(singleTrial?{realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:'START_SENSITIVITY_HIGH',silenceDurationMs:650},activityHandling:'START_OF_ACTIVITY_INTERRUPTS'}}:{}),...(system ? systemSetup(system.memory,system) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return

@@ -114,7 +114,7 @@ export async function GET(request: Request) {
   results.qualityRecoveryVoice = []
   if (!voiceProjectError && voiceProject?.id) {
     const { data: qualityDue, error: qualityFindError } = await db.from('media_scripts')
-      .select('id,project_id,news_item_id,status,version,hook,script,quality_score,generated_at,published_at,voice_status,video_status,audio_url,video_url')
+      .select('id,project_id,news_item_id,status,version,hook,script,quality_score,generated_at,published_at,voice_status,video_status,audio_url,video_url,media_news_items(project_id,raw_output)')
       .eq('project_id', voiceProject.id)
       .eq('status', 'pending_review').in('version', [1, 2])
       .gte('generated_at', sixHoursAgo).lt('generated_at', tenMinAgo)
@@ -126,6 +126,12 @@ export async function GET(request: Request) {
         if (!eligibleForTechnicalQualityRetry(script, THE_PROMPT_IMAGE_PROJECT, Date.now())
           || !script.news_item_id || !script.hook?.trim() || !script.script?.trim()
           || script.script.length > MIRA_NARRATION_LIMIT) continue
+        // Mira's v1 snapshot requires primary evidence. The legacy summary
+        // evaluator advances to v3 and cannot recover that exact slot.
+        const news = script.media_news_items
+        const data = news?.raw_output
+        if (news?.project_id !== script.project_id || !data || typeof data !== 'object'
+          || Array.isArray(data) || 'mira_source_observation' in data) continue
         const result = await callStep('/api/media/cron/quality-recheck', script.id)
         ;(results.qualityRechecked as unknown[]).push(result)
         if (result.ok) {

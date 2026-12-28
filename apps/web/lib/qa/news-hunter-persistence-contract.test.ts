@@ -536,6 +536,37 @@ describe('News Hunter persistence contract', () => {
       })
     })
 
+    it('holds a locally fitted rejection without paying for a second repair', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(oversized))
+      mocks.scoreScript.mockResolvedValueOnce({ overall: 6.8, passed: false, verdict: 'unsupported', weak_spots: [] })
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledOnce()
+      expect(mocks.scoreScript).toHaveBeenCalledOnce()
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
+        script: mocks.scoreScript.mock.calls[0][2], status: 'pending_review', version: 1,
+        quality_score: { passed: false, verdict: 'unsupported' },
+      })
+    })
+
+    it('grounds a rejected angle in the original article and isolates the rejected script as notes', async () => {
+      const first = { ...validDraft, script: 'Why do people give up? Unsupported jump from search interest. What would help?' }
+      mocks.anthropicCreate.mockResolvedValueOnce(done(first)).mockResolvedValueOnce(done(revised))
+      mocks.scoreScript.mockResolvedValueOnce({ overall: 6, passed: false, verdict: 'Misleading', weak_spots: ['No example'] })
+      await run()
+      const rewrite = mocks.anthropicCreate.mock.calls[1][0]
+      expect(rewrite.system).toContain('Search interest cannot establish behavior')
+      expect(rewrite.system).toContain('input and result of that same example')
+      const msg = rewrite.messages[0].content
+      const notes = msg.split('\n').find((line: string) => line.startsWith('{"rejected"'))
+      expect(JSON.parse(notes)).toEqual({ rejected: first.script, verdict: 'Misleading', weakSpots: ['No example'] })
+      expect(msg.indexOf(notes)).toBeLessThan(msg.indexOf('BEGIN SOURCE EVIDENCE'))
+      expect(msg).toContain('evidence evidence')
+      const final = mocks.scoreScript.mock.calls[1]
+      expect(final[2]).toBe(revised.script)
+      expect(final[3]).toBe(mocks.scoreScript.mock.calls[0][3])
+      expect(final[3]).not.toContain('Unsupported jump')
+    })
+
     it('can reframe an attributed body without removing a limitation or overruling a factual veto', async () => {
       mocks.anthropicCreate.mockResolvedValueOnce(done(draftOfLength(235)))
         .mockResolvedValueOnce(done({ ...oversized, captions: ['Topic', 'Detail'] }))

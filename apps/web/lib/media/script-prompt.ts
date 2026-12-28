@@ -45,9 +45,10 @@ ${SOURCE_LOCK}
 The script field is the ENTIRE spoken narration. Target 200–245 characters total (about 34–40 words).
 Hard maximum ${MIRA_NARRATION_LIMIT} characters including spaces and punctuation. Count before returning JSON.
 Use the following three beats. Do not add a separate intro, outro, follow request, stage directions or speaker labels.
-- Open with one concrete question of 5–8 words, at most 44 characters. Name the subject inside the question.
-- Explain ONE source-backed finding in at most 155 characters. Make the middle stand alone. Name the source, give one example, and preserve the key limitation. Include no second story, trend or use case. End with a period.
-- Close with one 5–8 word question about a specific decision for this story, at most 44 characters. This is the only call to action.
+- Start on an observable detail. Pick a worked example, measured result or demonstrated action from the primary source. What object changes, and how? Ask a 5-8 word question naming it (44 characters max). The viewer should picture the action without seeing the brand. Avoid generic "What did X say?" openings.
+- Answer with ONE source-backed finding in 155 characters. Name the source. Show the input and result of that same example. Give its supported consequence before the closing question. Keep the key limitation. End with a period.
+- A suggested prompt proves no outcome. Search interest cannot establish behavior or causation. Never turn a list of tips into a launch or a test. Keep only the best-supported example.
+- Close on a real choice involving that object (5-8 words, 44 characters max). This question is the only call to action. Avoid "What would you test first?".
 Copy the first and last sentences exactly into hook and cta. Both are already included in script.
 Use two captions: shorter standalone question variants of the opening and closing (4–7 words each, at most 32 characters). Both must work verbatim around the same middle. Do not introduce any new claim. Estimate duration from the finished text, never pad it.
 

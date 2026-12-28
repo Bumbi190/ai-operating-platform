@@ -45,10 +45,24 @@ let orphanCandidates: Array<{ id: string }> = [{ id: scriptId }]
 let orphanCreatedAt = '2026-10-23T10:00:00.000Z'
 let missingPromptProject = false
 let voiceProjectId = projectId
+const qualityDraft = {
+  id: scriptId, project_id: THE_PROMPT_IMAGE_PROJECT, news_item_id: 'news-1',
+  hook: 'What changed?', script: 'A short, sourced script.', status: 'pending_review',
+  version: 1, generated_at: '2026-10-23T10:00:00Z', published_at: null,
+  audio_url: null, video_url: null, voice_status: 'none', video_status: 'none',
+  quality_score: { passed: false, verdict: 'Quality check timed out' },
+}
+let qualityCandidate: Record<string, unknown> | null = null
+let scriptsToday: number | null = null
 function query(table: string) {
   const filters: Recorded[] = []
+  let countOnly = false
   const q = {
-    select(...args: unknown[]) { operations.push({ table, method: 'select', args });return q },
+    select(...args: unknown[]) {
+      operations.push({ table, method: 'select', args })
+      countOnly = (args[1] as { head?: boolean } | undefined)?.head === true
+      return q
+    },
     update(...args: unknown[]) { operations.push({ table, method: 'update', args });return q },
     eq(...args: unknown[]) { operations.push({ table, method: 'eq', args }); filters.push({ table, method: 'eq', args });return q },
     neq(...args: unknown[]) { operations.push({ table, method: 'neq', args }); filters.push({ table, method: 'neq', args });return q },
@@ -68,6 +82,10 @@ function query(table: string) {
       return claimQueue?.shift() ?? claimResult
     },
     then(resolve: (x: unknown)=>unknown, reject?:(e:unknown)=>unknown) {
+      if (countOnly) return Promise.resolve({ data: null, count: scriptsToday, error: scriptsToday == null ? { message: 'unavailable' } : null }).then(resolve, reject)
+      if (filters.some(f => f.method === 'eq' && f.args[0] === 'status' && f.args[1] === 'pending_review')) {
+        return Promise.resolve({ data: qualityCandidate ? [qualityCandidate] : [], error: null }).then(resolve, reject)
+      }
       const isVoiceOrphan=table==='media_scripts'&&filters.some(f=>f.method==='or' && f.args[0]==='voice_status.eq.none,voice_status.is.null')
       const lower = filters.filter(f=>f.method==='gte'&&f.args[0]==='generated_at')
         .map(f=>Date.parse(String(f.args[1])))
@@ -98,6 +116,8 @@ beforeEach(() => {
   orphanCreatedAt='2026-10-23T10:00:00.000Z'
   missingPromptProject=false
   voiceProjectId=projectId
+  qualityCandidate=null
+  scriptsToday=null
   fake.createAdminClient.mockReturnValue(db)
   fake.voice.mockResolvedValue({audioBuffer:Buffer.from('SYNTHETIC'),durationMs:9000,words:[]})
   fake.images.mockResolvedValue(['https://fixture.test/scene'])
@@ -189,6 +209,48 @@ describe('Step2 never duplicates paid voice/image generation',()=>{
     const res=await runStep2(request('/api/media/cron/step2?scriptId='+scriptId))
     expect((await res.json()).status).toBe('step2_done')
     expect(operations.some(o=>o.method==='eq'&&o.args[0]==='voice_attempts'&&o.args[1]===2)).toBe(true)
+  })
+})
+
+describe('The Prompt retry dispatch boundaries', () => {
+  beforeEach(() => { voiceProjectId = THE_PROMPT_IMAGE_PROJECT })
+
+  it.each([9, 12, 15])('only observes a missing script at %i UTC for the entire hour', async hour => {
+    scriptsToday = 0
+    for (let minute = 0; minute < 60; minute += 5) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 11, 28, hour, minute)))
+      const body = await (await runRetry(request('/api/media/cron/pipeline-retry'))).json()
+      expect(body.step1Guard).toEqual({ ok: false, status: 'observation_only', scriptsToday: 0 })
+    }
+    expect(fake.alert).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes a failed lookup from an empty day without dispatching', async () => {
+    vi.setSystemTime(new Date('2026-12-28T12:15:00Z'))
+    const body = await (await runRetry(request('/api/media/cron/pipeline-retry'))).json()
+    expect(body.step1Guard).toEqual({ ok: false, status: 'lookup_unavailable' })
+    expect(fake.alert).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { script: 'x'.repeat(352) },
+    { script: 'x'.repeat(299) + String.fromCodePoint(0x1f600) },
+    { quality_score: { passed: false, verdict: 'Inaccurate source claims' } },
+    { quality_score: { passed: false, verdict: 'Mira narration exceeds 300 characters.' } },
+    { news_item_id: null }, { audio_url: 'already generated' }, { hook: '  ' }, { version: 3 },
+  ])('does not request re-scoring for ineligible draft %#', async patch => {
+    qualityCandidate = { ...qualityDraft, ...patch }
+    const body = await (await runRetry(request('/api/media/cron/pipeline-retry'))).json()
+    expect(body.qualityRechecked).toEqual([])
+  })
+
+  it('still sends one eligible technical failure at the exact limit to the CAS-protected endpoint', async () => {
+    qualityCandidate = { ...qualityDraft, script: 'x'.repeat(300) }
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { calls.push(url); return new Response('{}') }))
+    const body = await (await runRetry(request('/api/media/cron/pipeline-retry'))).json()
+    expect(body.qualityRechecked).toEqual([{ scriptId, ok: true, status: 200 }])
+    expect(calls).toEqual([baseUrl + '/api/media/cron/quality-recheck?scriptId=' + scriptId])
   })
 })
 

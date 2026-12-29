@@ -1,7 +1,15 @@
 import Link from 'next/link'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { createClient } from '@/lib/supabase/server'
+import { isPlatformOperatorEmail } from '@/lib/auth/platform-operator'
 
-export default function OmniraOfficePage() {
+export default async function OmniraOfficePage() {
+  let canViewResearch = false
+  try {
+    const db = await createClient()
+    const { data: { user }, error } = await db.auth.getUser()
+    canViewResearch = !error && !!user && isPlatformOperatorEmail(user.email)
+  } catch { /* Fail closed for the optional research link; Office remains available. */ }
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-10 text-white sm:px-8">
       <Link href="/atlas" className="inline-flex items-center gap-2 text-sm text-cyan-200">
@@ -15,6 +23,7 @@ export default function OmniraOfficePage() {
         className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-600/25 px-4 py-2 font-medium text-cyan-100">
         Öppna Unreal-kontoret <ExternalLink size={17} aria-hidden="true" />
       </a>
+      {canViewResearch && <section className="mt-8 rounded-xl border border-white/10 bg-slate-900/60 p-4"><h2 className="font-semibold">Crypto Lab</h2><p className="mt-1 text-sm text-slate-300">Följ dina separata forskningsportföljer, paper trades och senaste verifierade rapport.</p><Link href="/crypto-lab/research" className="mt-3 inline-flex text-cyan-200 underline">Öppna forskningsportföljer</Link></section>}
       <details className="mt-10 text-sm text-slate-300">
         <summary className="cursor-pointer text-cyan-200">Äldre kontorsmiljöer</summary>
         <ul className="mt-3 space-y-3">

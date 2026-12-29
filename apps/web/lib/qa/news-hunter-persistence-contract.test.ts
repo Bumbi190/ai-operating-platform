@@ -536,6 +536,20 @@ describe('News Hunter persistence contract', () => {
       })
     })
 
+    it('fits a single usable caption before paying for an overflow rewrite', async () => {
+      const shortClose = 'Would you use that list?'
+      const draft = { ...oversized, captions: ['A weekly menu', shortClose] }
+      const expected = [opener, report, shortClose].join(' ')
+      mocks.anthropicCreate.mockResolvedValueOnce(done(draft))
+      await run()
+      expect(mocks.anthropicCreate).toHaveBeenCalledOnce()
+      expect(mocks.scoreScript).toHaveBeenCalledOnce()
+      expect(mocks.scoreScript.mock.calls[0][2]).toBe(expected)
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
+        script: expected, hook: opener, cta: shortClose, status: 'approved',
+      })
+    })
+
     it('holds a locally fitted rejection without paying for a second repair', async () => {
       mocks.anthropicCreate.mockResolvedValueOnce(done(oversized))
       mocks.scoreScript.mockResolvedValueOnce({ overall: 6.8, passed: false, verdict: 'unsupported', weak_spots: [] })
@@ -545,6 +559,39 @@ describe('News Hunter persistence contract', () => {
       expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
         script: mocks.scoreScript.mock.calls[0][2], status: 'pending_review', version: 1,
         quality_score: { passed: false, verdict: 'unsupported' },
+      })
+    })
+
+    const narrowAngle = {
+      passed: false, overall: 7.8, hook_strength: 9, visual_relevance: 7,
+      shareability: 7, discussion_potential: 8, retention_score: 8, hallucination_risk: 10,
+      verdict: 'Niche and hard to illustrate', weak_spots: ['Unclear visual sequence'],
+    }
+
+    it('targets the two weakest scores in one rewrite and independently reviews its exact script', async () => {
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft)).mockResolvedValueOnce(done(revised))
+      mocks.scoreScript.mockResolvedValueOnce(narrowAngle)
+      await run()
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      const message = mocks.anthropicCreate.mock.calls[1][0].messages[0].content
+      expect(message).toContain('Show one object changing from input to visible result')
+      expect(message).toContain('Replace jargon with a consequence a coworker can see')
+      expect(mocks.scoreScript).toHaveBeenCalledTimes(2)
+      expect(mocks.scoreScript.mock.calls[1][2]).toBe(revised.script)
+      expect(mocks.scoreScript.mock.calls[1][3]).toBe(mocks.scoreScript.mock.calls[0][3])
+    })
+
+    it('prioritizes factual safety and never re-scores the same rejected narration', async () => {
+      const copy = { ...validDraft, script: ' ' + validDraft.script.replace(/ /g, '  '), hook: 'New metadata?' }
+      mocks.anthropicCreate.mockResolvedValueOnce(done(validDraft)).mockResolvedValueOnce(done(copy))
+      const rejection = { ...narrowAngle, hallucination_risk: 5 }
+      mocks.scoreScript.mockResolvedValueOnce(rejection)
+      expect(await (await run()).json()).toMatchObject({ editorialStatus: 'pending_review' })
+      expect(mocks.anthropicCreate).toHaveBeenCalledTimes(2)
+      expect(mocks.anthropicCreate.mock.calls[1][0].messages[0].content).toContain('Drop any unverified claim')
+      expect(mocks.scoreScript).toHaveBeenCalledOnce()
+      expect(mocks.currentDb.inserts.media_scripts[0]).toMatchObject({
+        script: validDraft.script, hook: validDraft.hook, quality_score: rejection, status: 'pending_review',
       })
     })
 

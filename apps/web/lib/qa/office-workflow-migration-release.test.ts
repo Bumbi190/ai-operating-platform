@@ -3,9 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { evaluateAppliedMigrationLedger, inspectCanonicalMigrationFiles } from '../../scripts/migration-guard-policy.mjs'
+import { officeReleaseRepositoryState } from './migration-history-fixtures'
 
 const files = readdirSync(resolve(__dirname, '../../supabase/migrations'))
-const state = inspectCanonicalMigrationFiles(files)
+const currentState = inspectCanonicalMigrationFiles(files)
+const state = officeReleaseRepositoryState(files)
 const observed = JSON.parse(readFileSync(resolve(__dirname, '../../../../docs/verification/office/2026-11-18-applied-migration-dependency.json'), 'utf8'))
 const pending = ['office_step_activity', 'office_workflow_state']
 const proposed = [...observed.migrationNames, ...pending]
@@ -21,6 +23,7 @@ it('retains the captured read-only ledger and requires both exact pending Office
   expect(observed.migrationNames).toContain('family_daily_social_capacity_20261114')
   for (const name of pending) {
     expect(observed.migrationNames).not.toContain(name)
+    expect(currentState.enforcedNames).toContain(name)
     expect(state.enforcedNames).toContain(name)
     expect(state.grandfatheredNames).not.toContain(name)
     expect(files.filter(file => file.endsWith('_' + name + '.sql'))).toHaveLength(1)
@@ -34,4 +37,10 @@ it('retains the captured read-only ledger and requires both exact pending Office
   })
   expect(() => evaluateAppliedMigrationLedger([...proposed, pending[1]], state)).toThrow(/duplicate/)
   expect(() => evaluateAppliedMigrationLedger([...proposed, 'office_unreviewed_dependency'], state)).toThrow(/unknown migration name/)
+})
+
+it('does not use the historical approval as evidence for forward migrations', () => {
+  const missingNow = currentState.enforcedNames.filter(name => !state.enforcedNames.includes(name))
+  expect(missingNow).toContain('atlas_bedrock_pooled_gross_cap_20261121')
+  expect(() => evaluateAppliedMigrationLedger(proposed, currentState)).toThrow(/atlas_bedrock_pooled_gross_cap_20261121/)
 })

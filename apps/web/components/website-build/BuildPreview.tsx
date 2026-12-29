@@ -1,13 +1,19 @@
 'use client'
 import { useEffect, useMemo, useRef } from 'react'
+import { useScene } from './StudioEffects'
+import { insertScene } from '@/lib/website-build/effects/scene'
 import { renderPreviewDocument } from '@/lib/website-build/preview-runtime'
 import type { PreviewRevision, WebsiteArtifact } from '@/lib/website-build/types'
 import styles from './BuildWorkspace.module.css'
 export function BuildPreview({ artifact, revision, pageKey, onPageChange, mobile = false,onRenderedRevision,onExitFullscreen }: { artifact: WebsiteArtifact; revision: PreviewRevision; pageKey: string; onPageChange: (key: string) => void; mobile?: boolean;onRenderedRevision?:(id:string)=>void;onExitFullscreen?:()=>void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const renderedToken=useRef<string|null>(null)
-  const token = useMemo(() => crypto.randomUUID(), [revision.id, pageKey])
-  const document = useMemo(() => renderPreviewDocument(artifact, pageKey, token), [artifact, pageKey, token])
+  const scene = useScene()
+  const token = useMemo(() => crypto.randomUUID(), [revision.id, pageKey, scene])
+  const document = useMemo(() => {
+    const original = renderPreviewDocument(artifact, pageKey, token)
+    return pageKey === 'index' && scene ? insertScene(original, scene) : original
+  }, [artifact, pageKey, token, scene])
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       const message = event.data

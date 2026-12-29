@@ -11,6 +11,12 @@
   },
   "internal_schemas": [
     {
+      "schema": "theprompt_release_private",
+      "exposed_via_data_api": false,
+      "verified": "2026-12-22: Omnira Data API read with Accept-Profile theprompt_release_private returned HTTP 406/PGRST106. The two foundation tables stay closed. Intake adds two RLS tables and a restricted current-slot view.",
+      "justification": "Keep intents and pins closed. Only the NOLOGIN importer may read current eligible input and append private drafts and archive references. Client grants remain blocking. No statement exception."
+    },
+    {
       "schema": "office_private",
       "exposed_via_data_api": false,
       "verified": "2026-11-13: read-only request to Omnira project iboepohjwrhtgshrqaol with Accept-Profile: office_private returned 406/PGRST106. Schema/tables are not applied; RLS and role privileges tested in a disposable PostgreSQL fixture.",

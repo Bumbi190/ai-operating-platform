@@ -160,6 +160,7 @@ function ProjectsPanel({ model, youtubeOutcome }: { model: SettingsModel; youtub
       />
       <p className={styles.meta}>{PROJECT_SCOPE_NOTE}</p>
       <p className={styles.meta}>{CHANNEL_STATUS_NOTE}</p>
+        {capability.allowed ? <p className={styles.meta}><a className="underline" href="/analytics/pixel-alibi">Pixel Alibi: YouTube-statistik</a></p> : null}
       {youtubeOutcome ? (
         <p className={styles.outcome} role="status" data-kind={youtubeOutcome.kind} data-youtube-outcome={youtubeOutcome.code}>
           <span className={styles.outcomeMessage}>YouTube: {youtubeOutcome.message}</span>

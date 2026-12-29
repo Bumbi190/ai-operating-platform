@@ -113,9 +113,10 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // The Prompt OpenAI image reserve monthly cap is already applied in production.
 // Gemini owner preview one-time claims, applied as 20261209072742.
 // Runtime Gemini free trial grants add one enforced canonical migration.
-// Crypto research snapshot v1: one pending enforced migration, no bypass.
-export const EXPECTED_CANONICAL_SQL_COUNT = 188
-export const EXPECTED_ENFORCED_COUNT = 174
+// Crypto research snapshot v1: already applied as ledger version 20261215150505 (no bypass).
+// Mira private intake adds one enforced migration. Both exemption lists stay frozen.
+export const EXPECTED_CANONICAL_SQL_COUNT = 190
+export const EXPECTED_ENFORCED_COUNT = 176
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

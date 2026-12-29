@@ -1,14 +1,16 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import { resolveAtlasVoiceAccess } from './access'
-import { runtimeFreeConfig, runtimePaidDemoConfig } from './owner-gemini-runtime-free.mjs'
+import { runtimeFreeConfig, runtimeAssistantConfig, runtimePaidDemoConfig } from './owner-gemini-runtime-free.mjs'
 import { readAtlasRuntimeFreeGrant } from './owner-gemini-runtime-store'
 import { ownerGeminiPreviewAllowed, ownerGeminiPreviewCandidate } from './owner-gemini-preview.mjs'
 
 export async function resolveOwnerGeminiPreview(screenUserId?: string): Promise<boolean> {
   const freeSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_FREE==='1'
   const paidSelected=process.env.VERCEL_ENV==='production'&&process.env.ATLAS_GEMINI_RUNTIME_PAID_DEMO==='1'
-  const paid=runtimePaidDemoConfig(process.env)
+  const assist=runtimeAssistantConfig(process.env)
+  if(process.env.ATLAS_GEMINI_RUNTIME_ASSIST!==undefined&&!assist)return false
+  const paid=assist??runtimePaidDemoConfig(process.env)
   const config=paidSelected?paid:runtimeFreeConfig(process.env)
   if((freeSelected||paidSelected)&&!config)return false
   const ownerId=config?.owner??process.env.ATLAS_GEMINI_OWNER_USER_ID

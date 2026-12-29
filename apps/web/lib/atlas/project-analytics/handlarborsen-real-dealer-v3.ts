@@ -23,10 +23,12 @@ function nonnegative(value: unknown): value is number {
 export async function readRealDealerMetricsV3(
   allowedProjectIds: string[],
   now: Date = new Date(),
+  signal?: AbortSignal,
 ): Promise<RealDealerMetricsV3> {
   if (!assertProjectAllowed(HANDLARBORSEN_PROJECT_ID, allowedProjectIds))
     return { status: 'unavailable', reason: 'not_permitted' }
 
+  if (signal?.aborted) return { status: 'unavailable', reason: 'source_unavailable' }
   const credential = resolveMetricsCredential()
   if (!credential.ok) return { status: 'unavailable', reason: 'credential_unavailable' }
 
@@ -38,7 +40,7 @@ export async function readRealDealerMetricsV3(
       headers: { authorization: 'Bearer ' + credential.token, accept: 'application/json' },
       redirect: 'error',
       cache: 'no-store',
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
     })
     if (response.status !== 200) return { status: 'unavailable', reason: 'source_unavailable' }
     const declared = Number(response.headers.get('content-length'))

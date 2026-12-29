@@ -4,7 +4,7 @@ import { getAnthropic, estimateAnthropicSek } from '@/lib/ai/anthropic'
 import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
 import { getRates } from '@/lib/cost/rates'
 import { PLATFORM_COMPAT_PROJECT, SpendRefusedError } from '@/lib/cost/governed-spend'
-import { GLOBAL_ONLY } from '@/lib/governance/execution-stop'
+import { ExecutionStoppedError, GLOBAL_ONLY } from '@/lib/governance/execution-stop'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -78,7 +78,8 @@ export async function POST(request: Request) {
 
     const client = getAnthropic({
       project: PLATFORM_COMPAT_PROJECT,
-      execution: { context: 'OPERATOR_INTERACTIVE', scope: GLOBAL_ONLY },
+      // This action deliberately starts paid inference, not interactive assistance.
+      execution: { context: 'OPERATOR_EXECUTION', scope: GLOBAL_ONLY },
       agent: 'Provider Diagnostics',
       operation: 'Anthropic Production Smoke',
       idempotencyKey: oneShotKey,
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
       model,
     })
   } catch (error) {
+    if (error instanceof ExecutionStoppedError) return json('execution_stopped', 409)
     if (error instanceof SpendRefusedError) return json('spend_refused', 409)
     // Never log/serialize the raw SDK error, request, provider text or API key.
     return json('provider_unavailable', 503)

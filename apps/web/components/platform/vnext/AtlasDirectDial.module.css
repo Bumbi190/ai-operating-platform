@@ -1,0 +1,89 @@
+.dial, .call {
+  font: 500 14px/1.45 system-ui, sans-serif;
+  color: #e6f4ff;
+}
+.dial { align-self: flex-start; max-width: 100%; }
+.row, .call > header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dial small {
+  display: block;
+  margin-top: 6px;
+  color: #d3ecfb;
+  font-size: 12px;
+  text-shadow: 0 1px 5px #03182b, 0 1px 4px #03182b;
+}
+.dial button, .call > header button {
+  min-height: 42px;
+  min-width: 42px;
+  border: 1px solid #406682;
+  border-radius: 28px;
+  background: #10293e;
+  color: #dbf5ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  font: inherit;
+}
+.dial button.start {
+  background: #8de5fa;
+  color: #032239;
+  font-weight: 720;
+  min-height: 48px;
+  padding: 8px 20px;
+  border-color: #b7eeff;
+  box-shadow: 0 4px 20px #02121f66;
+}
+.dial button:hover, .call > header button:hover { background: #22506e; }
+.dial button.start:hover { background: #b9f4ff; }
+.dial button:focus-visible, .call button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.options {
+  display: grid;
+  width: min(320px,100%);
+  max-height: 40dvh;
+  overflow: auto;
+  gap: 6px;
+  padding: 10px;
+  margin-top: 8px;
+  border-radius: 16px;
+  background: #081e31;
+  border: 1px solid #31546c;
+}
+.options button { padding: 6px 12px; }
+.call[hidden] { display: none; }
+.call {
+  position: fixed;
+  inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto;
+  z-index: 1100;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(74dvh, 640px);
+  padding: 0 14px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: #091f32;
+  border-radius: 22px;
+  border: 1px solid #335875;
+  box-shadow: 0 14px 48px #020d1cb0;
+}
+.call > header {
+  background: #091f32;
+  position: sticky;
+  top: 0;
+  padding: 6px 0;
+  z-index: 1;
+}
+.call > header svg { color: #94e7ff; }
+.call > header button { margin-left:auto; background: transparent; border: 0; }
+.call > section { width:100%; min-width:0; grid-template-columns:minmax(0,1fr); gap:8px; }
+.call > section > button { justify-self:stretch; min-height:40px; }
+.call > section > button[data-hangup] { background:#812d42; border:1px solid #c75c71; color:white; }
+.call > section > button[data-hangup]:hover { background:#a23751; }
+.call a { text-decoration: underline; }
+@media (max-width:640px) {
+  .call { max-height: 48dvh; inset-inline-end: 10px; }
+}

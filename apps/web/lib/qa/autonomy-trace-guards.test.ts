@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { AUTONOMY_CLOSEOUT, canonicalFilesThrough } from './migration-history-fixtures'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -298,10 +299,11 @@ describe('migration discipline', () => {
       .toBe('22348156e1415b7137ef0aa80ecf3e10010484fe5561f4407e89875a524ebe20')
   })
 
-  it('the new migration sorts after every pre-existing migration', () => {
-    const files = readdirSync(MIGRATION_DIR).filter(f => f.endsWith('.sql')).sort()
+  it('keeps the trace after Phase 2C and the reviewed successor order through M4-B', () => {
+    const files = canonicalFilesThrough(readdirSync(MIGRATION_DIR), AUTONOMY_CLOSEOUT)
     expect(files).toContain(TRACE_MIGRATION)
-    const after = files.slice(files.indexOf(TRACE_MIGRATION) + 1)
+    expect(TRACE_MIGRATION > PHASE2C_MIGRATION).toBe(true)
+    const after = files.filter(f => f > TRACE_MIGRATION)
     // Exactly the reviewed successors: Phase 3B1B's atomic bind, then M0's durable
     // spend settlement (which touches no autonomy table). Anything else wedged in
     // after 3B1A must be noticed, never absorbed.

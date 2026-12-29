@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest'
-import {getWeeklyContext,prepareWeeklyDrafts} from './service'
+import {getWeeklyContext,prepareWeeklyDrafts,type WeeklySave} from './service'
 const projectId='77cda551-57c9-4dc0-b019-1bb6438777f7',id='51000000-0000-4000-8000-000000000001',p={userId:id,allowedProjectIds:[projectId]},scope={projectId,conversationId:id,weekStart:'2026-11-02'}
 const raw=()=>({contextHash:'a'.repeat(64),content:{project:{id:projectId,slug:'familje-stunden'},planApproved:true,plannedChannels:[{channel:'facebook'},{channel:'instagram'}],posts:[]},profile:{revision:{sha256:'b'.repeat(64),profile:{description:'Known family activities'}}},jobs:[],history:[],bindings:[{channel:'facebook',blocked:false,verification:'provider_attested'},{channel:'instagram',blocked:false,verification:'provider_attested'}],describedAssets:[{id,description:'Owned image of leaves'}],monthlyRuleEnabled:false})
 const db=(value:any)=>({rpc:vi.fn(async(_name:string,_args:unknown)=>({data:value,error:null}))})
@@ -14,9 +14,17 @@ it('reports missing monthly catalog and removes that slot from writable vacancie
  const r:any=raw();r.monthlyRuleEnabled=true
  const v=await getWeeklyContext(db(r) as any,p,{...scope,weekStart:'2026-10-26'},'2026-10-26T10:00:00Z');expect(v.missing).toContain('monthly_catalog_missing:2026-11');expect(v.plan.slots.every(s=>s.kind==='ordinary')).toBe(true)
 })
-it('rejects unscoped requests and forged draft times before any write',async()=>{
- const d=db(raw());await expect(getWeeklyContext(d as any,{...p,allowedProjectIds:[]},scope)).rejects.toMatchObject({code:'NOT_FOUND'});expect(d.rpc).not.toHaveBeenCalled()
- await expect(prepareWeeklyDrafts(d as any,p,{...scope,generation:1,contextHash:'a'.repeat(64),idempotencyKey:'test',drafts:[{slotKey:'forged',channel:'facebook',assetId:id,text:'test',title:'test',sourceReferences:[],scheduledAt:'2026-11-03T16:00:00Z'}]} as any)).rejects.toBeTruthy();expect(d.rpc.mock.calls.every(c=>c[0]==='social_weekly_context')).toBe(true)
+it('rejects unscoped requests and forged draft times before any write', async () => {
+  const d = db(raw())
+  await expect(getWeeklyContext(d as any, {...p, allowedProjectIds: []}, scope))
+    .rejects.toMatchObject({code: 'NOT_FOUND'})
+  const draft = {slotKey: '2026-11-03T17:00:ordinary', channel: 'facebook' as const, assetId: id,
+    text: 'Family activity', title: 'Family activity', sourceReferences: ['profile:' + 'b'.repeat(64)]}
+  const forgedDraft = {...draft, scheduledAt: '2026-11-03T16:00:00Z'}
+  const input: WeeklySave = {...scope, generation: 1, contextHash: 'a'.repeat(64), idempotencyKey: 'test',
+    drafts: [forgedDraft, {...draft, channel: 'instagram'}]}
+  await expect(prepareWeeklyDrafts(d as any, p, input)).rejects.toMatchObject({code: 'INVALID_BODY'})
+  expect(d.rpc).not.toHaveBeenCalled()
 })
 
 it('counts a new intended revision even when an older revision has a cancelled reservation',async()=>{
@@ -24,13 +32,54 @@ it('counts a new intended revision even when an older revision has a cancelled r
  expect((await getWeeklyContext(db(r) as any,p,scope,'2026-10-26T10:00:00Z')).plan.slots).toHaveLength(1)
 });
 
-it('saves a complete derived four-post set and preserves an identical retry',async()=>{
- const r:any=raw(),saved={preparationId:'saved',posts:['2026-11-03T17:00:ordinary','2026-11-06T20:30:ordinary'].flatMap(slotKey=>['facebook','instagram'].map(channel=>({slotKey,channel}))),status:'editorial_review_required'};
- const rpc=vi.fn(async(name:string)=>({data:name==='social_weekly_context'?r:saved,error:null}));
- const drafts=saved.posts.map(x=>({...x,assetId:id,title:'Family activity',text:'Verified project facts for this test',sourceReferences:['profile:'+'b'.repeat(64)]}));
- const input:any={...scope,generation:1,contextHash:'a'.repeat(64),idempotencyKey:'save',drafts};
- expect(await prepareWeeklyDrafts({rpc} as any,p,input)).toEqual(saved);
- const args:any=rpc.mock.calls.find(c=>c[0]==='social_weekly_save');expect(args).toBeTruthy();
- r.preparation=saved;r.content.posts=saved.posts.map((x,i)=>({id:'saved'+i,revision:{id:'rev'+i,draft:{channel:x.channel,scheduledAt:x.slotKey.startsWith('2026-11-03')?'2026-11-03T16:00:00Z':'2026-11-06T19:30:00Z'}}}));
- expect(await prepareWeeklyDrafts({rpc} as any,p,input)).toEqual(saved)
-});
+it('saves a complete derived four-post set and preserves an identical retry', async () => {
+  vi.useFakeTimers({toFake: ['Date']})
+  try {
+    vi.setSystemTime(new Date('2026-10-26T10:00:00Z'))
+    const slots = [
+      {slotKey: '2026-11-03T17:00:ordinary', scheduledAt: '2026-11-03T16:00:00.000Z'},
+      {slotKey: '2026-11-06T20:30:ordinary', scheduledAt: '2026-11-06T19:30:00.000Z'},
+    ]
+    const saved = {
+      preparationId: 'saved',
+      posts: slots.flatMap(({slotKey}) => (['facebook', 'instagram'] as const).map(channel => ({slotKey, channel}))),
+      status: 'editorial_review_required',
+    }
+    const context = raw()
+    const scheduleFor = (slotKey: string) => slots.find(slot => slot.slotKey === slotKey)!.scheduledAt
+    const savedContext = {
+      ...context,
+      preparation: saved,
+      content: {...context.content, posts: saved.posts.map((post, index) => ({
+        id: 'saved-post-' + index,
+        revision: {id: 'saved-rev-' + index, draft: {channel: post.channel, scheduledAt: scheduleFor(post.slotKey)}},
+      }))},
+    }
+    let alreadyPrepared = false
+    const rpc = vi.fn(async (name: string, _args: unknown) => ({
+      data: name === 'social_weekly_context' ? (alreadyPrepared ? savedContext : context) : saved,
+      error: null,
+    }))
+    const drafts = saved.posts.map(post => ({
+      ...post, assetId: id, title: 'Family activity', text: 'Verified project facts for this test',
+      sourceReferences: ['profile:' + 'b'.repeat(64)],
+    }))
+    const input: WeeklySave = {...scope, generation: 1, contextHash: 'a'.repeat(64), idempotencyKey: 'save', drafts}
+
+    expect(await prepareWeeklyDrafts({rpc} as any, p, input)).toEqual(saved)
+
+    alreadyPrepared = true
+    const savedView = await getWeeklyContext({rpc} as any, p, scope)
+    expect(savedView.plan.slots).toEqual([])
+    expect(savedView.publicationAuthority).toBe(false)
+    expect(await prepareWeeklyDrafts({rpc} as any, p, input)).toEqual(saved)
+
+    const saveCalls = rpc.mock.calls.filter(([name]) => name === 'social_weekly_save')
+    const expectedSave = {p_principal: p, p_input: {...input, drafts: drafts.map(draft => ({
+      ...draft, scheduledAt: scheduleFor(draft.slotKey),
+    }))}}
+    expect(saveCalls).toEqual([['social_weekly_save', expectedSave], ['social_weekly_save', expectedSave]])
+  } finally {
+    vi.useRealTimers()
+  }
+})

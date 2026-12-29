@@ -48,7 +48,7 @@ describe('Handlarbörsen: fewer network waterfalls without weakening auth', () =
       'const model = await loadProjectCommandCenter(project)',
     )
     expect(page).toContain(
-      '<Suspense fallback={<ProjectCommandCenter model={model} overview={<HandlarborsenStatsLoading />} />}>',
+      '<Suspense fallback={<ProjectCommandCenter model={model} overview={<HandlarborsenStatsLoading />} metrics={metrics} />}>',
     )
     expect(page).toContain('const result = await reportPromise')
     expect(loading).toContain('Kontrollerar åtkomst')

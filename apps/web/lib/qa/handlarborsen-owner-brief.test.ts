@@ -47,6 +47,8 @@ function model(agents: number | null = 0, workflows: number | null = 0, failed =
 const report = (freshness: 'fresh' | 'stale' = 'fresh'): MarketplaceReport => ({
   state: 'ok',
   latest: {
+    definitionId: 'handlarborsen-production-v2',
+    dataScope: 'production_excluding_quarantined_test',
     snapshotDate: '2026-10-10',
     observedAt: '2026-10-10T10:22:48.446Z',
     capturedAt: '2026-10-10T10:22:49.000Z',
@@ -121,6 +123,16 @@ describe('Handlarbörsen owner brief', () => {
     expect(html()).not.toContain('Minskning')
   })
 
+  it('warns when a saved report has a test-inclusive or missing data scope', () => {
+    for (const dataScope of ['legacy_all_organisations', undefined]) {
+      const archived = report()
+      const result = html(model(), {...archived, latest: {...archived.latest!, dataScope}})
+      expect(result).toContain('Historisk statistik inkluderar testdata')
+      expect(result).toContain('data-tone="warning"')
+      expect(result).not.toContain('Senaste rapporten är sparad')
+    }
+  })
+
   it('explicitly states no snapshot, invalid snapshot or read failure', () => {
     expect(html(model(), emptyReport('no_snapshot'))).toContain('Ingen sparad rapport ännu')
     expect(html(model(), emptyReport('invalid_snapshot'))).toContain('Rapporten gick inte att verifiera')
@@ -132,7 +144,7 @@ describe('Handlarbörsen owner brief', () => {
     const page = source('app/(platform)/projects/[slug]/page.tsx')
     expect(page).toContain('isHandlarborsenProject(project)')
     expect(page).toMatch(/result.status === 'ok'[\s\S]*?<HandlarborsenOwnerBrief/)
-    expect(page).toContain('<ProjectCommandCenter model={model} overview={overview} briefing={briefing} />')
+    expect(page).toContain('<ProjectCommandCenter model={model} overview={overview} briefing={briefing} metrics={metrics} />')
     const generic = source('components/platform/vnext/ProjectCommandCenter.tsx')
     expect(generic).toContain('{briefing ?? null}')
     expect(generic).not.toContain('HandlarborsenOwnerBrief')

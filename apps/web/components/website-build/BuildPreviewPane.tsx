@@ -1,4 +1,6 @@
-"use client";
+'use client'
+import { DesignReview } from './DesignReview'
+import { EffectDownload } from './StudioEffects'
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import {
@@ -140,6 +142,7 @@ export function BuildPreviewPane({
         {embedded&&<button type="button" className={styles.mobilePreviewTools} aria-expanded={toolsOpen} aria-controls={toolsId} onClick={()=>setToolsOpen(v=>!v)}>Verktyg</button>}
        </div>
       </div>
+      {loaded && loaded.revision.id===selected && <DesignReview key={loaded.revision.id} artifact={loaded.artifact} readOnly={readOnly}/>}
       {connection === "reconnecting" && (
         <p role="alert">
           Anslutningen återställs. Senast sparade preview finns kvar.
@@ -184,7 +187,7 @@ export function BuildPreviewPane({
             <button type="button" onClick={() => setMobile((v) => !v)}>
               {mobile ? "Desktopbredd" : "Mobilbredd"}
             </button>
-            <a
+            <EffectDownload
               href={
                 "/api/website-builds/" +
                 session.sessionId +
@@ -195,7 +198,7 @@ export function BuildPreviewPane({
               }
             >
               Ladda ner ZIP
-            </a>
+            </EffectDownload>
           </>
         )}
       </div>

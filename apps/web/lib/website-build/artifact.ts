@@ -1,3 +1,4 @@
+import {designRepairs} from './design-repairs'
 import { createHash } from 'node:crypto'
 import { parseFragment, serialize, type DefaultTreeAdapterMap } from 'parse5'
 import JSZip from 'jszip'
@@ -30,6 +31,7 @@ function validateMarkup(html: string, pageKeys: Set<string>, homeAlias = false, 
   const anchorTargets: string[] = []
   let forms = false, linkNumber = 0
   const invalidLink = (reason:string):never => { throw new WebsiteArtifactError('INVALID_LINK', 'Sidan '+pageKey+', länk '+linkNumber+': '+reason+' Tillåtna sidor: '+[...pageKeys].map(key=>key+'.html').join(', ')+'. Använd #id för en befintlig sektion eller en button för en demoåtgärd.') }
+  let imageIndex=0
   const walk = (nodes: Node[], depth: number): void => {
     if (depth > 100) fail('MARKUP_TOO_DEEP')
     for (const node of nodes) {
@@ -62,6 +64,14 @@ function validateMarkup(html: string, pageKeys: Set<string>, homeAlias = false, 
         if (attr.name === 'src') {
           if (node.tagName !== 'img' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(attr.value)) fail('INVALID_IMAGE')
         }
+      }
+      // Keep the lead image eager. Only defer dimensioned images to avoid layout shifts.
+      if(node.tagName==='img'){
+        const attr=(name:string)=>node.attrs.find(a=>a.name===name)
+        const sized=['width','height'].every(name=>/^[1-9]\d*$/.test(attr(name)?.value??''))
+        if(!attr('decoding'))node.attrs.push({name:'decoding',value:'async'})
+        if(!attr('loading')&&(imageIndex===0||sized))node.attrs.push({name:'loading',value:imageIndex===0?'eager':'lazy'})
+        imageIndex++
       }
       walk(node.childNodes, depth + 1)
     }
@@ -121,7 +131,7 @@ export function compileWebsiteArtifact(input: unknown): WebsiteArtifact {
     const behaviors = validateBehaviors(page.behaviors, markup.ids)
     const css = ((sharedCss ? sharedCss + '\n' : '') + (page.css === undefined && draft.css !== undefined ? '' : text(page.css))).replace(/</g, '\\3c ')
     const config = scriptJson({ behaviors, pages: keys })
-    const html = `<!doctype html><html lang="sv"><head><meta http-equiv="Content-Security-Policy" content="${escapeHtml(websiteCsp(`'sha256-${scriptHash}'`))}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(pageTitle || title)}</title><style>*,*::before,*::after{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}img{max-width:100%;height:auto}${css}</style></head><body>${markup.html}<script type="application/json" id="__atlas_config">${config}</script><script id="__atlas_runtime">${WEBSITE_RUNTIME}</script></body></html>`
+    const html = `<!doctype html><html lang="sv"><head><meta http-equiv="Content-Security-Policy" content="${escapeHtml(websiteCsp(`'sha256-${scriptHash}'`))}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(pageTitle || title)}</title><style>*,*::before,*::after{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}img{max-width:100%;height:auto}${css}</style>${designRepairs}</head><body>${markup.html}<script type="application/json" id="__atlas_config">${config}</script><script id="__atlas_runtime">${WEBSITE_RUNTIME}</script></body></html>`
     return { key: keys[index], title: pageTitle, html }
   })
   const payload = { format: 'static-website.v1' as const, pages, files: [...pages.map(p => ({ path: `${p.key}.html`, content: p.html })), { path: 'website.js', content: WEBSITE_RUNTIME }], integrationNeeds: forms ? ['form_delivery'] : [] }

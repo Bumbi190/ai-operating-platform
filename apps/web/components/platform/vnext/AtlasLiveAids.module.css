@@ -1,0 +1,97 @@
+.card {
+  box-sizing: border-box;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #395d77;
+  border-radius: 14px;
+  background: #081b2c;
+  color: #eefaff;
+  font: 14px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.card small {
+  color: #c2ddeb;
+  font-size: 13px;
+}
+
+.card .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card label.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  color: #cae5f4;
+  font-weight: 500;
+}
+
+.card .field input,
+.card .field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: #f5fbff;
+  background: #05121e;
+  border: 1px solid #577992;
+  border-radius: 9px;
+  padding: 9px;
+  font: 16px/1.4 system-ui, sans-serif;
+}
+
+.card .field textarea {
+  resize: vertical;
+  min-height: 6rem;
+  max-height: 45dvh;
+}
+
+.card .action,
+.card .dismiss,
+.card .stop {
+  box-sizing: border-box;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #5185a6;
+  border-radius: 10px;
+  padding: 7px 11px;
+  font: 600 14px/1.35 system-ui, sans-serif;
+  color: #d7efff;
+  background: #12324b;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.card .row .action {
+  flex: 1 1 auto;
+}
+
+.card .action:hover,
+.card .dismiss:hover {
+  background: #1d4867;
+  color: #fff;
+}
+
+.card button.stop {
+  color: #ffe7e5;
+  background: #592437;
+  border-color: #e098a7;
+}
+
+.card button.stop:hover {
+  background: #793448;
+}
+
+.card :focus-visible {
+  outline: 2px solid #92eaff;
+  outline-offset: 3px;
+}

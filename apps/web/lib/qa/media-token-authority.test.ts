@@ -162,9 +162,9 @@ function graph(url: string, bearer: string | null): Answer {
       : bearer === LONG_OTHER_TOKEN ? ok({ data: [{ id: PAGE_OTHER, access_token: PAGE_OTHER_TOKEN }] })
       : rejected(bearer)
   }
-  if (url === 'https://graph.facebook.com/v21.0/me?fields=id,name') {
-    return bearer === PAGE_TOKEN ? ok({ id: PAGE, name: 'The Prompt' })
-      : bearer === PAGE_OTHER_TOKEN ? ok({ id: PAGE_OTHER, name: 'Another Page' })
+  if (url === 'https://graph.facebook.com/v21.0/me?fields=id,name,category') {
+    return bearer === PAGE_TOKEN ? ok({ id: PAGE, name: 'The Prompt', category: 'Media' })
+      : bearer === PAGE_OTHER_TOKEN ? ok({ id: PAGE_OTHER, name: 'Another Page', category: 'Product/service' })
       : bearer === LONG_TOKEN || bearer === LONG_OTHER_TOKEN ? ok({ id: PERSON, name: 'A Person' })
       : rejected(bearer)
   }
@@ -701,6 +701,13 @@ describe('/api/media/token · Facebook — the verified page, not just a token',
     expect(activeBinding(SIBLING, 'facebook')).toMatchObject({ externalAccountId: PAGE_OTHER, accountLabel: 'Another Page', verification: 'provider_attested' })
   })
 
+  it('a first Facebook binding cannot store a personal user ID as a Page', async () => {
+    const res = await post({ project_id: SIBLING, platform: 'facebook', token: FB_USER_TOKEN, page_id: PERSON })
+    expect(res.status).toBe(400)
+    expect(STORED).toEqual([])
+    expect(BINDING_WRITES).toEqual([])
+    expect(activeBinding(SIBLING, 'facebook')).toBeNull()
+  })
   it('a credential that does not reach the bound page is an account mismatch — nothing stored, the binding untouched', async () => {
     const res = await post({ ...FACEBOOK, token: FB_OTHER_USER_TOKEN })
     expect(res.status).toBe(409)

@@ -605,6 +605,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['   auth.role() = authenticated — a population', "auth.role() = 'authenticated'"],
     ['   NOT IN the owner set — everyone else', 'project_id not in (select id from projects where owner_id = auth.uid())'],
     ['   unbounded subquery', 'project_id in (select id from projects)'],
+    ['scalar output alias does not hide a FROM clause', 'user_id = (select auth.uid() as uid from projects)'],
+    ['aliased role still describes a population', " (select auth.role() as role) = 'authenticated'"],
+    ['aliased owner arm does not bound its OR sibling', 'project_id is null or user_id = (select auth.uid() as uid)'],
     ['   auth.uid() mentioned but only in the other branch', `status = 'published' or owner_id = auth.uid()`],
   ])('%s → CALLER_INDEPENDENT', (_name, sql) => {
     expect(v(sql)).toBe('CALLER_INDEPENDENT')
@@ -614,6 +617,9 @@ describe('Phase 9AA — every OR branch must be bounded by the caller', () => {
     ['owner_id = auth.uid()', 'owner_id = auth.uid()'],
     ['auth.uid() = owner_id', 'auth.uid() = owner_id'],
     ['(select auth.uid())', 'user_id = (select auth.uid())'],
+    ['Postgres scalar output alias', '(user_id = ( SELECT auth.uid() AS uid))'],
+    ['aliased scalar on the left', '(select auth.uid() as "Viewer") = user_id'],
+    ['aliased scalar in an owner subquery', 'project_id in (select p.id from projects p where p.owner_id = (select auth.uid() as uid))'],
     ['owner subquery', OWNER],
     ['Postgres-normalised owner subquery', '(project_id IN ( SELECT projects.id FROM projects WHERE (projects.owner_id = auth.uid())))'],
     ['join ON bound', 'asset_id in (select a.id from assets a join projects p on p.id = a.project_id where p.owner_id = auth.uid())'],
@@ -766,6 +772,45 @@ describe('Phase 3B1B2 M3 — DB_INTERNAL is judged on the FINAL replayed grant s
     expect(r).toBeTruthy()
     expect(['public', 'anon', 'authenticated', 'service_role'].flatMap(role => [...(r.grants.get(role) ?? [])])).toEqual([])
     expect(FULL.findings.filter(f => f.rule === 'DB_INTERNAL_DIRECT_GRANT_REMAINS')).toEqual([])
+  })
+})
+
+describe('The Prompt Mira private schema — exact reviewed boundary', () => {
+  it('pins the private foundation, the two append-only inbox tables and the current-slot projection', () => {
+    const rels = [...FULL.model.rels.values()].filter(rel => rel.schema === 'theprompt_release_private')
+    expect(rels.map(rel => rel.name).sort()).toEqual([
+      'mira_intents', 'mira_pins', 'mira_work_candidate', 'mira_work_drafts', 'mira_work_packages',
+    ])
+    for (const rel of rels) {
+      const view = rel.name === 'mira_work_candidate'
+      const inbox = rel.name === 'mira_work_drafts' || rel.name === 'mira_work_packages'
+      expect(rel.kind, rel.key).toBe(view ? 'view' : 'table')
+      if (!view) expect(rel.rls, rel.key).toBe(true)
+      for (const role of ['public', 'anon', 'authenticated', 'service_role']) {
+        expect(rel.grants.get(role)?.size ?? 0, rel.key + ':' + role).toBe(0)
+      }
+      expect([...(rel.grants.get('theprompt_mira_import') ?? [])].sort(), rel.key)
+        .toEqual(view ? ['select'] : inbox ? ['insert', 'select'] : [])
+      const policies = [...FULL.model.pols.values()].filter(p => p.table === rel.key)
+      expect(policies.map(p => p.cmd).sort(), rel.key).toEqual(inbox ? ['insert', 'select'] : [])
+      for (const policy of policies) {
+        expect(policy.explicitRoles).toBe(true)
+        expect(policy.roles).toEqual(['theprompt_mira_import'])
+      }
+    }
+  })
+
+  it('still blocks every client schema or table grant after the schema is classified', () => {
+    for (const role of ['public', 'anon', 'authenticated']) {
+      const schema = probe('grant usage on schema theprompt_release_private to ' + role + ';')
+      const table = probe('grant select on theprompt_release_private.mira_pins to ' + role + ';')
+      expect(schema.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+      expect(table.blocking).toContain('INTERNAL_SCHEMA_CLIENT_GRANT')
+    }
+  })
+
+  it('does not admit similarly named unreviewed schemas', () => {
+    expect(probe('create table theprompt_release_private_shadow.mira_pins(id uuid);').blocking).toContain('UNKNOWN_SCHEMA')
   })
 })
 

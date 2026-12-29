@@ -199,3 +199,28 @@
   padding-left: 8px;
   z-index: 1;
 }
+
+/* Keep the actual page usable, including keyboard focus, during a live call. */
+.dialog[data-calling] {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  z-index: 1100;
+  margin: 0;
+  width: min(368px, calc(100vw - 32px));
+  max-height: min(75dvh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dialog[data-calling] .panel {
+  padding: 12px;
+  gap: 10px;
+}
+.dialog[data-calling] .panel header {
+  top: -12px;
+}
+@media (max-width: 640px) {
+  .dialog[data-calling] {
+    max-height: 48dvh;
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+}

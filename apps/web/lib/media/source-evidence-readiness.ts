@@ -27,6 +27,24 @@ export function sourceCandidateMayBeEvaluated(
  return substantiveSummary(source.summary)||officialPrimarySourceUrl(source.url)
 }
 
+
+/**
+ * Mira needs enough original publisher detail before the analyst is called.
+ * RSS summaries are discovery signals, not sufficient primary evidence.
+ * Require the existing official reader even for a rich RSS summary.
+ */
+export async function resolveMiraSourceEvidence(
+ source:SourcePreview & {source:string;title:string},
+ readOfficial:()=>Promise<string|null>,
+):Promise<{fullArticleText:string}|null>{
+ if(!sourceCandidateMayBeEvaluated(source)||source.title.trim().length<20||source.title.length>160)return null
+ if(!officialPrimarySourceUrl(source.url))return null
+ const article=await readOfficial()
+ if(typeof article==='string'&&article.trim().split(/\s+/).filter(Boolean).length>=150)
+   return {fullArticleText:article}
+ return null
+}
+
 /**
  * Always use the ORIGINAL publisher/feed summary or a verified-length article,
  * never a new model-generated summary of an unsourced title.

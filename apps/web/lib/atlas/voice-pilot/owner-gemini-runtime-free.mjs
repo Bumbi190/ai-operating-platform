@@ -13,13 +13,32 @@ export function runtimeFreeConfig(env){
  if(!uuid.test(owner??'')||!provider.test(wif??'')||account!==SA||!keyName.test(key??''))return null
  return {owner:owner.toLowerCase(),wif,account,key}
 }
+// Separate production opt-in. The previous trial or a client query cannot unlock reuse.
+export function runtimeAssistantConfig(env){
+ if(env?.ATLAS_GEMINI_RUNTIME_ASSIST!=='owner-v1'||env.ATLAS_GEMINI_RUNTIME_PAID_DEMO!=='1')return null
+ const base=runtimeFreeConfig({...env,ATLAS_GEMINI_RUNTIME_FREE:'1'})
+ const billingAccount=env.ATLAS_GEMINI_RUNTIME_PAID_BILLING_ACCOUNT??''
+ return base&&/^billingAccounts\/[A-Z0-9]{6}(?:-[A-Z0-9]{6}){2}$/i.test(billingAccount)?{...base,billingAccount}:null
+}
 export function runtimePaidDemoConfig(env,now=Date.now()){
  if(env?.ATLAS_GEMINI_RUNTIME_PAID_DEMO!=='1')return null
  const base=runtimeFreeConfig({...env,ATLAS_GEMINI_RUNTIME_FREE:'1'})
  const billingAccount=env.ATLAS_GEMINI_RUNTIME_PAID_BILLING_ACCOUNT??''
- const start=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_START??''),until=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_END??'')
+ const previousEnd=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_END??'')
+ // A single, explicitly issued trial can follow a closed demo. It never renews the six-call window.
+ const ticket=env.ATLAS_GEMINI_RUNTIME_VOICE_TRIAL
+ let start=Date.parse(env.ATLAS_GEMINI_RUNTIME_PAID_START??''),until=previousEnd,trialId
+ if(ticket!==undefined){
+  if(typeof ticket!=='string')return null
+  const parts=ticket.split('@')
+  if(parts.length!==2||!uuid.test(parts[0])||!/^\d{13}$/.test(parts[1]))return null
+  trialId=parts[0]
+  start=Number(parts[1])
+  until=start+86400000
+  if(!Number.isFinite(previousEnd)||previousEnd>start)return null
+ }
  if(!base||!/^billingAccounts\/[A-Z0-9]{6}(?:-[A-Z0-9]{6}){2}$/i.test(billingAccount)||!Number.isFinite(start)||!Number.isFinite(until)||start>now||until<=now||until-start>432000000)return null
- return {...base,billingAccount,start,until}
+ return {...base,billingAccount,start,until,...(trialId?{trialId}:{})}
 }
 export function usableFreeGrant(row,owner,now=Date.now()){
  if(!row||!uuid.test(owner??'')||!uuid.test(row.grant_id??'')||row.user_id!==owner||row.claimed_at!==null)return null
@@ -73,8 +92,24 @@ export async function getVerifiedFreeKey(config,getSubjectToken,fetcher=fetch,ou
  }catch{return fail()}
 }
 
+/** An owner gets one insert, even across tabs and deployments. Never infer a ticket from a client. */
+export async function openVerifiedVoiceTrial({config,verify,claim,open,now=Date.now,signal}){
+ const ready=()=>config&&uuid.test(config.trialId??'')&&!signal?.aborted&&now()>=config.start&&now()<config.until
+ if(!ready())return null
+ try{
+  const key=await verify()
+  if(!key||!ready())return null
+  const result=await claim(config.trialId,config.owner)
+  if(result==='used')return 'used'
+  if(result!==true||!ready())return null
+  // The ticket limits when a call may start. The owner ends the live stream.
+  await open(key)
+  return 'opened'
+ }catch{return null}
+}
+
 export async function openVerifiedPaidDemo({config,verify,admit,open,now=Date.now,signal}){
- const ready=()=>config&&!signal?.aborted&&now()>=config.start&&now()<config.until
+ const ready=()=>config&&!config.trialId&&!signal?.aborted&&now()>=config.start&&now()<config.until
  if(!ready())return null
  try{
   const key=await verify()

@@ -10,7 +10,7 @@ export function validateResearchSnapshot(x,now=Date.now(),requireFresh=false){
  check(fields(x,['schemaVersion','mode','phase','asOf','stale','strategies','openCount','closedOOS','formalForwardClosed','profitabilityVerified','forge','source']));
  check(x.schemaVersion===1&&x.mode==='PAPER_ONLY'&&x.phase==='INTERIM_OOS'&&iso(x.asOf)&&typeof x.stale==='boolean'&&x.formalForwardClosed===0&&x.profitabilityVerified===false);
  const asOf=Date.parse(x.asOf);check(asOf>0&&asOf<=now+60000&&(!requireFresh||(!x.stale&&now-asOf<=150*60000)));
- check(fields(x.source,['iteration','sha256'])&&/^iteration-\d{1,8}-observed-continuity$/.test(x.source.iteration)&&fields(x.source.sha256,['gate-snapshot.json','oos.json','15m-audit.json'])&&Object.values(x.source.sha256).every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)));
+ check(fields(x.source,['iteration','sha256'])&&/^iteration-\d{1,8}-(?:observed-continuity|current-observed)$/.test(x.source.iteration)&&fields(x.source.sha256,x.source.iteration.endsWith('-current-observed')?['summary.json','hourly-diagnostic.json','15m-audit.json']:['gate-snapshot.json','oos.json','15m-audit.json'])&&Object.values(x.source.sha256).every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)));
  check(fields(x.forge,['status','observedQuoteFills'])&&x.forge.status==='RESEARCH_ONLY'&&int(x.forge.observedQuoteFills,0,100000));
  check(Array.isArray(x.strategies)&&x.strategies.length===6&&new Set(x.strategies.map(s=>s.id)).size===6);
  let opens=0,closes=0;

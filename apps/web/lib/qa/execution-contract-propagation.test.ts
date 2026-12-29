@@ -13,6 +13,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 const ROOT = process.cwd()
+const E2E_SPEND_DOUBLE = 'e2e/atlas-build-chat-spend.ts'
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 /** Comment-stripped: a pin must not be satisfiable by prose. */
 const code = (p: string) =>
@@ -36,10 +37,9 @@ function runtimeFiles(dir = ROOT, acc: string[] = []): string[] {
 describe('every governed spend supplies an explicit execution contract', () => {
   /**
    * Every module permitted to call the spend boundary. A CLOSED list of exact
-   * paths, asserted with `toEqual` — a sixth caller fails here, which is the
-   * only reason the list is worth having.
+   * paths, asserted with `toEqual` — an unreviewed caller fails here.
    *
-   * The fifth entry arrived with Media Runtime Phase 5. The first four are
+   * The media adapters are
    * vendor adapters that own a hostname and an SDK; `governed-dispatch.ts` owns
    * neither — it wraps a `MediaProvider`, whose hostname lives in
    * `lib/media/providers/config.ts`. It is on this list for the same reason the
@@ -53,6 +53,10 @@ describe('every governed spend supplies an explicit execution contract', () => {
   const SANCTIONED = [
     'lib/ai/anthropic.ts', 'lib/ai/openai-client.ts',
     'lib/media/image-client.ts', 'lib/media/elevenlabs.ts',
+    // One operator voice turn, fixed-unit ceiling and admission before the
+    // socket opens. The reservation follows the connection until it closes.
+    // The adapter only forwards ctx.execution from the authenticated bridge.
+    'lib/media/elevenlabs-realtime.ts',
     'lib/media/dispatch/governed-dispatch.ts',
     // Phase 2B-2.5. The workflow engine's governed-effect branch: the first
     // non-media place a spend boundary is crossed, and the reason it is here is
@@ -88,8 +92,20 @@ describe('every governed spend supplies an explicit execution contract', () => {
 
   it('only the sanctioned provider modules call the boundary at all', () => {
     const callers = runtimeFiles().filter(rel =>
-      rel !== 'lib/cost/governed-spend.ts' && code(rel).includes('withGovernedSpend('))
+      rel !== 'lib/cost/governed-spend.ts'
+      && rel !== E2E_SPEND_DOUBLE
+      && code(rel).includes('withGovernedSpend('))
     expect(callers.sort()).toEqual([...SANCTIONED].sort())
+  })
+
+  it('the one spend double is confined to the loopback website-build harness', () => {
+    const harness = read('e2e/website-build-server.mjs')
+    expect(harness).toContain("find: '@/lib/cost/governed-spend',replacement:resolve(root,'e2e/atlas-build-chat-spend.ts')")
+    expect(harness).toContain("find: '@anthropic-ai/sdk',replacement:resolve(root,'e2e/atlas-build-chat-provider.ts')")
+    const references = runtimeFiles().filter(rel =>
+      rel !== E2E_SPEND_DOUBLE && code(rel).includes('atlas-build-chat-spend'))
+    expect(references).toEqual([])
+    expect(code(E2E_SPEND_DOUBLE)).not.toMatch(/\bfetch\s*\(|new\s+(WebSocket|Anthropic|OpenAI)\b/)
   })
 
   it('nothing defaults, coalesces or invents an execution contract', () => {
@@ -139,14 +155,19 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
    * effect. A generator, publisher or cron path appearing here would mean the
    * one exemption had been handed to execution.
    */
+  const READ_ONLY_STOP_PROBES = [
+    'app/api/atlas/desktop-voice/route.ts', // owner-only status and scoped inbox reads
+    'lib/atlas/voice-pilot/owner-projects.ts', // owner-only project snapshot
+    'app/api/system/stop-authority/route.ts', // console read
+    'lib/atlas/voice-pilot/stream-authority.ts', // stop-state and identity recheck, never transport
+  ]
   const ALLOWLIST = [
     'app/api/atlas/voice-pilot/speech/route.ts', // preview/operator-only personal Atlas read-aloud trial
     'app/api/chat/route.ts',        // Atlas chat
     'app/api/chat/tts/route.ts',    // Atlas TTS
-    // The stop-authority READ MODEL. It asks the resolver in the interactive
-    // context because that is literally what it is: a human reading a console.
-    // It dispatches nothing and spends nothing — it is not a billable path.
-    'app/api/system/stop-authority/route.ts',
+    'app/api/organization/atlas/route.ts', // tool-free answer from the collaborator's verified read scope
+    'lib/atlas/voice-pilot/stream-bridge.ts', // server-bound operator voice after the access watcher
+    ...READ_ONLY_STOP_PROBES,
   ]
 
   it('only the allowlisted files construct it', () => {
@@ -165,15 +186,25 @@ describe('OPERATOR_INTERACTIVE is the only stop bypass, so its construction is a
     // giving it a project it does not own would be worse.
     for (const rel of ALLOWLIST) {
       const body = code(rel)
-      if (rel === 'app/api/system/stop-authority/route.ts') {
-        // Read-only: it names no scope at all, which is stricter than GLOBAL_ONLY.
-        expect(body).not.toMatch(/withGovernedSpend/)
+      if (READ_ONLY_STOP_PROBES.includes(rel)) {
+        // These observe stop authority. Neither constructs a spend contract
+        // nor opens a provider transport.
+        expect(body).toContain('resolveExecutionStop(')
+        expect(body.match(/context:\s*'OPERATOR_INTERACTIVE'/g), rel).toHaveLength(1)
+        expect(body, rel).not.toMatch(/\.(?:insert|upsert|update|delete)\s*\(|\bfetch\s*\(/)
+        expect(body).not.toMatch(/withGovernedSpend|openAtlasSwedishRealtime|getAnthropic|openAIChatCompletion|new WebSocket/)
         continue
       }
       for (const m of body.matchAll(/context:\s*'OPERATOR_INTERACTIVE'[^}]*\}/g)) {
         expect(m[0], `${rel}: interactive assistance must be GLOBAL_ONLY`).toContain('GLOBAL_ONLY')
       }
     }
+  })
+
+  it('the paid provider diagnostic cannot claim the assistance exemption', () => {
+    const body = code('app/api/system/provider-check/anthropic/smoke/route.ts')
+    expect(body).toMatch(/execution:\s*\{\s*context:\s*'OPERATOR_EXECUTION',\s*scope:\s*GLOBAL_ONLY/)
+    expect(body).not.toContain("'OPERATOR_INTERACTIVE'")
   })
 
   it('no cron/unattended path constructs it', () => {
@@ -339,6 +370,15 @@ describe('every runtime GLOBAL_ONLY is reviewed and justified', () => {
       + 'is not that project’s execution, and the context is INTERACTIVE anyway.',
     'app/api/chat/tts/route.ts':
       'Atlas TTS: reads assistance aloud. No project owns it.',
+    'app/api/organization/atlas/route.ts':
+      'Tool-free collaborator response over an access-checked organization snapshot; '
+      + 'it is not execution for any of the projects it can describe.',
+    'lib/atlas/voice-pilot/stream-bridge.ts':
+      'Transcribes one operator utterance from the authenticated personal voice surface; '
+      + 'the resulting text grants no project execution or tool authority.',
+    'app/api/system/provider-check/anthropic/smoke/route.ts':
+      'Platform provider diagnostic with a fixed prompt and one spend identity. '
+      + 'No project owns the diagnostic; OPERATOR_EXECUTION still honors the global stop.',
     // Platform-wide CFO briefing: aggregates revenue and cost across ALL
     // projects, so no single project’s pause should silence it.
     'app/api/media/cron/morning-briefing/route.ts':

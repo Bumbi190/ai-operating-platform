@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-16T11:25:58.292Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "WebBuilder website-build StudioLayout reusable automotive scroll, espresso and perfume presets in renderPreviewDocument and assembleProjectExport",
+  "workId": "WB-MOTION-20261216",
+  "proposedBranch": "codex/webbuilder-customer-effects-20261216",
+  "mainSha": "5e3e2f715b58e372368af2951ca03b3ecb062297",
+  "openPrCount": 129,
+  "worktreeCount": 294,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Reviewed preflight.json false match 7fa52c43, Family social November calendar, zero website-build files. PR 633 is a stacked prospects draft, no MVP editor in main. Target /build website revision effects only.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

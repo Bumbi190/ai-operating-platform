@@ -2,7 +2,7 @@ import 'server-only'
 
 import type Anthropic from '@anthropic-ai/sdk'
 import { getAnthropic } from '@/lib/ai/anthropic'
-import { openAIChatCompletion, type OpenAIGovernanceContext } from '@/lib/ai/openai-client'
+import { openAIChatCompletion, type GovernedOpenAIChatParams, type OpenAIGovernanceContext } from '@/lib/ai/openai-client'
 import { openAITextOptions } from '@/lib/ai/atlas-model-policy'
 import { reserveAtlasFallback, type AtlasReserveKind } from './atlas-fallback-budget'
 import { promptScriptJsonSchema } from './prompt-script-format'
@@ -22,6 +22,8 @@ interface MediaTextRequest {
 type MediaTextContext = Omit<OpenAIGovernanceContext, 'onFlight'> & {
   /** Supplied only after database verification by the News Hunter caller. */
   verifiedProjectSlug?: string
+  /** A caller deadline must cover both governed providers. */
+  signal?: AbortSignal
 }
 type MediaTextResponse = Pick<Anthropic.Message, 'content'> & { stop_reason?: Anthropic.Message['stop_reason'] }
 type MediaTextFormat = 'prompt_script_v1'
@@ -53,6 +55,7 @@ function mayUseNewsAuthReserve(ctx: MediaTextContext, error: unknown): boolean {
 async function secondaryText(
   ctx: MediaTextContext, input: MediaTextRequest, reason: FailoverReason, format?: MediaTextFormat,
 ): Promise<MediaTextResponse> {
+  ctx.signal?.throwIfAborted()
   // The budget applies to every reserve (including legacy media credit recovery)
   // once the operator opts into the new router. This is BEFORE OpenAI dispatch.
   if (process.env.ATLAS_TEXT_FAILOVER_ENABLED === 'true') {
@@ -76,7 +79,8 @@ async function secondaryText(
     && ctx.project.projectSlug === 'ai-media-automation'
   // The existing cost boundary checks project ownership, stops and budget before
   // an OpenAI API request. SDK retries are disabled there.
-  const response = await openAIChatCompletion(ctx, {
+  ctx.signal?.throwIfAborted()
+  const params: GovernedOpenAIChatParams = {
     ...(format === 'prompt_script_v1'
       ? { response_format: { type: 'json_schema' as const,
           json_schema: { name: 'prompt_script_v1', strict: true, schema: promptScriptJsonSchema } } }
@@ -87,7 +91,10 @@ async function secondaryText(
       ...(input.system ? [{ role: 'system' as const, content: input.system }] : []),
       ...input.messages,
     ],
-  })
+  }
+  const response = ctx.signal
+    ? await openAIChatCompletion(ctx, params, { signal: ctx.signal })
+    : await openAIChatCompletion(ctx, params)
   const choice = response?.choices?.[0]
   const text = choice?.message?.content
   if (choice?.finish_reason !== 'stop' || choice?.message?.refusal
@@ -108,6 +115,7 @@ export function getMediaTextClient(ctx: MediaTextContext) {
   return {
     messages: {
       async create(input: MediaTextRequest, format?: MediaTextFormat): Promise<MediaTextResponse> {
+        ctx.signal?.throwIfAborted()
         if (format && (format !== 'prompt_script_v1' || !canUsePromptScriptFormat(ctx, input))) {
           throw new Error('MEDIA_TEXT_FORMAT_NOT_ALLOWED')
         }

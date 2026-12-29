@@ -5,7 +5,7 @@
  * inspect what is actually sent to the model, so they prove the legacy chat path — not
  * just the isolated reader — carries the facts, and only when it should.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -33,12 +33,17 @@ const LABELS = [
   'Erbjudanden senaste 24 h', 'Slutförda affärer totalt', 'Slutförda affärer senaste 24 h',
 ]
 
-const day = (offset = 0) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10)
+const DAY_MS = 86_400_000
+const NOW = new Date('2026-10-11T08:00:00.000Z')
+const unexpectedFetch = vi.fn(async () => { throw new Error('No external HTTP allowed in this chat fixture') })
+
 function snap(overrides: Record<string, unknown> = {}, metrics: Record<string, number | null> = {}, ageMs = 60_000) {
   const t = new Date(Date.now() - ageMs).toISOString()
   const row: Record<string, unknown> = {
-    project_id: HB_ID, snapshot_date: day(), observed_at: t, captured_at: t,
-    schema_version: 1, window_hours: 24, completeness: 'complete', unavailable: {},
+    project_id: HB_ID, snapshot_date: t.slice(0, 10), observed_at: t, captured_at: t,
+    schema_version: 2, definition_id: 'handlarborsen-production-v2',
+    data_scope: 'production_excluding_quarantined_test', excluded_test_organisations: 1,
+    window_hours: 24, completeness: 'complete', unavailable: {},
   }
   KEYS.forEach((k, i) => { row[k] = 701 + i }) // distinctive: appear nowhere else in a prompt
   return { ...row, ...metrics, ...overrides }
@@ -110,7 +115,11 @@ const snapshotReads = () => tablesRead.filter((t) => t === 'handlarborsen_market
 
 beforeEach(() => {
   sessionUser = { id: ME, email: 'me@example.com' }
-  process.env.ANTHROPIC_API_KEY = 'test-key'
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  unexpectedFetch.mockClear()
+  vi.stubGlobal('fetch', unexpectedFetch)
   tablesRead = []
   snapshots = [snap()]
   projects = [
@@ -119,11 +128,19 @@ beforeEach(() => {
   ]
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  expect(unexpectedFetch).not.toHaveBeenCalled()
+})
+
 describe('real chat · Handlarbörsen question with access and a complete report', () => {
   it('"Hur går det för Handlarbörsen?" puts the stored report in the prompt sent to the model', async () => {
     const system = await ask('Hur går det för Handlarbörsen?')
     expect(system).toContain(HEADER)
     expect(system).toContain('komplett — 11 av 11 mätvärden')
+    expect(system).toContain('Antalet verkliga bilhandlare är inte verifierat av denna definition.')
   })
 
   it('all 11 metrics appear with their Swedish labels and the STORED values', async () => {
@@ -139,11 +156,26 @@ describe('real chat · Handlarbörsen question with access and a complete report
   })
 
   it('with a previous snapshot the comparison is stated, for stock metrics only', async () => {
-    snapshots = [snap(), snap({ snapshot_date: day(1) }, { companies_registered_total: 690 })]
+    snapshots = [snap(), snap({}, { companies_registered_total: 690, bids_last_24h: 50 }, DAY_MS + 60_000)]
     const system = await ask('Hur går det för Handlarbörsen?')
     expect(system).toContain('Jämförelse mot rapporten')
     expect(system).toContain('- Registrerade företag: +11')
     expect(system).not.toContain('Ingen tidigare rapport finns')
+    const comparison = system.slice(system.indexOf('Jämförelse mot rapporten'))
+    expect(comparison).not.toMatch(/- [^\n]*senaste 24 h: [+-]\d/)
+  })
+
+  it('does not compare days when the excluded population changed', async () => {
+    snapshots = [
+      snap(),
+      snap({ excluded_test_organisations: 2 }, { companies_registered_total: 690 }, DAY_MS + 60_000),
+    ]
+    const system = await ask('Hur går det för Handlarbörsen?')
+    expect(system).toContain(HEADER)
+    expect(system).toContain('- Registrerade företag: 701')
+    expect(system).toContain('Urvalet av testdata har ändrats eller kunde inte verifieras.')
+    expect(system).not.toContain('Jämförelse mot rapporten')
+    expect(system).not.toContain('- Registrerade företag: +11')
   })
 
   it('an unavailable metric is "Okänt" with its reason — never 0', async () => {
@@ -160,6 +192,22 @@ describe('real chat · Handlarbörsen question with access and a complete report
 })
 
 describe('real chat · honest absence', () => {
+  it('warns about a test-inclusive legacy report without passing its totals to the model', async () => {
+    snapshots = [snap({
+      schema_version: 1,
+      definition_id: 'handlarborsen-legacy-v1',
+      data_scope: 'legacy_all_organisations',
+      excluded_test_organisations: null,
+    })]
+    const system = await ask('Hur går det för Handlarbörsen?')
+    expect(snapshotReads()).toBeGreaterThan(0)
+    expect(system).toContain('[HANDLARBÖRSEN — ÄLDRE TESTINKLUDERANDE STATISTIK]')
+    expect(system).toContain('Ingen statistik över verkliga bilhandlare eller tillväxt får härledas härifrån.')
+    expect(system).not.toContain(HEADER)
+    expect(system).not.toContain(NOTICE)
+    for (const label of LABELS) expect(system).not.toContain('- ' + label + ':')
+  })
+
   it('no stored report → an explicit "saknas" notice and no numbers', async () => {
     snapshots = []
     const system = await ask('Hur går det för Handlarbörsen?')
@@ -178,7 +226,7 @@ describe('real chat · honest absence', () => {
   })
 
   it('an old report is still given, flagged as possibly out of date', async () => {
-    snapshots = [snap({}, {}, 3 * 86_400_000)]
+    snapshots = [snap({}, {}, 3 * DAY_MS)]
     const system = await ask('Hur går det för Handlarbörsen?')
     expect(system).toContain(HEADER)
     expect(system).toContain('kan vara inaktuell')

@@ -14,7 +14,8 @@
  *      graph code polls.
  *   3. LOSING THE ROLLBACK. `?ui=legacy` must render the page that shipped —
  *      pinned by hash: the page body, the client markup, the inspector file,
- *      and four canvas renders byte-for-byte against origin/main 430259e.
+ *      and four canvas renders against 430259e with only generated CSS class
+ *      suffixes excluded from the byte comparison.
  *   4. BREAKING THE SHELL. The vNext page sits in the vNext chrome (breadcrumbs,
  *      hint bar, mobile header), not the legacy CommandBar the old height assumed.
  */
@@ -26,6 +27,9 @@ import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntelligenceGraphEdge, IntelligenceGraphNode } from '@/lib/intelligence/graph-contract'
 import { GraphCanvas } from '@/components/platform/intelligence/GraphCanvas'
+import { AtlasLauncherOrb } from '@/components/platform/os/AtlasLauncherOrb'
+import { MobileRailToggle } from '@/components/platform/os/MobileRailToggle'
+import { isVNextProjectPath, shouldHideDesktopActivityPeek } from '@/lib/nav/activity-peek-visibility'
 import { NodeInspector } from '@/components/platform/intelligence/NodeInspector'
 import { IntelligenceGraphList } from '@/components/platform/vnext/IntelligenceGraphList'
 import { GRAPH_VISUAL_TOKENS, getEdgeVisual } from '@/components/platform/intelligence/graph-visuals'
@@ -211,29 +215,38 @@ function legacyCanvas(props: Record<string, unknown>): string {
   return renderToStaticMarkup(createElement(GraphCanvas as never, { onSelect: () => {}, ...props }))
 }
 
+// Fixtures were independently rendered from 430259e with the same inputs.
+// Keep semantic class names and normalize only Vitest's scoped suffixes.
+function legacyCanvasHash(props: Record<string, unknown>): string {
+  const markup = legacyCanvas(props).replace(/class="([^"]*)"/g, (_attribute, classes: string) =>
+    'class="' + classes.split(' ').map(name => name.replace(/^(_[A-Za-z0-9_-]+)_[a-f0-9]{6}$/, '$1')).join(' ') + '"',
+  )
+  return sha(markup)
+}
+
 const LEGACY_CANVAS_RENDERS: Record<string, { props: Record<string, unknown>; hash: string }> = {
   'operations-portfolio': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: null, mode: 'operations' },
-    hash: 'ffa43ab30ef902dd8e23934dfdcec6c51d8937986bce254bf167a787bca1ba3e',
+    hash: '0a38e31d75e78a335d3d10ac998ccb41fd71c3f1d8420b46875df5392c8d53c7',
   },
   'operations-selected-sheet': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: 'run:r2', mode: 'operations', inspectorOpen: true, semanticContext: 'detail' },
-    hash: '7a93740daa37ee7b4e6c9cff94229db5716e0d0938a45a02142f9dd2c01306f8',
+    hash: 'a5e76cd2591d30c827162e9679e646ea39266b7816c29386858fd050bc180712',
   },
   'operations-isolated': {
     props: { nodes: OPERATIONS_FIXTURE_NODES, edges: OPERATIONS_FIXTURE_EDGES, selectedId: 'workflow:w1', mode: 'operations', isolatedIds: new Set(['workflow:w1', 'run:r1', 'run:r2', 'run:r4', 'agent:a1', 'agent:a2']) },
-    hash: '8e8fef004f83cde31e2d69ca377646c7cfdc1de1b3778f05e3f96c2779ea8bb2',
+    hash: '5cabac783d2347fba1dbc372a4ea9929802ad47456bc06cbdf8a7ad74d05436b',
   },
   'system-detail': {
     props: { nodes: SYSTEM_FIXTURE_NODES, edges: SYSTEM_FIXTURE_EDGES, selectedId: null, mode: 'system', semanticContext: 'detail' },
-    hash: 'bc7776a43113bfe936ad0f3f805c8bf1cdf6d6007164c5715f96c1d18c12a1e0',
+    hash: 'ae77317855819bb4eb2fbfc131a0d08443000ffbc53fa0f88b482d7ec6206996',
   },
 }
 
 describe('phase 18 · the legacy rollback is the page that shipped', () => {
-  it('renders the legacy canvas byte-identically to origin/main 430259e', () => {
+  it('matches the legacy canvas from 430259e apart from generated class suffixes', () => {
     for (const [name, { props, hash }] of Object.entries(LEGACY_CANVAS_RENDERS)) {
-      expect(sha(legacyCanvas(props)), name).toBe(hash)
+      expect(legacyCanvasHash(props), name).toBe(hash)
     }
   })
 
@@ -736,7 +749,11 @@ describe('phase 18 · layout, scale and motion', () => {
     // T2a: a height, not a minimum — the canvas absorbs what the chrome does not use.
     expect(CSS).toMatch(/\.field \{[^}]*\n  height: calc\(100dvh - var\(--ig-shell-chrome\)\);\n  min-height: 28rem;/)
     expect(CSS).not.toContain('min-height: calc(100dvh - var(--ig-shell-chrome));')
-    expect(CSS).toContain('--ig-shell-chrome: calc(var(--ig-mobile-header) + var(--ig-crumbs) + var(--ig-hints));')
+    expect(CSS).toContain('--ig-shell-chrome: calc(var(--os-shell-topbar, 0px) + var(--ig-mobile-header) + var(--ig-crumbs) + var(--ig-hints));')
+    const shell = read('app/globals.css')
+    expect(shell).toMatch(/:root\s*\{[^}]*--os-shell-topbar: 0px;/)
+    expect(shell).toMatch(/@media \(min-width: 1024px\)\s*\{\s*\[data-shell-generation='vnext'\]\s*\{\s*--os-shell-topbar: 66px;/)
+    expect(read('components/platform/vnext/ShellTopBar.module.css')).toContain('height: var(--os-shell-topbar, 66px);')
     expect(CSS).toContain('--ig-crumbs: calc(14px + 1.00625rem);')
     expect(CSS).toContain('--ig-hints: 2.25rem;')
     expect(CSS).toMatch(/@media \(max-width: 1023px\) \{\s*\.field \{ --ig-mobile-header: 62px; \}/)
@@ -1114,27 +1131,29 @@ describe('phase 18 T2a · inspector width', () => {
 })
 
 describe('phase 18 T2a · shell geometry', () => {
-  const PEEK = read('components/platform/os/MobileRailToggle.tsx')
   const LAUNCHER = read('components/platform/os/AtlasMiniOrb.tsx')
+  const LAUNCHER_CSS = read('components/platform/os/AtlasMiniChatPanel.module.css')
 
-  it('measures the floating corner from the activity peek and the Atlas launcher', () => {
-    // The peek: right-5 (1.25rem) + px-4 twice (2rem) + w-3.5 icon (0.875rem) + gap-2 (0.5rem) + a 12px label,
-    // and with live events gap-2 (0.5rem) + a 4px dot + gap-1 (0.25rem) + 10px digits.
-    expect(PEEK).toContain('fixed z-50 bottom-5 right-5 h-11 px-4 rounded-full flex items-center gap-2')
-    expect(PEEK).toContain('<Activity className="w-3.5 h-3.5" />')
-    expect(PEEK).toContain('<span className="text-[12px] font-semibold tracking-tight">Activity</span>')
-    expect(PEEK).toContain('<span className="inline-flex items-center gap-1 caption-mono text-[10px] text-white/90">')
-    expect(PEEK).toContain('<PulseDot tone="emerald" size={4} />')
-    const remParts = 1.25 + 2 + 0.875 + 0.5 + 0.5 + 0.25 + 0.5 // … + 0.5rem of air
-    expect(CSS).toContain(`--ig-float-right: calc(${remParts}rem + 63px);`)
-    // Up from the bottom: the peek alone is bottom-5 + h-11 (4rem); from lg the launcher sits on top of it.
-    expect(LAUNCHER).toContain('const MINI_SIZE = 52')
-    expect(LAUNCHER).toContain('const LAUNCHER_BOTTOM = ACTIVITY_PEEK_BOTTOM + ACTIVITY_PEEK_HEIGHT + STACK_GAP  // 76')
-    expect(LAUNCHER).toMatch(/className="hidden lg:block fixed z-50"\s*style=\{\{ bottom: `\$\{LAUNCHER_BOTTOM\}px`, right: `\$\{STACK_RIGHT\}px` \}\}/)
-    expect(CSS).toContain('--ig-float-top: 4.5rem;')
-    expect(CSS).toMatch(/@media \(min-width: 1024px\) \{\s*\.field \{ --ig-float-top: calc\(max\(4rem, 128px\) \+ 0\.5rem\); \}/)
-    // The peek is on this route at every width: it only stands down on Atlas Home.
-    expect(read('lib/nav/activity-peek-visibility.ts')).toContain('return pathname === ATLAS_HOME_PATH && isVNext(generation)')
+  it('reserves the floating corner for the activity peek and Atlas launcher at every width', () => {
+    expect(shouldHideDesktopActivityPeek('/intelligence/graph', 'vnext')).toBe(false)
+    expect(isVNextProjectPath('/intelligence/graph', 'vnext')).toBe(false)
+    const peek = renderToStaticMarkup(createElement(MobileRailToggle, { liveCount: 12, uiGeneration: 'vnext', children: null }))
+    expect(peek).toMatch(/<button[^>]*data-activity-peek[^>]*class="[^"]*bottom-5 right-5 h-11 px-4 /)
+    expect(peek).toContain('data-activity-label')
+    expect(peek).toContain('Aktivitet')
+    expect(peek).toContain('data-activity-count')
+    expect(peek).toContain('env(safe-area-inset-bottom, 0px)')
+    expect(peek).toContain('env(safe-area-inset-right, 0px)')
+    const launcherSize = Number(LAUNCHER.match(/onClick=\{state.openPanel\}\s*size=\{(\d+)\}/)?.[1])
+    expect(launcherSize).toBe(40)
+    const orb = renderToStaticMarkup(createElement(AtlasLauncherOrb, { phase: 'idle', size: launcherSize }))
+    const diameter = Number(orb.match(/<button[^>]*style="width:(\d+)px;height:\1px"/)?.[1])
+    expect(diameter).toBe(44)
+    const bottom = Number(LAUNCHER_CSS.match(/\.launcherDock\s*\{[^}]*bottom: calc\((\d+)px \+ env\(safe-area-inset-bottom, 0px\)\);/)?.[1])
+    expect(bottom).toBe(76)
+    expect(CSS).toContain('--ig-float-right: calc(5.875rem + 63px + env(safe-area-inset-right, 0px));')
+    expect(CSS).toContain(`--ig-float-top: calc(max(4rem, ${bottom + diameter}px) + 0.5rem + env(safe-area-inset-bottom, 0px));`)
+    expect(codeOnly(CSS).match(/--ig-float-top:\s*[^;]+;/g)).toHaveLength(2) // shared reserve, then fullscreen reset
   })
 
   it('keeps the panel above the floating corner and the legend beside it', () => {
@@ -1831,7 +1850,7 @@ describe('phase 18 T3b · release hardening', () => {
     expect(text(system)).toContain('Ingen System Map-artefakt ännu')
     expect(text(await renderVNext(graphState()))).toContain('Execution Replay')
     for (const [name, { props, hash }] of Object.entries(LEGACY_CANVAS_RENDERS)) {
-      expect(sha(legacyCanvas(props)), name).toBe(hash)
+      expect(legacyCanvasHash(props), name).toBe(hash)
     }
   })
 

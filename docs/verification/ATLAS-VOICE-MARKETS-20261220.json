@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-20T11:51:51.740Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Gemini duplex speech interruption and sourced public lookup for equities crypto and vehicle marketplace in Atlas Live",
+  "workId": "ATLAS-VOICE-MARKETS-20261220",
+  "proposedBranch": "fix/atlas-live-interrupt-markets-20261220",
+  "mainSha": "3aff4a391a54879e173092a225cca17be87f43e6",
+  "openPrCount": 128,
+  "worktreeCount": 299,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "Checked open PRs, branch and worktree inventory. PR 578 targets Nova legacy microphone, document-mode and chat. No edits to Gemini owner entry or stream. PRs 709,712,713 are merged. No reusable open PR for this extension of the current production flow.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

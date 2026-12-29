@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "ci/full-web-pg17-dual-fixture-20261211": false,
       "fix/monthly-pdf-output-encoding-20261202": false,
       "fix/the-prompt-comment-privacy-20261209": false,
       "fix/the-prompt-instagram-intake-20261210": false,

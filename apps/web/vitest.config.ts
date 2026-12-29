@@ -15,6 +15,9 @@ export default defineConfig({
   css: { postcss: {} },
   test: {
     environment: "node",
+    setupFiles: process.env.OMNIRA_FULL_WEB_SQL_TEMPLATE !== undefined ||
+      process.env.OMNIRA_FULL_WEB_SQL_CONTAINER_ID !== undefined
+      ? ['./scripts/full-web-sql-fixture.setup.ts'] : [],
     include: [
       'lib/calendar/**/*.test.{ts,tsx}',
       'lib/review-content/**/*.test.{ts,tsx}',

@@ -19,6 +19,13 @@ export interface BusinessProfile {
   focus: string
   /** The operating principle that shapes how Atlas treats this business. */
   principle: string
+  /** Strategic background for briefings. Current status and results need separate evidence. */
+  overview?: {
+    purpose: string
+    audience: string
+    goal: string
+    offering: string
+  }
 }
 
 /**
@@ -29,28 +36,55 @@ export const BUSINESS_PROFILES: Record<string, BusinessProfile> = {
   'familje-stunden': {
     slug: 'familje-stunden',
     name: 'Familje-Stunden',
-    focus: 'Premium personalised children’s content.',
+    focus: 'Månadsäventyr med Nova och Pling för barnfamiljer.',
     principle: 'Quality over automation — every package is human-reviewed before it ships.',
+    // content/familje-stunden/marketing-bible.md, §§1–2
+    overview: {
+      purpose: 'Göra det enkelt för barn och föräldrar att leka och lära tillsammans hemma utan att behöva planera.',
+      audience: 'Familjer med barn i åldern 3–7 år.',
+      goal: 'Ge familjerna en gemensam stund som de vill återkomma till varje månad.',
+      offering: 'Månadsäventyr med Nova och Pling. Familjerna får bland annat sagor, ljudsagor, spel, gemensamma aktiviteter och material att skriva ut.',
+    },
   },
   'gainpilot': {
     slug: 'gainpilot',
     name: 'GainPilot',
-    focus: 'B2B lead generation and conversion.',
-    principle: 'Lead generation first — qualify and convert inbound into booked revenue.',
+    focus: 'Strukturerad styrketräning och mätbara framsteg.',
+    principle: 'Ground coaching in the individual’s training history and goals.',
+    // Executive Intelligence v1.0 §5.8 and GainPilot Product Vision v1.0, ch. 14 (planned experience).
+    overview: {
+      purpose: 'Hjälpa den som tränar att förstå hur dagens pass hänger ihop med de långsiktiga målen.',
+      audience: 'Personer som vill träna styrka efter en plan och följa sin utveckling.',
+      goal: 'Göra framstegen mätbara över tid så att det går att avgöra när träningen behöver justeras.',
+      offering: 'Tanken är att kombinera träningsprogram, en logg över genomförda pass och personlig coachning.',
+    },
   },
   'handlarborsen': {
     slug: 'handlarborsen',
     name: 'Handlarbörsen',
     focus:
-      'Closed Swedish B2B marketplace where verified car dealers trade vehicles with each other. ' +
-      'Goals: active dealers, published vehicles, bids and deal activity, customer activation and pilot response, revenue and costs, competitor watch.',
+      'En sluten svensk marknadsplats där verifierade bilhandlare köper och säljer fordon. ' +
+      'Följ aktiva handlare, publicerade fordon, bud, affärer, respons på piloten, intäkter, kostnader och konkurrenter.',
     principle: 'Observer only — read, report and recommend; never change anything autonomously.',
+    overview: {
+      purpose: 'Underlätta handeln med fordon direkt mellan bilhandlare.',
+      audience: 'Verifierade bilhandlare i Sverige.',
+      goal: 'Få fler handlare att bli aktiva, lägga ut fordon, lämna bud och göra affärer.',
+      offering: 'En gemensam marknadsplats där handlare kan visa sitt utbud och få bud från andra handlare.',
+    },
   },
   'ai-media-automation': {
     slug: 'ai-media-automation',
     name: 'The Prompt',
-    focus: 'Autonomous AI-news short-form media (Instagram, Facebook, YouTube).',
+    focus: 'Lättbegripliga AI-nyheter i kortformat för Instagram, Facebook och YouTube.',
     principle: 'AI media at volume — publish reliably twice a day, then grow the audience.',
+    // Executive Intelligence v1.0 §§5.8–5.9 and The-Prompt-Tillvaxtplan.md
+    overview: {
+      purpose: 'Göra det lätt att förstå vad som händer inom AI och varför det spelar roll.',
+      audience: 'Tittare som vill följa utvecklingen inom AI genom korta nyhetsinslag.',
+      goal: 'Publicera två korta videor om dagen, nå fler tittare och få dem att återkomma.',
+      offering: 'Korta nyhetsvideor för sociala medier. Arbetet går från nyhetsurval och manus till berättarröst och video, med allt mer automatiserad produktion.',
+    },
   },
 }
 

@@ -48,7 +48,10 @@ function snapshot(
     snapshot_date: date,
     observed_at: observedAt,
     captured_at: observedAt,
-    schema_version: 1,
+    schema_version: 2,
+    definition_id: 'handlarborsen-production-v2',
+    data_scope: 'production_excluding_quarantined_test',
+    excluded_test_organisations: 1,
     window_hours: 24,
     completeness: 'complete',
     unavailable: {},
@@ -65,6 +68,7 @@ const html = (rows = [snapshot()], now = NOW) =>
     createElement(HandlarborsenOverview, {
       report: report(rows, now),
       reportHref: '/projects/handlarborsen/marketplace',
+      now,
     }),
   )
 
@@ -83,8 +87,12 @@ describe('Handlarbörsen visual pulse — verified read-only representation', ()
     ])
     expect(model.snapshotDate).toBe('2026-10-11')
     expect(model.availableCount).toBe(11)
-    expect(html()).toContain('inte en uppmätt kundresa eller konvertering')
-    expect(html()).not.toContain('konverteringsgrad')
+    const pulse = renderToStaticMarkup(createElement(HandlarborsenVisualPulse, {
+      report: report(),
+      reportHref: null,
+    }))
+    expect(pulse).toContain('inte en uppmätt kundresa eller konvertering')
+    expect(pulse).not.toMatch(/konverteringsgrad|\d\s*%/i)
   })
 
   it('keeps legacy proposals out of Marknadspuls while Atlas retains its manual analysis', () => {
@@ -146,6 +154,7 @@ describe('Handlarbörsen visual pulse — verified read-only representation', ()
       createElement(HandlarborsenOverview, {
         report: report(rows, late, [run]),
         reportHref: null,
+        now: late,
       }),
     )
     expect(out).toContain('Okänt')
@@ -194,10 +203,17 @@ describe('Handlarbörsen visual pulse — verified read-only representation', ()
 })
 
 describe('Handlarborsen overview hierarchy', () => {
-  it('places charts after KPI and before secondary pulse, collapsing only the breakdown', () => {
+  it('shows the summary and trends before the collapsed details and secondary pulse', () => {
     const out = html()
-    expect(out.indexOf('id="hb-overview"')).toBeLessThan(out.indexOf('id="hb-trend-heading"'))
-    expect(out.indexOf('id="hb-trend-heading"')).toBeLessThan(out.indexOf('id="hb-market-pulse"'))
+    const sections = [
+      'id="hb-executive-heading"', 'id="hb-trend-heading"',
+      'Fördjupning · alla nyckeltal', 'id="hb-overview"', 'id="hb-market-pulse"', 'id="hb-atlas-evidence"',
+    ].map((marker) => out.indexOf(marker))
+    expect(sections.every((index) => index >= 0)).toBe(true)
+    expect(sections).toEqual([...sections].sort((a, b) => a - b))
+    const deepDive = out.match(/<details\b[^>]*><summary><span>Fördjupning · alla nyckeltal/)?.[0]
+    expect(deepDive).toBeDefined()
+    expect(deepDive).not.toMatch(/<details[^>]*\bopen/)
     const pulse = out.slice(out.indexOf('aria-labelledby="hb-market-pulse"')).split('</section>')[0]
     const disclosure = pulse.match(/<details\b[^>]*>[\s\S]*?<\/details>/)![0]
     expect(disclosure).not.toMatch(/<details[^>]*\bopen/)

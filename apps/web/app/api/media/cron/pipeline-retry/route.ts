@@ -9,7 +9,7 @@
  *      failed (med attempts++) så de retrias.
  *   2. RETRY: steg i 'failed' med attempts<3 och förfallen next_retry_at → körs om
  *      via step2/step3 (?scriptId kringgår tidsfönstret). Färska (≤4 dagar) endast.
- *   3. STEP1-VAKT: om inget script genererats idag (vid checkpoints) → kör om step1.
+ *   3. STEP1-VAKT: rapportera dagsstatus utan ny jakt eller extra modellkostnad.
  *
  * Max attempts (3) nådda → ingen mer auto-retry; ytas i Operations Center + Action
  * Center (steget förblir 'failed' med next_retry_at = null).
@@ -18,7 +18,8 @@
  */
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendPipelineAlert } from '@/lib/media/alert'
+import { eligibleForTechnicalQualityRetry } from '@/lib/media/quality-retry-policy'
+import { MIRA_NARRATION_LIMIT } from '@/lib/media/script-prompt'
 import { PLATFORM_SOCIAL_PROJECT_SLUG } from '@/lib/media/social-destination'
 import { isSpendGateEnforced } from '@/lib/cost/spend-gate-flag'
 import { validatedVoiceOrphanRecoveryStartAt } from '@/lib/media/voice-orphan-recovery-policy'
@@ -113,13 +114,24 @@ export async function GET(request: Request) {
   results.qualityRecoveryVoice = []
   if (!voiceProjectError && voiceProject?.id) {
     const { data: qualityDue, error: qualityFindError } = await db.from('media_scripts')
-      .select('id')
+      .select('id,project_id,news_item_id,status,version,hook,script,quality_score,generated_at,published_at,voice_status,video_status,audio_url,video_url,media_news_items(project_id,raw_output)')
       .eq('project_id', voiceProject.id)
       .eq('status', 'pending_review').in('version', [1, 2])
       .gte('generated_at', sixHoursAgo).lt('generated_at', tenMinAgo)
       .order('generated_at', { ascending: false }).limit(1)
     if (!qualityFindError) {
       for (const script of qualityDue ?? []) {
+        // Rechecks score the exact text. They cannot shorten a narration or
+        // repair a factual rejection. The endpoint still revalidates and claims.
+        if (!eligibleForTechnicalQualityRetry(script, THE_PROMPT_IMAGE_PROJECT, Date.now())
+          || !script.news_item_id || !script.hook?.trim() || !script.script?.trim()
+          || script.script.length > MIRA_NARRATION_LIMIT) continue
+        // Mira's v1 snapshot requires primary evidence. The legacy summary
+        // evaluator advances to v3 and cannot recover that exact slot.
+        const news = script.media_news_items
+        const data = news?.raw_output
+        if (news?.project_id !== script.project_id || !data || typeof data !== 'object'
+          || Array.isArray(data) || 'mira_source_observation' in data) continue
         const result = await callStep('/api/media/cron/quality-recheck', script.id)
         ;(results.qualityRechecked as unknown[]).push(result)
         if (result.ok) {
@@ -240,34 +252,18 @@ export async function GET(request: Request) {
     ;(results.breakingPublished as unknown[]).push({ scriptId: s.id, publish: pub, youtube: yt })
   }
 
-  // ── 3. STEP1-VAKT: inget script idag vid checkpoints (09/12/15 UTC) ───────────
-  const hour = new Date().getUTCHours()
-  if ([9, 12, 15].includes(hour)) {
-    const { data: project } = await db.from('projects').select('id').eq('slug', PROMPT_SLUG).maybeSingle()
-    if (project?.id) {
-      const todayStart = new Date(); todayStart.setUTCHours(0, 0, 0, 0)
-      const { count } = await db.from('media_scripts')
-        .select('id', { count: 'exact', head: true })
-        .eq('project_id', project.id)
-        .gte('generated_at', todayStart.toISOString())
-      if ((count ?? 0) === 0) {
-        log('Inget script genererat idag — kör om step1')
-        const r = await callStep('/api/media/cron/step1', '')   // step1 ignorerar scriptId, kör hela hunten
-        results.step1Guard = r
-        // Give the 5-minute recovery loop 15 minutes before declaring an incident.
-        // One mail per checkpoint instead of a false alarm on the first 504.
-        const minute = new Date().getUTCMinutes()
-        if (!r.ok && minute >= 15 && minute < 20) {
-          await sendPipelineAlert({
-            cronRoute: 'cron/pipeline-retry', step: 'step1_guard',
-            error: `step1 producerade inget innehåll idag och omkörning misslyckades (HTTP ${r.status ?? '?'})`,
-            context: { hour, note: 'Inget innehåll idag — kräver åtgärd' },
-          })
-        }
-      } else {
-        results.step1Guard = { ok: true, scriptsToday: count }
-      }
-    }
+  // 3. Observe only. The scheduled morning and evening jobs own Step 1.
+  // Never run another hunt from a five-minute tick, even on a failed lookup.
+  const day = new Date(nowIso)
+  if ([9, 12, 15].includes(day.getUTCHours()) && !voiceProjectError && voiceProject?.id) {
+    day.setUTCHours(0, 0, 0, 0)
+    const { count, error } = await db.from('media_scripts')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', voiceProject.id)
+      .gte('generated_at', day.toISOString())
+    results.step1Guard = error || count == null
+      ? { ok: false, status: 'lookup_unavailable' }
+      : { ok: count > 0, scriptsToday: count, status: 'observation_only' }
   }
 
   return NextResponse.json({ ranAt: nowIso, ...results })

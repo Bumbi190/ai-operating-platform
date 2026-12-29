@@ -7,8 +7,10 @@ import {useOptionalAtlas} from '@/lib/atlas/runtime'
 import {AtlasConversationComposer} from '@/components/platform/vnext/AtlasConversationComposer'
 import {AtlasBuildSurface} from '@/components/platform/vnext/AtlasBuildSurface'
 import type {EnsureStudioInput,StudioSelection,StudioView,StudioWorkspaceRef} from '@/lib/website-build/studio/types'
+import {StudioCalls} from './StudioCalls'
 import {StudioProjectPicker} from './StudioProjectPicker'
 import {StudioEmptyPreview} from './StudioEmptyPreview'
+import {ProjectEffects} from './StudioEffects'
 import {StudioLayout} from './StudioLayout'
 import {StudioLifecycleActions} from './StudioLifecycleActions'
 import {StudioBudgetForm} from './StudioBudgetForm'
@@ -93,6 +95,7 @@ export function AtlasBuilderStudio({model}:{model:StudioView}){
    <StudioProjectPicker id={controlsId+'-project'} projects={view.projects} selected={selected} onChange={id=>{const p=view.projects.find(p=>p.id===id)??(selected?.id===id?selected:null);void open(p?{projectSlug:p.slug}:{})}}/>
    <div className={styles.headerActions}>
     <div id={controlsId+'-actions'} className={styles.headerActionButtons}>
+     <StudioCalls operatorId={model.operatorId}/>
      <StudioSettings key={selected?.id??'new'}>
       <label>Visa <select aria-label="Projektlista" value={view.include??'active'} onChange={e=>void open({},e.target.value as Filter)}><option value="active">Aktiva projekt</option><option value="archived">Arkiverade projekt</option><option value="trashed">Papperskorgen</option></select></label>
       {selected&&<div className={styles.setup}>
@@ -111,6 +114,8 @@ export function AtlasBuilderStudio({model}:{model:StudioView}){
   </header>
   {error&&<p role="alert" className={styles.error}>{error}</p>}{loading&&<p role="status" className={styles.status}>Läser projektet…</p>}
   {selected&&selected.lifecycle.state==='active'&&selected.budget.state!=='configured'&&<div className={styles.budgetPrompt}><StudioBudgetForm key={selected.id} project={selected} onSaved={()=>{if(current.current.selected?.id===selected.id)reload()}}/></div>}
+  <ProjectEffects key={model.operatorId+":"+(selected?.id??"new")} operatorId={model.operatorId} projectId={selected?.id} name={selected?.name??""} brief={view.plan?.currentRevision.brief??view.conversation?.website?.brief??''} disabled={readOnly||loading||view.state!=="ok"}>
   {view.conversation?<AtlasBuildSurface key={view.conversation.id} mode="studio" conversationModel={view.conversation} plan={view.plan} initialSession={view.session} workspaceReadable={view.state==='ok'} brief={view.conversation.website?.brief??undefined} studioProject={selected} readOnly={readOnly||loading} canSend={canSend} initialTurn={initialTurn}/>:<StudioLayout chat={draftChat} website={<StudioEmptyPreview/>} desktop={<section><h2>Atlas skrivbord</h2><p>Skrivbordet visas här när en verifierad datoranslutning finns.</p><a href="/settings/website-build">Visa mappinställningar</a></section>} files={<section><h2>Projektets filer</h2><p>Välj projekt eller beskriv en ny hemsida. Projektets material samlas här när det har sparats.</p></section>} tasks={<section><h2>Atlas arbetssteg</h2><p>Börja med en plan i chatten. Här visas sedan byggets verkliga status.</p></section>}/>}
+  </ProjectEffects>
  </section>
 }

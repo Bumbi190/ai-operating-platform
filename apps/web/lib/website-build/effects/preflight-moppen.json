@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-21T22:10:40.210Z",
+  "repository": "Bumbi190/ai-operating-platform",
+  "project": "Omnira",
+  "task": "Moppen squeegee foam wipe reusable service transitions",
+  "workId": "MOPPEN-20261221",
+  "proposedBranch": "codex/moppen-squeegee-20261221",
+  "mainSha": "8775a03e5c4ed81c476da3780790916f80f8cae1",
+  "openPrCount": 128,
+  "worktreeCount": 293,
+  "decision": "new_branch_approved",
+  "code": "no_matching_work",
+  "candidates": [],
+  "branchMatches": [],
+  "worktreeMatches": [],
+  "reason": "PR633 handles prospects. Effects PR711 merged. Separate visual capability.",
+  "limitations": "Metadata/local-name similarity is a hint; review actual file scope and agent ownership before new work.",
+  "sideEffects": "None. No branch, worktree, PR, commit, deployment or API mutation is performed."
+}

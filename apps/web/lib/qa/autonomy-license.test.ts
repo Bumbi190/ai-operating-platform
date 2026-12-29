@@ -13,6 +13,7 @@
  * Properties only real PostgreSQL can prove live in `autonomy-license-sql.test.ts`.
  */
 
+import { canonicalFilesThrough, sha256FileNames } from './migration-history-fixtures'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -1102,18 +1103,11 @@ describe('Phase 2C — the migration does not collide with the chain it joins', 
     expect(collisions, `object collision with an earlier migration:\n${collisions.join('\n')}`).toEqual([])
   })
 
-  it('names itself so it sorts last in the current canonical set', () => {
-    const files = readdirSync(MIGRATION_DIR).filter(f => f.endsWith('.sql')).sort()
-    // This used to assert `files[files.length - 1] === MY_FILE` — Phase 2C was
-    // the newest migration. Phase 3B1A is a legitimate forward successor, so
-    // "I am last" is no longer the invariant and asserting it would fail every
-    // time a later phase ships. What the test is actually protecting is that
-    // Phase 2C is still placed by its own filename and nothing has been wedged
-    // in ahead of it — so it is still present, still sorts within the chain,
-    // and the file count is pinned so an unexpected addition is noticed.
-    expect(files).toContain(MY_FILE)
-    expect(files[files.length - 1] > MY_FILE).toBe(true)
-    expect(files).toHaveLength(110)                   // + M0 durable spend settlement, + 3B1B2 M1, + M2, + M3, + M4-A (2), + M4-B
+  it('preserves the exact Phase 2C release prefix without pinning forward migrations', () => {
+    const reviewed = canonicalFilesThrough(readdirSync(MIGRATION_DIR), MY_FILE)
+    expect(reviewed).toHaveLength(101)
+    expect(reviewed.at(-1)).toBe(MY_FILE)
+    expect(sha256FileNames(reviewed)).toBe('0f07cb8de8e08f6cc97fa5d2600bdb3fd65b7bb55551f3db448da6c051b93b27')
   })
 })
 
@@ -1647,7 +1641,7 @@ describe('Phase 2C — inertness', () => {
     expect(offenders, `unexpected runtime consumers: ${offenders.join(', ')}`).toEqual([])
   })
 
-  it('52. no other atlas subsystem consumes the licence MACHINERY', () => {
+  it('52. only reviewed Atlas modules consume licence machinery', () => {
     // Scan the WHOLE atlas tree, which is strictly stronger than checking the
     // subsystems the brief names by hand: the existing guards say Work Package
     // and Delegation must not IMPLEMENT autonomy licensing and that the Survival
@@ -1699,10 +1693,9 @@ describe('Phase 2C — inertness', () => {
       // NONE. The platform-reader layer has no business touching licence
       // machinery at all.
       'lib/atlas/autonomy-runtime/platform-survival.ts': [],
-      // Phase 3B1B — the bind admission, reviewed DELIBERATELY with NO licence
-      // machinery at all: licensed kinds fail closed at bind until their
-      // authority inputs can be serialized with the bind commit.
-      'lib/atlas/autonomy-runtime/bind.ts': [],
+      // M4: licensed bind preflight can read the effective licence. The
+      // licensed bind RPC independently proves authority in its transaction.
+      'lib/atlas/autonomy-runtime/bind.ts': ['resolve'],
     }
 
     /** The `autonomy-license/<name>` specifiers a file actually imports. */

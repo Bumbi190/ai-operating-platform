@@ -17,6 +17,8 @@
  *   - no Decision or licence write may follow a bind in its transaction.
  */
 
+import { createHash } from 'node:crypto'
+import { AUTONOMY_CLOSEOUT } from './migration-history-fixtures'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -26,7 +28,7 @@ import { ACTION_REGISTRY } from '@/lib/workflows/action-registry'
 
 const APP = process.cwd()
 const MIGRATIONS = join(APP, 'supabase/migrations')
-const M4B_FILE = '20261004110000_m4b_licensed_bind.sql'
+const M4B_FILE = AUTONOMY_CLOSEOUT
 const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n')
 const sqlCode = (s: string) => s.replace(/--[^\n]*/g, '')
 const m4b = read(join(MIGRATIONS, M4B_FILE))
@@ -215,12 +217,18 @@ describe('M4-B: no authority write after a bind in the same transaction', () => 
   })
 })
 
-describe('M4-B is the last migration and leaves the exempt bind untouched', () => {
-  it('no migration after M4-B, and M4-B does not redefine the exempt bind', () => {
-    const files = readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort()
-    expect(files[files.length - 1]).toBe(M4B_FILE)
+describe('M4-B owns the reviewed licensed bind and leaves the exempt bind untouched', () => {
+  it('pins M4-B and rejects later modifications to its licensed bind', () => {
+    expect(createHash('sha256').update(m4b).digest('hex'))
+      .toBe('d4e124c759b4cdf2f45c1a874fa8c2278a7e598547e002d626a3f2f32aa417d3')
     expect(code).not.toMatch(/function public\.bind_workflow_action_run\(/)
     expect(code).not.toMatch(/runs_require_bind_provenance/)
+    for (const dir of [MIGRATIONS, join(APP, '../../supabase/migrations')]) {
+      for (const file of readdirSync(dir).filter(f => f.endsWith('.sql'))) {
+        if (dir === MIGRATIONS && file === M4B_FILE) continue
+        expect(sqlCode(read(join(dir, file))), join(dir, file)).not.toMatch(/\bbind_licensed_workflow_action_run_v1\b/i)
+      }
+    }
   })
 })
 

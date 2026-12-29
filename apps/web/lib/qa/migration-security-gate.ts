@@ -802,10 +802,16 @@ function callerRefAt(toks: Tok[], k: number): { end: number; bounding: boolean }
   return null
 }
 
-function isCallerWrapper(inner: Tok[]): boolean {
-  if (!isWord(inner[0], 'select')) return false
+function callerWrapper(inner: Tok[]): Tok[] | null {
+  if (!isWord(inner[0], 'select')) return null
   const ref = callerRefAt(inner, 1)
-  return !!ref && ref.end === inner.length - 1
+  if (!ref) return null
+  // pg_get_expr emits `SELECT auth.uid() AS uid` for the same scalar call.
+  // An output alias is harmless, but any extra select expression or clause
+  // must still go through the normal subquery analysis.
+  const tail = inner.slice(ref.end + 1)
+  if (tail.length !== 0 && !(tail.length === 2 && isWord(tail[0], 'as') && isName(tail[1]))) return null
+  return inner.slice(1, ref.end + 1)
 }
 
 /** Tokens outside subqueries, with `(select auth.uid())` wrappers replaced by the bare call. */
@@ -815,7 +821,8 @@ function outsideSubqueries(toks: Tok[]): Tok[] {
   for (const g of topGroups(toks)) {
     out.push(...toks.slice(k, g.start))
     if (isWord(g.inner[0], 'select', 'with')) {
-      if (isCallerWrapper(g.inner)) out.push(...g.inner.slice(1))
+      const caller = callerWrapper(g.inner)
+      if (caller) out.push(...caller)
       else out.push({ kind: 'ident', text: '__subquery__', value: '__subquery__', pos: toks[g.start].pos })
     } else {
       out.push(toks[g.start], ...outsideSubqueries(g.inner), toks[g.end])
@@ -869,7 +876,7 @@ function atom(toks: Tok[]): ExprAnalysis {
   const negated = outer.some((t, k) => isWord(t, 'not') && isWord(outer[k + 1], 'in', 'exists'))
   let bounded = false
   for (const g of topGroups(toks)) {
-    if (!isWord(g.inner[0], 'select', 'with') || isCallerWrapper(g.inner)) continue
+    if (!isWord(g.inner[0], 'select', 'with') || callerWrapper(g.inner)) continue
     const conds = subqueryConditions(g.inner)
     if (conds.length === 0) return independent(toks) // unbounded subquery: every row of its source
     const rs = conds.map(cnd => analyzeExpr(cnd))

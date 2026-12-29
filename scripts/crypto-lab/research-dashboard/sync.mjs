@@ -11,7 +11,7 @@ if(process.argv.includes('--dry-run')){
 }else{
  if(!process.argv.includes('--upload'))throw Error('Explicit --upload required');
  const endpoint=process.env.OMNIRA_RESEARCH_SYNC_URL;
- if(endpoint!=='https://omniraos.se/api/crypto-lab/research-ingest')throw Error('Unapproved endpoint');
+ if(endpoint!=='https://app.omniraos.se/api/crypto-lab/research-ingest')throw Error('Unapproved endpoint');
  const path=process.env.OMNIRA_RESEARCH_TOKEN_FILE;
  if(!path)throw Error('Missing dedicated research token file');
  const token=readFileSync(path,'utf8').trim();

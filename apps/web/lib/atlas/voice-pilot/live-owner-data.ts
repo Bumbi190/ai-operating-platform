@@ -1,8 +1,7 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { resolveExecutionStop } from '@/lib/governance/execution-stop'
 import { projectLifecycleState } from '@/lib/project/lifecycle/list'
-import { getAllowedProjectIds, assertProjectAllowed } from '../isolation'
+import { assertProjectAllowed } from '../isolation'
 import { isRecallEnabled, recallMemories } from '../memory/recall-memories'
 import { createHash } from 'node:crypto'
 import { BUSINESS_PROFILES } from '../identity'
@@ -10,7 +9,7 @@ import { resolveProjectSlug } from '@/lib/nav/registry'
 import { portfolioFacts, type PortfolioFacts } from './live-portfolio-facts'
 import { projectBackground } from './live-project-background'
 import { readCarMarket } from './live-car-market'
-import { projectVoiceOwner } from './owner-projects'
+import { readOwnerProjectScope } from './owner-projects'
 
 type Project = {
   id: string
@@ -81,14 +80,8 @@ function projectMatch(list: Project[], requested: string) {
 }
 
 async function scope(db: Db, owner: string, signal: AbortSignal): Promise<Project[]> {
-  if (!owner || signal.aborted) throw Error('unavailable')
-  const [authority, decision, ids] = await Promise.all([
-    projectVoiceOwner(owner),
-    resolveExecutionStop(db, { context: 'OPERATOR_INTERACTIVE' }),
-    getAllowedProjectIds(db, owner),
-  ])
-  if (authority !== owner || !decision.allowed || decision.resolution !== 'RESOLVED' || signal.aborted)
-    throw Error('unavailable')
+  const ids = await readOwnerProjectScope(db, owner, signal)
+  if (!ids || signal.aborted) throw Error('unavailable')
   if (!ids.length) return []
   const { data, error }: { data: CatalogRow[] | null; error: unknown } = await (db as any)
     .from('projects')

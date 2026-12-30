@@ -6,15 +6,15 @@ import test from 'node:test'
 import ts from 'typescript'
 
 // Exercise the real read boundary with in-memory rows. No credentials or external calls.
-function load(path, imports = {}) {
+function load(path, imports = {}, runtimeProcess = process) {
   const { outputText } = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
   const api = {}
-  compileFunction(outputText, ['exports', 'require'])(api, (key) => {
+  compileFunction(outputText, ['exports', 'require', 'process'])(api, (key) => {
     assert.ok(Object.hasOwn(imports, key), 'Unexpected dependency ' + key)
     return imports[key]
-  })
+  }, runtimeProcess)
   return api
 }
 const isolation = load('../isolation.ts')
@@ -30,6 +30,7 @@ function example({ revoked = false, paused = false, late = false, recall = false
   ]
   const rows = {
     projects,
+    omnira_organization_memberships: [{ user_id: 'me', role: 'owner', revoked_at: null }],
     account_snapshots: [],
     social_publication_events: [],
     workflows: [],
@@ -127,12 +128,30 @@ function example({ revoked = false, paused = false, late = false, recall = false
       }
     },
   }
+  const ownerProjects = load('./owner-projects.ts', {
+    'server-only': {},
+    '@/lib/supabase/admin': { createAdminClient: () => db },
+    '@/lib/supabase/server': { createClient: async () => db },
+    '@/lib/governance/execution-stop': {
+      resolveExecutionStop: async (_db, contract) => {
+        assert.deepEqual(contract, { context: 'OPERATOR_INTERACTIVE' })
+        return { allowed: !paused, resolution: 'RESOLVED' }
+      },
+    },
+    '@/lib/project/lifecycle/list': lifecycle,
+    '../isolation': isolation,
+    './access': {
+      resolveAtlasVoiceAccess: async ({ expectedUserId, strict }) => {
+        assert.equal(expectedUserId, 'me')
+        assert.equal(strict, true)
+        return revoked || (late && ++checks > 1) ? new Response(null, { status: 403 }) : { userId: 'me' }
+      },
+    },
+    './project-commands': { projects: [] },
+  }, { env: { ATLAS_GEMINI_RUNTIME_OWNER_USER_ID: 'me' } })
   const api = load('./live-owner-data.ts', {
     'server-only': {},
     '@/lib/supabase/admin': { createAdminClient: () => db },
-    '@/lib/governance/execution-stop': {
-      resolveExecutionStop: async () => ({ allowed: !paused, resolution: 'RESOLVED' }),
-    },
     '@/lib/project/lifecycle/list': lifecycle,
     '../isolation': isolation,
     '../memory/recall-memories': {
@@ -161,7 +180,7 @@ function example({ revoked = false, paused = false, late = false, recall = false
         return { inventory: { activeVehicles: 3 } }
       },
     },
-    './owner-projects': { projectVoiceOwner: async () => (revoked || (late && ++checks > 1) ? null : 'me') },
+    './owner-projects': ownerProjects,
   })
   return { api, rows, calls }
 }

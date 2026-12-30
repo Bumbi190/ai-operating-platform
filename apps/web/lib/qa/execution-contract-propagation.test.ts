@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 
 const ROOT = process.cwd()
 const E2E_SPEND_DOUBLE = 'e2e/atlas-build-chat-spend.ts'
@@ -25,7 +25,7 @@ function runtimeFiles(dir = ROOT, acc: string[] = []): string[] {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) { runtimeFiles(full, acc); continue }
     if (!/\.tsx?$/.test(entry)) continue
-    const rel = relative(ROOT, full)
+    const rel = relative(ROOT, full).split(sep).join('/')
     if (rel.startsWith('lib/qa/')) continue
     acc.push(rel)
   }

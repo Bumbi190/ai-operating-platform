@@ -147,6 +147,19 @@ const SURFACES: Surface[] = [
     action: 'runs/${run.id}',
     invariants: ['PulseDot', 'RunStatusBadge', 'isRunning', 'hover:bg-white/[0.025]'],
   },
+  {
+    id: 'crypto research closed trades',
+    rel: 'app/(platform)/crypto-lab/research/page.tsx',
+    columns: 5,
+    cellPadPx: 16,
+    avgTypePx: 14,
+    floor: 560,
+    frame: { via: 'class', token: 'rounded-2xl' },
+    typeClass: 'text-sm',
+    headerMode: 'mapped',
+    action: null,
+    invariants: ['trades.map', 'tabular-nums', 'border-t border-white/10', 'time(t.exit.at)', 'usd(t.pnlUsd)'],
+  },
 ]
 
 /** Class list of the nearest element wrapping the table. */
@@ -343,7 +356,7 @@ describe('responsive table · desktop presentation is untouched', () => {
 
 describe('responsive table · the audit is closed', () => {
   it('has converged every table the mobile audit found', () => {
-    // The audit found exactly four. With /system converted there is no
+    // The reviewed inventory includes the four legacy surfaces and the crypto research table. There is no
     // unconverted-surface guard left to keep, so the closure is asserted
     // instead: no table under (platform) may still clip both axes.
     const roots = ['app/(platform)']

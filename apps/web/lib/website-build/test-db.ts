@@ -27,13 +27,20 @@ export function testSql(body: string, service = false): string {
 }
 function canonicalFunction(file: string, name: string): string {
   const source = readFileSync(resolve(root, 'apps/web/supabase/migrations', file), 'utf8')
-  const start = source.indexOf(`create or replace function public.${name}(`)
+  const replacePrefix = `create or replace function public.${name}(`
+  const createPrefix = `create function public.${name}(`
+  const replacementStart = source.indexOf(replacePrefix)
+  const start = replacementStart >= 0 ? replacementStart : source.indexOf(createPrefix)
   if (start < 0) throw Error('Canonical function missing: ' + name)
   const part = source.slice(start), match = part.match(/\bas\s+(\$\w*\$)/i)
   if (!match) throw Error('Function body delimiter missing')
-  return part.slice(0, part.indexOf(match[1] + ';', match.index! + match[0].length) + match[1].length + 1)
+  const end = part.indexOf(match[1] + ';', match.index! + match[0].length)
+  if (end < 0) throw Error('Canonical function end missing: ' + name)
+  const definition = part.slice(0, end + match[1].length + 1)
+  // Reinstall the original definition without dropping the signature or its ACL.
+  return definition.startsWith(createPrefix) ? replacePrefix + definition.slice(createPrefix.length) : definition
 }
-export function initializeWorkerDb(): ReturnType<typeof createAdminClient> {
+export function initializeWorkerDb({ beforeOutputAllowance = false }: { beforeOutputAllowance?: boolean } = {}): ReturnType<typeof createAdminClient> {
   const configured = process.env.WEBSITE_BUILD_TEST_DATABASE_NAME
   if (configured) database = configured
   else {
@@ -67,8 +74,10 @@ export function initializeWorkerDb(): ReturnType<typeof createAdminClient> {
     if (testSql("select to_regclass('public." + table + "') is null;") === 't')
       testSql(readFileSync(resolve(root, 'apps/web/supabase/migrations', file), 'utf8'))
   }
-  // Use the canonical v2 Studio RPC on fresh fixtures regardless of test file order.
-  testSql(canonicalFunction('20261015122500_atlas_builder_output_allowance_v2.sql', 'website_build_studio_ensure'))
+  // Restore the requested historical RPC even if the private fixture previously ran v2.
+  testSql(canonicalFunction(beforeOutputAllowance
+    ? '20261015041654_atlas_builder_studio_workspace.sql'
+    : '20261015122500_atlas_builder_output_allowance_v2.sql', 'website_build_studio_ensure'))
   restoreWebsiteStopFixture(testSql,root)
   testSql(canonicalFunction('20260831_unified_stop_authority.sql', 'stop_state'))
   testSql(canonicalFunction('20260903120000_durable_cancellation_reaper.sql', 'release_stopped_run'))

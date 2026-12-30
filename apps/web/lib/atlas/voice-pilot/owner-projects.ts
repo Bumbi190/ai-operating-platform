@@ -21,6 +21,21 @@ export async function projectVoiceOwner(expected?: string) {
   return !error && data?.role === 'owner' && data.revoked_at === null ? owner : null
 }
 
+// The single reviewed interactive stop probe for owner-only project readings.
+// Returns project IDs, never an execution contract or dispatch authority.
+export async function readOwnerProjectScope(
+  db: ReturnType<typeof createAdminClient>, owner: string, signal: AbortSignal,
+): Promise<string[] | null> {
+  if (!owner || signal.aborted) return null
+  const [authority, decision, ids] = await Promise.all([
+    projectVoiceOwner(owner),
+    resolveExecutionStop(db, { context: 'OPERATOR_INTERACTIVE' }),
+    getAllowedProjectIds(db, owner),
+  ])
+  return authority === owner && decision.allowed && decision.resolution === 'RESOLVED' && !signal.aborted
+    ? ids : null
+}
+
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
@@ -29,13 +44,8 @@ function count(value: unknown): number | null {
 export async function readProject(owner: string, slug: string, signal: AbortSignal): Promise<Reading | null> {
   if (signal.aborted || !owner || !projects.some((p) => p.slug === slug)) return null
   const db = createAdminClient() as any
-  const [authority, decision, ids] = await Promise.all([
-    projectVoiceOwner(owner),
-    resolveExecutionStop(db, { context: 'OPERATOR_INTERACTIVE' }),
-    getAllowedProjectIds(db, owner),
-  ])
-  if (!authority || signal.aborted || !decision.allowed || decision.resolution !== 'RESOLVED' || !ids.length)
-    return null
+  const ids = await readOwnerProjectScope(db, owner, signal)
+  if (!ids?.length || signal.aborted) return null
   const owned = async () => {
     const { data, error } = await db
       .from('projects')

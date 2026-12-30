@@ -31,6 +31,21 @@ describe('managed builder output allowance migration',()=>{
   const created=await ensureStudioWorkspace(f.db,f.owner,current)
   expect(await f.builder(created.projectId)).toMatchObject({maxTokens:12000})
  },30000)
+ it('restores the canonical v1 RPC even after an ordinary v2 fixture',async()=>{
+  const latest=createStudioFixture()
+  const current={kind:'new' as const,name:'Aktuell Studio',idempotencyKey:randomUUID()}
+  const created=await ensureStudioWorkspace(latest.db,latest.owner,current)
+  expect(await latest.builder(created.projectId)).toMatchObject({maxTokens:12000})
+  const old=createStudioFixture({beforeOutputAllowance:true})
+  try {
+   await expect(ensureStudioWorkspace(old.db,old.owner,{...current,idempotencyKey:randomUUID()})).rejects.toMatchObject({code:'INVALID_STUDIO_INPUT'})
+   const legacy={...ATLAS_WEB_BUILDER_PRESET,version:'atlas-web-builder-v1',maxTokens:6000}
+   const restored=JSON.parse(testSql('select website_build_studio_ensure('+sqlJson(old.owner)+','+sqlJson({kind:'new',name:'Legacy',idempotencyKey:randomUUID()})+','+sqlJson(legacy)+');'))
+   expect(await old.builder(restored.projectId)).toMatchObject({maxTokens:6000})
+   expect(testSql("select has_function_privilege('authenticated','public.website_build_studio_ensure(jsonb,jsonb,jsonb)','execute');")).toBe('f')
+   expect(testSql("select has_function_privilege('service_role','public.website_build_studio_ensure(jsonb,jsonb,jsonb)','execute');")).toBe('t')
+  } finally { migration() }
+ },30000)
  it('keeps the creation RPC private and rejects an incomplete preset',()=>{
   const f=createStudioFixture({beforeOutputAllowance:true});migration()
   expect(testSql("select has_function_privilege('authenticated','public.website_build_studio_ensure(jsonb,jsonb,jsonb)','execute');")).toBe('f')

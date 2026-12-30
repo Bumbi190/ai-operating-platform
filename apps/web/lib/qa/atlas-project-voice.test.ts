@@ -8,7 +8,7 @@ import {
   type Reading,
 } from '../atlas/voice-pilot/project-commands'
 import { liveProjectTools } from '../atlas/voice-pilot/project-live-tools'
-import { readProject, projectVoiceOwner } from '../atlas/voice-pilot/owner-projects'
+import { readProject, projectVoiceOwner, readOwnerProjectScope } from '../atlas/voice-pilot/owner-projects'
 import { serveOwnerGeminiVoice } from '../atlas/voice-pilot/owner-gemini-stream'
 import { GET } from '../../app/api/atlas/project-voice/route'
 
@@ -102,6 +102,21 @@ describe('owner project readings', () => {
       'revenue_snapshots/project_id/A',
     ])
       expect(filters).toContain(entry)
+  })
+  it('shares one fail-closed read-only project scope for authenticated owner assistance', async () => {
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', signal())).toEqual(['A'])
+    expect(fake.decision).toHaveBeenLastCalledWith(expect.anything(), { context: 'OPERATOR_INTERACTIVE' })
+    scope = []
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', signal())).toEqual([])
+    expect(await readOwnerProjectScope(db() as any, 'someone-else', signal())).toBeNull()
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', AbortSignal.abort())).toBeNull()
+    fake.decision.mockResolvedValue({ resolution: 'UNKNOWN', allowed: true })
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', signal())).toBeNull()
+    fake.decision.mockResolvedValue({ resolution: 'RESOLVED', allowed: false })
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', signal())).toBeNull()
+    fake.decision.mockResolvedValue({ resolution: 'RESOLVED', allowed: true })
+    revoked = 'now'
+    expect(await readOwnerProjectScope(db() as any, 'test-owner', signal())).toBeNull()
   })
   it('rejects collaborators, revoked and other owners', async () => {
     role = 'collaborator'

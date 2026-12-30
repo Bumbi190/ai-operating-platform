@@ -117,8 +117,12 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Mira private intake adds one enforced migration. Both exemption lists stay frozen.
 // Dec 30 source-only reconciliation of two exact SQL statements already applied Dec 29.
 // Both are enforced; unchanged frozen exceptions and no migration replay.
-export const EXPECTED_CANONICAL_SQL_COUNT = 192
-export const EXPECTED_ENFORCED_COUNT = 178
+// Dec 30 source-only reconciliation: the Family daily mandate boundary SQL
+// already applied as ledger version 20261230160631, name family_daily_social_capacity_mandate_boundary.
+// Exact 16504-byte applied statement SHA-256 38841af3d5b7e0f0acff3d1eae0b323c2fd585fc93659f1ec5b14020a5c4ab2c.
+// No replay, ledger mutation, or exception expansion. 192/178 -> 193/179.
+export const EXPECTED_CANONICAL_SQL_COUNT = 193
+export const EXPECTED_ENFORCED_COUNT = 179
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

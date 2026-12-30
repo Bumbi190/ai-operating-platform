@@ -5,7 +5,8 @@
     "captured_at": "2026-09-25",
     "handlarborsen_review_p2_migration_note": "Operator-approved, project-locked, immutable human review decision events. RLS + FORCE RLS, zero policies, no anon/auth grants; service role SELECT/INSERT only, REVIEW RPC only service role. Fully isolated PG17.6 security tests passed. Live production catalog must be checked after application.",
     "handlarborsen_candidates_migration_note": "Additional candidate memory table to be verified against the scoped live production catalog after operator-approved application: project-locked, RLS and FORCE RLS, zero policies and client grants, service_role SELECT/INSERT only. Earlier table classifications remain unchanged.",
-    "total_tables": 202,
+    "total_tables": 203,
+    "mira_reviewed_transfers_note": "Scoped read-only observation 2026-12-30 of already-applied ledger 20261229093813_theprompt_mira_reviewed_transfer_v1: RLS enabled, zero policies, anon/authenticated/importer no table or column privileges. service_role SELECT and column-limited UPDATE; no INSERT/DELETE/TRUNCATE or access_digest UPDATE. SERVER_ONLY records existing reachability, not publication authority. No SQL reapplication or privileges changed; all prior observations remain unchanged.",
     "crypto_research_private_snapshots_note": "Scoped production catalog observation 2026-12-15 after applied migration 20261215150505_crypto_research_snapshot_v1: both RLS enabled, anon no table privileges; devices zero policies and no authenticated privileges, snapshots exactly one owner policy and authenticated SELECT only; service_role reachability and service-only ingest RPC verified. No live trading or consensus changes. Existing classifications unchanged.",
     "crypto_paper_private_snapshots_note": "Read-only production catalog reconciliation on 2026-12-05 for applied migration 20261205110950. Both tables have RLS enabled and no anon privileges. Devices are service-only with zero policies and no authenticated privileges. Snapshots grant authenticated SELECT only, with one owner_id = auth.uid() policy. Service role can read and write both. No SQL reapplication, grant change or sync activation.",
     "nova_crosschat_parallel_sales_reconciliation_note": "Scoped read-only production observation 2026-10-31 of two already-applied Harvey discovery tables: RLS enabled, zero policies, anon/authenticated hold no table privileges and service_role SELECT is reachable. Source-only reconciliation from PR386 commit 54665da95aaba7e34c6e02877f938ebf81b39998; exact SQL hashes pinned in nova-release-ledger-reconciliation.test.ts. No SQL reapplication, sales code, flag, sender or customer-contact authority included. Other capture scopes unchanged.",
@@ -2022,6 +2023,16 @@
       "policies": 1,
       "anon_grants": false,
       "authenticated_grants": true,
+      "service_role": true,
+      "rls_declared_in_migration": true,
+      "created_by_migration": true
+    },
+    "mira_reviewed_transfers": {
+      "class": "SERVER_ONLY",
+      "rls": true,
+      "policies": 0,
+      "anon_grants": false,
+      "authenticated_grants": false,
       "service_role": true,
       "rls_declared_in_migration": true,
       "created_by_migration": true

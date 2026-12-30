@@ -1,0 +1,21 @@
+/* VIMELO command center uses Omnira vNext panel, edge, typography and color
+   tokens. The external showroom's gold branding does not enter Omnira. */
+.hub { display:flex; flex-direction:column; gap:1.25rem; min-width:0; }
+.material { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.75rem; }
+.material li,.stats > div { min-width:0; padding:.875rem; border:1px solid var(--omnira-edge); border-radius:.75rem; background:rgb(255 255 255 / .025); }
+.materialHeading { display:flex; flex-wrap:wrap; gap:.375rem .75rem; align-items:baseline; }
+.material h3 { margin:0; font-size:.9375rem; font-weight:600; color:hsl(var(--foreground)); overflow-wrap:anywhere; }
+.material p,.intro,.note { color:var(--omnira-text-2); font-size:.8125rem; line-height:1.5; margin:.5rem 0; overflow-wrap:anywhere; }
+.badge { color:rgb(var(--omnira-cyan-soft-rgb) / .86); font-size:.6875rem; }
+.link { display:inline-flex; align-items:center; min-height:2.75rem; margin-top:.125rem; color:rgb(var(--omnira-cyan-soft-rgb) / .95); font-size:.8125rem; text-decoration:none; overflow-wrap:anywhere; }
+.link:hover,.link:focus-visible { text-decoration:underline; text-underline-offset:.2rem; }
+.stats { display:grid; gap:.625rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); margin:.875rem 0; }
+.stats dt,.status dt { color:var(--omnira-text-3); font-size:.6875rem; line-height:1.4; }
+.stats dd { color:hsl(var(--foreground)); margin:.375rem 0 0; font-size:1.5rem; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.states { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); margin:1rem 0 0; padding-top:.875rem; border-top:1px solid var(--omnira-edge); }
+.status { min-width:0; }
+.status dd { margin:.25rem 0; font-size:.875rem; line-height:1.4; color:hsl(var(--foreground)); overflow-wrap:anywhere; }
+.status dd[data-tone='waiting'],.status dd[data-tone='unknown'] { color:var(--omnira-amber); }
+.status dd[data-tone='stopped'] { color:var(--omnira-rose); }
+.status span { font-size:.75rem; line-height:1.45; color:var(--omnira-text-3); overflow-wrap:anywhere; display:block; }
+.note { border-top:1px solid rgb(var(--omnira-cyan-rgb) / .12); padding-top:.75rem; margin-top:.875rem; }

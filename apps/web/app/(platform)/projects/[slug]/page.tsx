@@ -29,6 +29,9 @@ import { OMNIRA_UI_COOKIE, isVNext, resolveUiGeneration } from '@/lib/ui/generat
 import { ProjectLegacy } from './ProjectLegacy'
 import { readProjectStatistics } from '@/lib/overview/project-statistics-reader'
 import { ProjectCommandMetrics } from '@/components/platform/vnext/ProjectCommandMetrics'
+import { isVimeloProject } from '@/lib/vimelo-sales/hub.mjs'
+import { loadVimeloHub } from '@/lib/vimelo-sales/hub-server'
+import { VimeloOverview } from '@/components/platform/vnext/VimeloOverview'
 
 /**
  * `/projects/[slug]` — the project.
@@ -78,6 +81,11 @@ async function LoadedProjectCommandCenter({ project }: { project: ResolvedProjec
       <LoadedProjectMetrics project={project} />
     </Suspense>
   )
+
+  if (isVimeloProject(project)) {
+    const view = await loadVimeloHub(project, model.links)
+    return <ProjectCommandCenter model={model} metrics={metrics} overview={view ? <VimeloOverview view={view} /> : undefined} />
+  }
 
   if (!reportPromise) return <ProjectCommandCenter model={model} metrics={metrics} />
 

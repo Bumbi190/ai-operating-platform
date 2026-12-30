@@ -525,3 +525,25 @@ export async function transcribeAtlasSwedishPcm(
     // With no metered usage, settlement retains the full fixed-duration ceiling.
   })
 }
+
+// Account metadata only. The caller must enforce authorization and execution stop.
+// Unlike generation below, this fixed GET does not consume any speech credits.
+const isSubscriptionCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+
+export async function readVoiceSubscriptionBalance(apiKey: string) {
+  try {
+    const res = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
+      method: 'GET', headers: { 'xi-api-key': apiKey, Accept: 'application/json' },
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3500),
+    })
+    if (res.status === 401 || res.status === 403) return { state: 'denied' }
+    if (res.status !== 200) return { state: 'unavailable' }
+    const data = await res.json()
+    const { character_count: used, character_limit: limit, max_credit_limit_extension: ext,
+      next_character_count_reset_unix: reset } = data
+    if (!isSubscriptionCount(used) || !isSubscriptionCount(limit)) return { state: 'unavailable' }
+    const overage = ext === 0 ? 'disabled' : ext === 'unlimited' || isSubscriptionCount(ext) && ext > 0 ? 'enabled' : 'unknown'
+    return { state: 'ok', used, limit, remaining: Math.max(0, limit - used), overage,
+      reset: isSubscriptionCount(reset) && reset > 0 ? reset : null }
+  } catch { return { state: 'unavailable' } }
+}

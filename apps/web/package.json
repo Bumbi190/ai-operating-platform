@@ -13,7 +13,8 @@
     "knowledge:verify": "../../node_modules/.bin/tsx scripts/verify-architecture-knowledge.ts",
     "knowledge:shadow": "../../node_modules/.bin/tsx scripts/knowledge-shadow.ts",
     "knowledge:projection": "../../node_modules/.bin/tsx scripts/knowledge-projection-report.ts",
-    "knowledge:test": "../../node_modules/.bin/vitest run lib/architecture-knowledge lib/qa/architecture-knowledge*.test.ts"
+    "knowledge:test": "../../node_modules/.bin/vitest run lib/architecture-knowledge lib/qa/architecture-knowledge*.test.ts",
+    "test:vimelo-sales-pilot": "node --test lib/vimelo-sales/pilot.test.mjs lib/vimelo-sales/fixture.test.mjs lib/vimelo-sales/route-boundary.test.mjs lib/vimelo-sales/hub.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.36.3",

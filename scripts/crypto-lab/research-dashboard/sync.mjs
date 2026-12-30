@@ -3,7 +3,8 @@ import {readSnapshot} from './snapshot.mjs';
 import {validateResearchSnapshot} from '../../../apps/web/lib/crypto-lab/research-contract.mjs';
 const root=process.env.OMNIRA_RESEARCH_REPORT_DIR;
 if(!root)throw Error('Missing explicitly configured read-only source directory');
-const snapshot=validateResearchSnapshot(readSnapshot(root),Date.now(),true);
+import {ledgerSnapshot} from './ledger.mjs';
+const snapshot=validateResearchSnapshot(process.env.OMNIRA_RESEARCH_LEDGERS==='1'?ledgerSnapshot(root):readSnapshot(root),Date.now(),true);
 const body=JSON.stringify(snapshot);
 if(Buffer.byteLength(body)>90000)throw Error('Snapshot exceeds size limit; no upload');
 if(process.argv.includes('--dry-run')){

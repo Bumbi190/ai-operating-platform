@@ -19,3 +19,15 @@ describe('research dashboard owner page',()=>{
    const html=renderToStaticMarkup(await Page());expect(html).toContain('Inaktuell snapshot');expect(html).toContain('Mean Reversion');expect(html).toContain('LONG');expect(html).toContain('Ej verifierat');expect(html).toContain('Avslutade OOS-affärer');expect(html).not.toContain('Verifierat lönsamma strategier: 1')
  })
 })
+afterEach(()=>vi.unstubAllGlobals())
+it('prices a fresh long net of entry fee and hides stale quotes',async()=>{
+ const now=Date.now(),at=new Date(now-30000).toISOString()
+ mock.getUser.mockResolvedValue({data:{user:{id:'owner',email:'owner@example.test'}},error:null})
+ mock.isOperator.mockReturnValue(true)
+ mock.read.mockResolvedValue({asOf:at,openCount:1,closedOOS:0,source:{iteration:'ledger-'+(now-30000)},strategies:[{id:'mean',name:'Mean Reversion',frequency:'1h',equityUsd:10000,returnPct:0,closedOOS:0,openPosition:{at,priceUsd:100,quantity:2,feeUsd:1},closedTrades:[]}]})
+ for(const age of [1000,120000]){
+  vi.stubGlobal('fetch',async()=>({ok:true,json:async()=>({error:[],result:{XXBTZUSD:[['110','1',(now-age)/1000]]}})}))
+  const html=renderToStaticMarkup(await Page())
+  expect(html.includes('19,00')).toBe(age===1000)
+ }
+})

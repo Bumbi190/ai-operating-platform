@@ -1066,3 +1066,30 @@ html[data-motion='reduce'] .runState[data-tone='live']::before {
   .coverHeader .identity { gap: 0.5rem; }
   .coverLogo { width: 3rem; height: 3rem; }
 }
+
+/* VIMELO-only cover: original studio art with a readable deep-blue text area. */
+.coverHeader[data-project-cover='studio'] {
+  --cover-accent: 195 177 144;
+  background:#071321;
+}
+.coverHeader[data-project-cover='studio'] .coverMedia {
+  left:20%;
+  mask-image:linear-gradient(90deg,transparent 0%,#000 34%);
+}
+.coverHeader[data-project-cover='studio'] .coverMedia img { object-position:75% 54%; }
+.coverHeader[data-project-cover='studio'] .coverBackdrop::after {
+  background:
+    linear-gradient(0deg,#07111f 0%,rgb(7 17 31 / .78) 15%,transparent 61%),
+    linear-gradient(90deg,rgb(6 13 24 / .96) 8%,rgb(6 13 24 / .72) 39%,rgb(6 13 24 / .04) 80%);
+}
+@media (max-width:640px) {
+  .coverHeader[data-project-cover='studio'] .coverMedia {
+    left:0;
+    mask-image:linear-gradient(90deg,rgb(0 0 0 / .2),#000 78%);
+  }
+  .coverHeader[data-project-cover='studio'] .coverMedia img { object-position:78% 50%; }
+  .coverHeader[data-project-cover='studio'] .coverBackdrop::after {
+    background:linear-gradient(0deg,#07111f 0%,rgb(7 17 31 / .85) 37%,rgb(7 17 31 / .3) 93%),
+      linear-gradient(90deg,rgb(6 13 24 / .88),rgb(6 13 24 / .23));
+  }
+}

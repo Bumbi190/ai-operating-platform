@@ -1,5 +1,5 @@
 interface ProjectCommandCover {
-  theme: 'showroom' | 'storybook' | 'newsroom' | 'gym' | 'study' | 'neutral'
+  theme: 'showroom' | 'storybook' | 'newsroom' | 'gym' | 'study' | 'studio' | 'neutral'
   image?: string
   logo?: string
   summary?: string
@@ -27,6 +27,11 @@ const COVERS: Readonly<Record<string, ProjectCommandCover>> = {
     theme: 'gym',
     image: '/project-covers/gainpilot-iron-v1.svg',
     summary: 'Träningspass, övningar och träningslogg.',
+  },
+  vimelo: {
+    theme: 'studio',
+    image: '/project-covers/vimelo-studio-v1.svg',
+    summary: 'Digital studio · hemsidor, demokoncept och projektets säljflöde.',
   },
   studieos: { theme: 'study', logo: '/project-rail/studieos.png' },
 }

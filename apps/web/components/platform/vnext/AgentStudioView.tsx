@@ -25,17 +25,17 @@ function Portrait({id}:{id:string}){
 function AgentCard({agent}:{agent:StudioAgent}){
  return <li className={styles.agentCard}><div className={styles.avatar}><Portrait id={agent.id}/></div>
    <div className={styles.agentDetails}><h3>{agent.name}</h3>{agent.description&&<p>{agent.description}</p>}{agent.model&&<small>Modell: {agent.model}</small>}
-   <span className={styles.badge} data-state={agent.status}>{agent.status==='linked'?'Kopplad till pågående körning':agent.status==='idle'?'Inget verifierat uppdrag':'Aktivitet okänd'}</span>
+   <span className={styles.badge} data-state={agent.status}>{agent.status==='linked'?'Kopplad till pågående körning':agent.status==='idle'?(agent.workflows?.length?'Ingen verifierad pågående körning':'Inget verifierat uppdrag'):'Aktivitet okänd'}</span>
    {agent.running.length>0&&<p className={styles.workflows}>{agent.running.join(' · ')}</p>}
-   <p className={styles.workflows}>{agent.workflows===null?'Arbetsflöden kunde inte verifieras':agent.workflows.length? 'Registrerade flöden: '+agent.workflows.join(' · '):'Inget verifierat arbetsflöde'}</p></div>
+   <p className={styles.workflows}>{agent.workflows===null?'Arbetsflöden kunde inte verifieras':agent.workflows.length? 'Aktiva flöden: '+agent.workflows.join(' · '):'Inget verifierat aktivt arbetsflöde'}</p></div>
  </li>
 }
 export function AgentStudioView({model}:{model:AgentStudioModel}){
  const {projects,available}=model
  const agents=projects.flatMap(p=>p.agents)
- const links=agents.filter(a=>a.status==='linked').length
- const knownActivity=available.runs&&available.workflows&&available.agents&&agents.every(a=>a.status!=='unknown')
- const stats=[['Aktiva projekt',available.projects?projects.length:'–','Ägarens projekt'],['Registrerade agenter',available.agents?agents.length:'–','Verkliga agentposter'],['Agenter i körningar',knownActivity?links:'–','Verifierad koppling']]
+ const links=agents.filter(a=>!!a.workflows?.length).length
+ const knownLinks=available.workflows&&available.agents&&available.projects
+ const stats=[['Aktiva projekt',available.projects?projects.length:'–','Ägarens projekt'],['Registrerade agenter',available.agents?agents.length:'–','Verkliga agentposter'],['Agenter i aktiva flöden',knownLinks?links:'–','Verifierad koppling']]
  return <div className={styles.page}>
   <header className={styles.header}><div><div className={styles.kicker}><OmniraMark size={24}/> Omnira / Agent Studio</div><h1>Ett team.<br/><em>En gemensam vision.</em></h1><p>Se vilka agenter som hör till dina projekt och vilka uppdrag som faktiskt går att verifiera. Dot och Atlas kan framöver föreslå nästa steg; du får överblicken.</p></div>
   <div className={styles.readonly}>Skrivskyddad översikt<small>Inga behörigheter eller agenter ändras.</small></div></header>
@@ -45,8 +45,8 @@ export function AgentStudioView({model}:{model:AgentStudioModel}){
   {!Object.values(available).every(Boolean)&&<p className={styles.notice} role="status">Vissa uppgifter kunde inte verifieras. Okända värden visas neutralt.</p>}
   <section className={styles.panel}><div className={styles.sectionHead}><span>01</span><div><h2>Organisation & projekt</h2><p>Endast aktiva projekt och registrerade agenter.</p></div></div>
   <div className={styles.atlas}><OmniraMark size={34}/><div><strong>Omnira</strong><small>Dot + Atlas · visuell samordning</small></div></div>
-  {!projects.length?<p className={styles.empty}>{available.projects?'Inga aktiva projekt i ditt register.':'Projektlistan kunde inte verifieras.'}</p>:<div className={styles.projects}>{projects.map(project=><article className={styles.project} key={project.id}><h3>{project.name}</h3><p>{available.agents?project.agents.length+' registrerade agenter':'Agentregister okänt'} · {project.workflowCount===null?'Okänt antal flöden':project.workflowCount+' registrerade flöden'}</p>
-  {project.agents.length?<ul className={styles.agents}>{project.agents.map(agent=><AgentCard key={agent.id} agent={agent}/>)}</ul>:<p className={styles.empty}>{available.agents?'Inga registrerade agenter':'Agentlista ej verifierad'}</p>}</article>)}</div>}
+  {!projects.length?<p className={styles.empty}>{available.projects?'Inga aktiva projekt i ditt register.':'Projektlistan kunde inte verifieras.'}</p>:<div className={styles.projects}>{projects.map(project=><article className={styles.project} key={project.id}><h3>{project.name}</h3><p>{available.agents?project.agents.length+(project.agents.length===1?' registrerad agent':' registrerade agenter'):'Agentregister okänt'} · {project.workflowCount===null?'Okänt antal flöden':project.workflowCount+(project.workflowCount===1?' aktivt flöde':' aktiva flöden')}</p>
+  {project.agents.length?<details className={styles.agentGroup} open={project.agents.length<=6}><summary>Visa {project.agents.length} {project.agents.length===1?'agent':'agenter'} {available.workflows ? (' · '+project.agents.filter(a=>!!a.workflows?.length).length+' kopplade till aktiva flöden') : ' · kopplingar okända'}</summary><ul className={styles.agents}>{project.agents.map(agent=><AgentCard key={agent.id} agent={agent}/>)}</ul></details>:<p className={styles.empty}>{available.agents?'Inga registrerade agenter':'Agentlista ej verifierad'}</p>}</article>)}</div>}
   </section>
   <div className={styles.lower}><section className={styles.panel}><div className={styles.sectionHead}><span>02</span><div><h2>Förslag från Studio</h2><p>Du behöver inte fylla i några formulär.</p></div></div><div className={styles.empty}><strong>Ingen förslagskö ansluten</strong><p>Dot och Atlas kan senare föreslå roller och identiteter. Eventuella nya agenter, rättigheter och kostnader måste följa befintliga godkännanden.</p></div></section>
   <section className={styles.panel}><div className={styles.sectionHead}><span>03</span><div><h2>Office & identiteter</h2><p>Stabila visuella figurer i denna översikt.</p></div></div><p>Identiteterna utgår från varje agents register-ID. De är inte kopplade till det befintliga Unreal-kontoret eller en liveagent.</p><Link className={styles.officeLink} href="/atlas/office">Öppna befintliga Office ↗</Link></section></div>

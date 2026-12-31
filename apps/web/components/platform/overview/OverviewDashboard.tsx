@@ -4,6 +4,7 @@ import type { OverviewModel } from '@/lib/overview/types'
 import { OverviewCharts, dataStateLabel } from './OverviewCharts'
 import { AtlasScene } from './AtlasScene'
 import { AtlasTalk } from './AtlasTalk'
+import { CompanyMetricsVisibility } from './CompanyMetricsVisibility'
 import s from './desk.module.css'
 
 export function OverviewDashboard({
@@ -53,7 +54,7 @@ export function OverviewDashboard({
         </p>
         <AtlasTalk live={live} />
       </AtlasScene>
-      {business}
+      {business ? <CompanyMetricsVisibility view="dashboard">{business}</CompanyMetricsVisibility> : null}
       <section aria-label="Dina projekt">
         <h2>Dina projekt</h2>
         {projects.state !== 'complete' ? (

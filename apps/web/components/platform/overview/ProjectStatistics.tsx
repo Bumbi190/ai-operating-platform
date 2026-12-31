@@ -4,6 +4,7 @@ import Link from 'next/link'
 import type { ProjectStatistics as Statistics } from '@/lib/overview/project-statistics-reader'
 import { formatSek } from './OverviewCharts'
 import { AtlasTalk } from './AtlasTalk'
+import { CompanyMetricsVisibility } from './CompanyMetricsVisibility'
 import s from './desk.module.css'
 
 export function ProjectStatistics({ stats, live=false, business }: { stats: Statistics; live?:boolean; business?: React.ReactNode }) {
@@ -25,7 +26,7 @@ export function ProjectStatistics({ stats, live=false, business }: { stats: Stat
           {stats.dates[0]} – {stats.dates[stats.dates.length - 1]}
         </p>
       </header>
-      {business}
+      {business ? <CompanyMetricsVisibility view="project-statistics">{business}</CompanyMetricsVisibility> : null}
       <nav aria-label="Tidsperiod" className={s.period}>
         {([7, 30] as const).map((n) => (
           <Link

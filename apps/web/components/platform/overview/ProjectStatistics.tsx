@@ -6,7 +6,7 @@ import { formatSek } from './OverviewCharts'
 import { AtlasTalk } from './AtlasTalk'
 import s from './desk.module.css'
 
-export function ProjectStatistics({ stats, live=false }: { stats: Statistics; live?:boolean }) {
+export function ProjectStatistics({ stats, live=false, business }: { stats: Statistics; live?:boolean; business?: React.ReactNode }) {
   const [selected, select] = useState<string | null>(null)
   const { costs, agents } = stats
   const day = costs?.days.find((d) => d.date === selected)
@@ -25,6 +25,7 @@ export function ProjectStatistics({ stats, live=false }: { stats: Statistics; li
           {stats.dates[0]} – {stats.dates[stats.dates.length - 1]}
         </p>
       </header>
+      {business}
       <nav aria-label="Tidsperiod" className={s.period}>
         {([7, 30] as const).map((n) => (
           <Link

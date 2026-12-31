@@ -10,10 +10,12 @@ export function OverviewDashboard({
   model,
   operatorName,
   live=false,
+  business,
 }: {
   model: OverviewModel
   operatorName?: string
   live?: boolean
+  business?: React.ReactNode
 }) {
   const { projects, totals } = model
   const hour = Number(
@@ -51,6 +53,7 @@ export function OverviewDashboard({
         </p>
         <AtlasTalk live={live} />
       </AtlasScene>
+      {business}
       <section aria-label="Dina projekt">
         <h2>Dina projekt</h2>
         {projects.state !== 'complete' ? (

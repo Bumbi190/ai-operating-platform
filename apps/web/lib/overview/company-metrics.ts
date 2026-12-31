@@ -21,6 +21,7 @@ export type SourceCard = {
   metrics: Metric[];
   note?: string;
   href?: string;
+  hrefLabel?: string;
 };
 export type Company = { id: string; slug: string; name: string };
 export type CompanyMetrics = Company & {
@@ -68,12 +69,18 @@ function rawCount(stored: unknown, raw: unknown) {
     ? v
     : null;
 }
-export const money = (n: unknown): number | null =>
-  typeof n === "number" &&
-  Number.isFinite(n) &&
-  Math.abs(n) < Number.MAX_SAFE_INTEGER / 100
-    ? n
-    : null;
+// Stripe's existing revenue columns are numeric(12,2). Accept canonical JSON decimal transport only for monetary fields; never coerce counters.
+export const money = (input: unknown): number | null => {
+  if (
+    typeof input !== "number" &&
+    (typeof input !== "string" ||
+      !/^-?(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/.test(input) ||
+      /^-0(?:\.0{1,2})?$/.test(input))
+  )
+    return null;
+  const n = typeof input === "number" ? input : Number(input);
+  return Number.isFinite(n) && Math.abs(n) < 10_000_000_000 ? n : null;
+};
 export const freshness = (at: string, now: number): State =>
   now - Date.parse(at) > 26 * 3600000 ? "stale" : "fresh";
 export const labelOf = (p: Platform) =>

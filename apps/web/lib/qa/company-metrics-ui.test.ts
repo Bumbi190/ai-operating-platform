@@ -52,6 +52,7 @@ describe("company metrics visual entry points", () => {
     );
     expect(html).toContain("Testverksamhet");
     expect(html).toContain("Ej ansluten");
+    expect(html).toContain("LinkedIn, TikTok");
     expect(html).toContain("Sidföljare");
     expect(html).toContain("2026-12-29");
     expect(html).not.toContain("2026-12-30");
@@ -81,6 +82,31 @@ describe("company metrics visual entry points", () => {
     expect(html).toContain("Verksamhetsstatistik");
     expect(html).toContain("Kontosnapshot");
     expect(html).toContain("Senaste insamlade");
+  });
+  it("renders a source-specific link instead of pretending VIMELO has new central metrics", () => {
+    const result: BusinessResult = {
+      ...fixture,
+      companies: [
+        {
+          ...fixture.companies[0],
+          name: "VIMELO",
+          business: {
+            title: "Säljstatistik",
+            source: "VIMELO",
+            state: "unavailable",
+            at: null,
+            metrics: [],
+            href: "/projects/vimelo",
+            hrefLabel: "Öppna VIMELO:s säljöversikt ↗",
+          },
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(CompanyMetricsPanel, { result, single: true }),
+    );
+    expect(html).toContain('href="/projects/vimelo"');
+    expect(html).toContain("Öppna VIMELO:s säljöversikt");
   });
   it("shows no fabricated card for failed source registry", () => {
     const html = renderToStaticMarkup(

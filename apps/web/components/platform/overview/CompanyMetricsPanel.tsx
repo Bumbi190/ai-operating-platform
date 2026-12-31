@@ -100,7 +100,7 @@ function Card({ card }: { card: SourceCard }) {
       {card.note ? <p className={s.note}>{card.note}</p> : null}
       {card.href ? (
         <Link className={s.trafficLink} href={card.href}>
-          Öppna trafikrapport ↗
+          {card.hrefLabel ?? "Öppna trafikrapport ↗"}
         </Link>
       ) : null}
     </article>
@@ -126,6 +126,10 @@ export function CompanyMetricsPanel({
           <p>
             Webbtrafik, sociala kanaler och affärsmått. Källa och mättid visas
             för varje kort; — betyder okänt, aldrig noll.
+          </p>
+          <p>
+            Kontosnapshots omfattar Facebook, Instagram och YouTube. LinkedIn,
+            TikTok och övriga kanaler är inte integrerade i denna insamling.
           </p>
         </div>
         <span className={s.scope}>Ägarvy · endast aktiva projekt</span>
@@ -185,7 +189,8 @@ export function CompanyMetricsPanel({
       )}
       <p className={s.footer}>
         Kontomått summeras inte över kanaler. Kontosnapshots omfattar Facebook,
-        Instagram och YouTube; övriga kanaler saknar stöd i denna insamling.
+        Instagram och YouTube. LinkedIn, TikTok och övriga kanaler är inte
+        integrerade i denna insamling; saknade uppgifter betyder inte noll.
         Historik visar lagrade, identitetsverifierade mätpunkter (högst 30
         senaste observationer), inte realtidsdata.
       </p>

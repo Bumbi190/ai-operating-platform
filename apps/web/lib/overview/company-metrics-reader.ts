@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { projectLifecycleState } from "@/lib/project/lifecycle/list";
 import { listActiveBindings, isProjectId } from "@/lib/media/social-bindings";
+import { VIMELO_PROJECT_ID } from "@/lib/vimelo-sales/hub.mjs";
 import { FAMILY_SOCIAL_PROJECT_ID } from "@/lib/social-launch/scheduling/policy";
 import {
   HANDLARBORSEN_PROJECT_ID,
@@ -261,6 +262,18 @@ export async function buildCompanyMetrics({
           project.id,
           now.getTime(),
         );
+      }
+      if (project.id === VIMELO_PROJECT_ID && project.slug === "vimelo") {
+        company.business = {
+          ...missing(
+            "Säljstatistik",
+            "VIMELO:s projektöversikt",
+            "unavailable",
+            "Lead- och säljgrafer finns i den befintliga projektvyn. Aktuella värden visas där när de kan verifieras. Inga extra säljfrågor görs här.",
+          ),
+          href: "/projects/vimelo",
+          hrefLabel: "Öppna VIMELO:s säljöversikt ↗",
+        };
       }
       if (
         project.id === HANDLARBORSEN_PROJECT_ID &&

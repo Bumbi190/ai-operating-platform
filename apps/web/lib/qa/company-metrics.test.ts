@@ -260,3 +260,61 @@ describe("verified metrics", () => {
     expect(stripeCard([sr], "wrong", now).metrics).toEqual([]);
   });
 });
+
+describe("Stripe decimal transport", () => {
+  const sr = {
+    project_id: "a",
+    snapshot_date: "2026-12-31",
+    captured_at: "2026-12-31T08:00:00Z",
+    currency: "sek",
+    active_subscribers: "6",
+    trialing: 2,
+    mrr_sek: "354.00",
+    revenue_month_sek: 354,
+  };
+  it("accepts canonical numeric(12,2) decimal strings for money only", () => {
+    const earlier = {
+      ...sr,
+      snapshot_date: "2026-12-30",
+      captured_at: "2026-12-30T08:00:00Z",
+      mrr_sek: 295.1,
+    };
+    const card = stripeCard([earlier, sr], "a", now);
+    expect(card.metrics.map((m) => m.value)).toEqual([null, 2, 354, 354]);
+    expect(card.metrics[2].points).toEqual([
+      { date: "2026-12-30", value: 295.1 },
+      { date: "2026-12-31", value: 354 },
+    ]);
+    expect(
+      stripeCard(
+        [{ ...sr, mrr_sek: "0.00", revenue_month_sek: "-12.50" }],
+        "a",
+        now,
+      ).metrics.map((m) => m.value),
+    ).toEqual([null, 2, 0, -12.5]);
+  });
+  it("does not coerce non-canonical, out-of-range or malformed values", () => {
+    for (const v of [
+      "",
+      " ",
+      "NaN",
+      "Infinity",
+      "1e3",
+      "0x20",
+      "+10",
+      "001",
+      "1,5",
+      "10.001",
+      "1.",
+      "-0.00",
+      "10000000000.00",
+      null,
+      true,
+      {},
+      Infinity,
+    ]) {
+      const card = stripeCard([{ ...sr, mrr_sek: v }], "a", now);
+      expect(card.metrics[2].value).toBeNull();
+    }
+  });
+});

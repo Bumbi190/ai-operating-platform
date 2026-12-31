@@ -1,3 +1,4 @@
+import { VIMELO_PROJECT_ID } from "../vimelo-sales/hub.mjs";
 import { describe, it, expect, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -205,23 +206,21 @@ describe("owner-scoped source composition", () => {
         },
       ],
     };
-    const marketplace = vi
-      .fn()
-      .mockResolvedValue({
-        status: "ok",
-        report: {
-          state: "ok",
-          latest: snapshot,
-          collection: null,
-          history: {
-            series: [
-              snapshot,
-              { ...prev, snapshotDate: "2026-12-30", definitionId: "old" },
-              prev,
-            ],
-          },
+    const marketplace = vi.fn().mockResolvedValue({
+      status: "ok",
+      report: {
+        state: "ok",
+        latest: snapshot,
+        collection: null,
+        history: {
+          series: [
+            snapshot,
+            { ...prev, snapshotDate: "2026-12-30", definitionId: "old" },
+            prev,
+          ],
         },
-      });
+      },
+    });
     const r = await buildCompanyMetrics({
       db,
       userId: OWNER,
@@ -250,6 +249,38 @@ describe("owner-scoped source composition", () => {
         .filter((c) => c.table === "revenue_snapshots")
         .map((c) => c.filters.project_id),
     ).toEqual([FAMILY_SOCIAL_PROJECT_ID]);
+  });
+  it("links only the canonical owned VIMELO project, without new sales reads", async () => {
+    const v = {
+      ...project,
+      id: VIMELO_PROJECT_ID,
+      slug: "vimelo",
+      name: "VIMELO",
+    };
+    const { db, calls } = fixture({
+      projects: [v, project, archived],
+      noBinding: true,
+    });
+    const r = await buildCompanyMetrics({ db, userId: OWNER, now });
+    expect(r.companies[0].business).toMatchObject({
+      state: "unavailable",
+      metrics: [],
+      href: "/projects/vimelo",
+    });
+    expect(r.companies[1].business).toBeUndefined();
+    expect(
+      calls.every((c) =>
+        ["projects", "social_account_bindings"].includes(c.table),
+      ),
+    ).toBe(true);
+    const wrong = fixture({
+      projects: [{ ...project, slug: "vimelo" }],
+      noBinding: true,
+    });
+    expect(
+      (await buildCompanyMetrics({ db: wrong.db, userId: OWNER, now }))
+        .companies[0].business,
+    ).toBeUndefined();
   });
   it("unknown caller or archived slug produces no source reads", async () => {
     const { db, calls } = fixture();

@@ -6,6 +6,7 @@ import {approveSchedule,claimScheduleJob,checkScheduleWrite,revokeSchedule,recor
 import {testSql} from '../../website-build/test-db'
 import {publicationAssert,publicationStep} from '../publication/store'
 import {manifestHash} from './manifest'
+import {laterFixtureLocalMinute} from './fixture-slot.test-utils'
 let db:ReturnType<typeof initializeSchedulingDb>
 beforeAll(()=>{db=initializeSchedulingDb()})
 afterAll(()=>{setScheduleClock(null);vi.unstubAllEnvs()})
@@ -113,7 +114,7 @@ it('invalidates the native review when an exact saved draft changes',async()=>{
 it('rejects a reused occasion identity across batches',async()=>{
  const f=await scheduleFixture(db);await approveSchedule(db,f.principal,f.approval)
  const original=f.manifest.items[0]
- for(const changes of [{occasionId:original.occasionId},{occasionId:original.occasionId,localMinute:original.localMinute.slice(0,-5)+'23:00'}]){
+ for(const changes of [{occasionId:original.occasionId},{occasionId:original.occasionId,localMinute:laterFixtureLocalMinute(original.scheduledAt)}]){
   const item=await appendScheduleFixtureItem(db,f,changes)
   const batch=await proposeSchedule(db,f.principal,{projectId:f.manifest.projectId,manifest:{projectId:f.manifest.projectId,items:[item]},expectedRevisionId:null,idempotencyKey:crypto.randomUUID()})
   await expect(approveSchedule(db,f.principal,{...f.approval,batchId:batch.batchId,revisionId:batch.revisionId,sha256:batch.sha256,idempotencyKey:crypto.randomUUID()})).rejects.toMatchObject({code:'CONFLICT'})

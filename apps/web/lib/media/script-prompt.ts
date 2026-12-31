@@ -44,11 +44,12 @@ ${SOURCE_LOCK}
 
 The script field is the ENTIRE spoken narration. Target 200–245 characters total (about 34–40 words).
 Hard maximum ${MIRA_NARRATION_LIMIT} characters including spaces and punctuation. Count before returning JSON.
-Use the following three beats. Do not add a separate intro, outro, follow request, stage directions or speaker labels.
-- Start on an observable detail. Pick a worked example, measured result or demonstrated action from the primary source. What object changes, and how? Ask a 5-8 word question naming it (44 characters max). The viewer should picture the action without seeing the brand. Avoid generic "What did X say?" openings.
-- Answer with ONE source-backed finding in 155 characters. Name the source. Show the input and result of that same example. Give its supported consequence before the closing question. Keep the key limitation. End with a period.
+Three beats only. No intro, outro, directions or labels.
+- Start on an observable detail. Ask a 5-8 word question about one familiar object and action (44 characters max). Prefer a task people recognise to a product name.
+- Answer with ONE source-backed finding in at most 155 characters. Name the source. Make the input and result of that same example visible in your words. Give its supported consequence before the closing question. Who notices what changed? Keep the key limitation. End with a period.
 - A suggested prompt proves no outcome. Search interest cannot establish behavior or causation. Never turn a list of tips into a launch or a test. Keep only the best-supported example.
-- Close on a real choice involving that object (5-8 words, 44 characters max). This question is the only call to action. Avoid "What would you test first?".
+- Close on a real choice about that object (5-8 words, 44 characters max). No other CTA.
+- Before returning, picture the change on screen. If unclear, rewrite using a simpler verified action. Drop acronyms and unrelated figures.
 Copy the first and last sentences exactly into hook and cta. Both are already included in script.
 Use two captions: shorter standalone question variants of the opening and closing (4–7 words each, at most 32 characters). Both must work verbatim around the same middle. Do not introduce any new claim. Estimate duration from the finished text, never pad it.
 

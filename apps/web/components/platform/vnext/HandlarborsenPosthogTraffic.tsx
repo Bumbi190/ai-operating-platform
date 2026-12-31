@@ -22,15 +22,21 @@ export function HandlarborsenPosthogTraffic({
   traffic: HandlarborsenTraffic;
 }) {
   const connected = traffic.status === "available";
-  const sessions = connected && traffic.sessions?.status === "available" ? traffic.sessions.count : null;
+  const partial = traffic.status === "unavailable" || traffic.status === "missing_permission" ? traffic.nativeOverview : undefined;
+  const sessionMetric = connected ? traffic.sessions : partial?.sessions;
+  const visitorMetric = connected ? traffic.periodVisitors : partial?.visitors;
+  const sessions = sessionMetric?.status === "available" ? sessionMetric.count : null;
+  const periodVisitors = visitorMetric?.status === "available" ? visitorMetric.count : null;
+  const period = connected ? traffic : partial;
   const sessionNote = sessions !== null
     ? "PostHog-sessioner · cookieless · 7 UTC-dagar"
-    : connected && traffic.sessions?.status === "missing_permission"
+    : sessionMetric?.status === "missing_permission"
       ? "Läsbehörighet för sessioner saknas"
-      : connected && traffic.sessions?.status === "unavailable"
+      : sessionMetric?.status === "unavailable"
         ? "Sessionsdata kunde inte verifieras"
         : "Inväntar verifierad sessionsmätning";
-  const hasData = connected && traffic.totalPageviews > 0;
+  const hasDaily = connected && traffic.days.length === 7;
+  const hasData = hasDaily && traffic.days.some(row => row.pageviews > 0);
   const peak = connected
     ? Math.max(1, ...traffic.days.map((row) => row.pageviews))
     : 1;
@@ -75,13 +81,14 @@ export function HandlarborsenPosthogTraffic({
           <p className={styles.subtitle}>
             PostHog · separat från marknadsplatsens affärsstatistik
           </p>
+          {period && <p className={styles.subtitle}>Fast period: {period.firstDate}–{period.lastDate} UTC · senast hämtade mätvärden, inte realtid</p>}
         </div>
         <span
           className={styles.status}
           data-ready={connected ? "yes" : undefined}
         >
           <span className={styles.statusDot} aria-hidden="true" />
-          {details.status}
+          {partial || (connected && traffic.dailyStatus && traffic.dailyStatus !== "available") ? "Delvis data mottagen" : details.status}
         </span>
       </header>
       <div className={styles.metricGrid}>
@@ -95,7 +102,14 @@ export function HandlarborsenPosthogTraffic({
           <strong className={styles.metricValue}>
             {connected ? number(traffic.totalPageviews) : "—"}
           </strong>
-          <span className={styles.metricNote}>Senaste 7 UTC-dagarna</span>
+          <span className={styles.metricNote}>Senaste 7 UTC-dagarna{connected && traffic.pageviewsSource === "web_overview" ? " · PostHog period" : ""}</span>
+        </div>
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>
+            <Users size={16} aria-hidden="true" /> Observerade unika besökare (7 dagar)
+          </span>
+          <strong className={styles.metricValue}>{periodVisitors === null ? "—" : number(periodVisitors)}</strong>
+          <span className={styles.metricNote}>{periodVisitors === null ? "Periodens unika kunde inte verifieras" : "PostHogs periodvärde · dagliga unika summeras inte"}</span>
         </div>
         <div className={styles.metric}>
           <span className={styles.metricLabel}>
@@ -133,8 +147,8 @@ export function HandlarborsenPosthogTraffic({
           <div>
             <h3>Sidvisningar per dag</h3>
             <p>
-              {connected
-                ? traffic.firstDate + "–" + traffic.lastDate + " · UTC"
+              {period
+                ? period.firstDate + "–" + period.lastDate + " · UTC"
                 : "Grafen fylls först med verkliga mätvärden"}
             </p>
           </div>
@@ -178,12 +192,15 @@ export function HandlarborsenPosthogTraffic({
             <span className={styles.emptyIcon}>
               <LockKeyhole size={24} aria-hidden="true" />
             </span>
-            <strong>{details.headline}</strong>
-            <p>{details.text}</p>
+            <strong>{connected && !hasDaily ? "Dagliga mätvärden kunde inte verifieras" : partial ? "Perioddata delvis tillgänglig" : details.headline}</strong>
+            <p>{connected && !hasDaily ? "Periodens uppmätta värden visas separat; inga dagliga värden eller registreringstal uppskattas." : partial ? "PostHog gav vissa periodvärden men inga verifierade sidvisningar per dag." : details.text}</p>
           </div>
         )}
       </div>
 
+      {connected && traffic.dailyPageviewsTotal !== undefined && traffic.dailyPageviewsTotal !== traffic.totalPageviews && (
+        <p className={styles.metricNote}>PostHogs periodvärde och den separata dagsserien skiljer sig. Dagsserien summerar till {number(traffic.dailyPageviewsTotal)}; periodvärdet visas utan att blandas ihop med den.</p>
+      )}
       {connected && traffic.days.some(row => row.visitors !== undefined) && (
         <div className={styles.chartSurface}>
           <h3>Daglig trafik · UTC</h3>
@@ -197,14 +214,17 @@ export function HandlarborsenPosthogTraffic({
           <p>Dagliga unika besökare summeras inte till ett unikt antal för hela veckan. Dagens siffror är ännu ofullständiga. Endast handlarborsen.se och www.handlarborsen.se ingår.</p>
         </div>
       )}
+      {periodVisitors !== null && (
+        <p className={styles.metricNote}>Observerade besökare mäts av PostHog, inte alla faktiska besök eller identifierade personer. Konfigurerade testkonton är exkluderade.</p>
+      )}
       {sessions !== null && (
         <p className={styles.metricNote}>Sessioner är PostHogs cookieless-mätning för hela perioden, inte ett exakt antal personer.</p>
       )}
       <footer className={styles.footer}>
         <span>
-          {connected
+          {period
             ? "Senast hämtad " +
-              traffic.checkedAt.slice(0, 16).replace("T", " ") +
+              period.checkedAt.slice(0, 16).replace("T", " ") +
               " UTC"
             : "Inga uppskattade eller simulerade trafikvärden används"}
         </span>

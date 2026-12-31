@@ -221,6 +221,12 @@ describe("owner-scoped source composition", () => {
         },
       },
     });
+    const traffic = {
+      status:"available" as const, days:Array.from({length:7},(_,i)=>({date:`2026-12-${i+25}`,pageviews:i===6?1:0,visitors:i===6?1:0})),
+      totalPageviews:1, periodVisitors:{status:"available" as const,count:1},sessions:{status:"available" as const,count:1},
+      checkedAt:"2026-12-31T11:55:00Z",firstDate:"2026-12-25",lastDate:"2026-12-31",dailyStatus:"available" as const,
+    };
+    vi.mocked(loadHandlarborsenTraffic).mockClear().mockResolvedValue(traffic);
     const r = await buildCompanyMetrics({
       db,
       userId: OWNER,
@@ -230,11 +236,20 @@ describe("owner-scoped source composition", () => {
     expect(r.companies.length).toBe(3);
     expect(marketplace).toHaveBeenCalledTimes(1);
     expect(r.companies[0].website).toMatchObject({
-      state: "unavailable",
-      metrics: [],
+      state: "fresh", at:"2026-12-31T11:55:00.000Z",
+      metrics: [{value:1},{value:1,points:traffic.days.map(row=>({date:row.date,value:row.pageviews}))},{value:1}],
       href: "/projects/" + HANDLARBORSEN_PROJECT_SLUG,
+      note:expect.stringContaining("2026-12-25–2026-12-31 UTC"),
     });
-    expect(loadHandlarborsenTraffic).not.toHaveBeenCalled();
+    expect(loadHandlarborsenTraffic).toHaveBeenCalledTimes(1);
+    expect(loadHandlarborsenTraffic).toHaveBeenCalledWith(
+      expect.objectContaining({id:HANDLARBORSEN_PROJECT_ID,slug:HANDLARBORSEN_PROJECT_SLUG}),
+      {allowedProjectIds:[HANDLARBORSEN_PROJECT_ID,FAMILY_SOCIAL_PROJECT_ID,P]}, {now});
+    const single=fixture({projects:[hb,fs,project,archived],noBinding:true});
+    const projectStats=await buildCompanyMetrics({db:single.db,userId:OWNER,now,slug:HANDLARBORSEN_PROJECT_SLUG,marketplace});
+    expect(projectStats.companies[0].website).toEqual(r.companies[0].website);
+    expect(loadHandlarborsenTraffic).toHaveBeenCalledTimes(2);
+    vi.mocked(loadHandlarborsenTraffic).mockReset();
     expect(r.companies[0].business?.metrics[0]).toMatchObject({
       value: 8,
       points: [

@@ -41,7 +41,7 @@ describe('PostHog sessions for the complete UTC period', () => {
     const body = JSON.parse(String(options?.body))
     expect(body.query.dateRange).toEqual({ date_from: '2026-10-30', date_to: '2026-11-05' })
     expect(body.query.properties).toEqual([{ key: '$host', type: 'event', operator: 'exact', value: ['handlarborsen.se','www.handlarborsen.se'] }])
-    expect(body.query.filterTestAccounts).toBe(false)
+    expect(body.query.filterTestAccounts).toBe(true)
     expect(body.query.compareFilter?.compare ?? false).toBe(false)
     expect(options?.redirect).toBe('error')
     expect(options?.cache).toBe('no-store')

@@ -28,22 +28,52 @@ export function visualIdentity(id:string){
   return {hue:180+hash%85, form:(hash>>>7)%4, visor:(hash>>>13)%3, emblem:(hash>>>20)%4, signature:hash.toString(16).padStart(8,'0').toUpperCase()}
 }
 
+export function formatStudioCheckedAt(value:string):string {
+  const date=new Date(value)
+  if(!Number.isFinite(date.getTime()))return 'okänd tid'
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone:'Europe/Stockholm', day:'numeric', month:'short', year:'numeric',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23',
+  }).format(date)
+}
+type ScopeSnapshot = { projects:ProjectRow[]; lifecycle:Map<string,ReturnType<typeof projectLifecycleState>> }
+async function readStudioScope(db:any,userId:string):Promise<ScopeSnapshot|null>{
+  const allowed=new Set(await getAllowedProjectIds(db,userId))
+  const p=await readOverviewPages<ProjectRow>((from,to)=>db.from('projects').select('id,owner_id,name,slug,color,project_lifecycle(state)').eq('owner_id',userId).order('id').range(from,to))
+  if(p.state!=='complete'||p.rows.length!==allowed.size||p.rows.some(r=>r.owner_id!==userId||!allowed.has(r.id)||!label(r.name)))return null
+  try{
+    // Store canonical values, not mutable row objects. Compare every owned ID
+    // and lifecycle, including inactive projects, after the aggregate reads.
+    const lifecycle=new Map(p.rows.map(r=>[r.id,projectLifecycleState(r)] as const))
+    return {projects:p.rows.filter(r=>lifecycle.get(r.id)==='active'),lifecycle}
+  }catch{return null}
+}
+function sameScope(before:ScopeSnapshot,after:ScopeSnapshot|null):after is ScopeSnapshot{
+  return after!==null && before.lifecycle.size===after.lifecycle.size &&
+    [...before.lifecycle].every(([id,state])=>after.lifecycle.get(id)===state)
+}
+
 export async function buildAgentStudioModel(db:any,userId:string,now=new Date()):Promise<AgentStudioModel>{
   const model=blank(now)
   if(!userId)return model
-  const allowed=new Set(await getAllowedProjectIds(db,userId))
-  const p=await readOverviewPages<ProjectRow>((from,to)=>db.from('projects').select('id,owner_id,name,slug,color,project_lifecycle(state)').eq('owner_id',userId).order('id').range(from,to))
-  if(p.state!=='complete'||p.rows.length!==allowed.size||p.rows.some(r=>r.owner_id!==userId||!allowed.has(r.id)||!label(r.name)))return model
-  let projects:ProjectRow[]
-  try{projects=p.rows.filter(r=>projectLifecycleState(r)==='active')}catch{return model}
-  model.available.projects=true
-  if(!projects.length){model.available={projects:true,agents:true,workflows:true,runs:true};return model}
-  const ids=projects.map(p=>p.id), scope=new Set(ids)
+  const initialScope=await readStudioScope(db,userId)
+  if(!initialScope)return model
+  const ids=initialScope.projects.map(p=>p.id), scope=new Set(ids)
+  if(!ids.length){
+    if(!sameScope(initialScope,await readStudioScope(db,userId)))return model
+    model.available={projects:true,agents:true,workflows:true,runs:true};return model
+  }
   const [a,w,r]=await Promise.all([
     readOverviewPages<AgentRow>((from,to)=>db.from('agents').select('id,project_id,name,description,model').in('project_id',ids).order('id').range(from,to)),
     readOverviewPages<WorkflowRow>((from,to)=>db.from('workflows').select('id,project_id,name,active,steps').in('project_id',ids).order('id').range(from,to)),
     readOverviewPages<RunRow>((from,to)=>db.from('runs').select('id,project_id,workflow_id,status,steps_snapshot').in('project_id',ids).eq('status','running').order('id').range(from,to)),
   ])
+  // The aggregates are admin reads against the first allowlist. Do not
+  // serialize any of them if ownership or lifecycle drifted mid-request.
+  const finalScope=await readStudioScope(db,userId)
+  if(!sameScope(initialScope,finalScope))return model
+  const projects=finalScope.projects
+  model.available.projects=true
   model.available.agents=a.state==='complete'&&a.rows.every(x=>scope.has(x.project_id)&&!!label(x.name))
   model.available.workflows=w.state==='complete'&&w.rows.every(x=>scope.has(x.project_id)&&!!label(x.name)&&typeof x.active==='boolean'&&(!x.active||agentIds(x.steps)!==null))
   model.available.runs=r.state==='complete'&&r.rows.every(x=>scope.has(x.project_id)&&x.status==='running')

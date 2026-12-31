@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { OmniraMark } from '@/components/platform/OmniraLogo'
-import { visualIdentity, type AgentStudioModel, type StudioAgent } from '@/lib/agent-studio/model'
+import { visualIdentity, formatStudioCheckedAt, type AgentStudioModel, type StudioAgent } from '@/lib/agent-studio/model'
 import styles from './AgentStudioView.module.css'
 
 function Portrait({id}:{id:string}){
@@ -41,7 +41,7 @@ export function AgentStudioView({model}:{model:AgentStudioModel}){
   <div className={styles.readonly}>Skrivskyddad översikt<small>Inga behörigheter eller agenter ändras.</small></div></header>
   <nav className={styles.links} aria-label="Agent Studio"><Link href="/organisation">← Organisation</Link><Link href="/atlas/office">Omnira Office ↗</Link></nav>
   <div className={styles.metrics}>{stats.map(([name,value,note])=><article key={name}><span>{name}</span><strong>{value}</strong><small>{note}</small></article>)}</div>
-  <p className={styles.source}>Källa: projekt- och agentregistret, arbetsflöden och körningar. – = okänt, inte noll.</p>
+  <p className={styles.source}>Källa: projekt- och agentregistret, arbetsflöden och körningar. Kontrollerad <time dateTime={model.generatedAt}>{formatStudioCheckedAt(model.generatedAt)}</time> (Stockholm). – = okänt, inte noll.</p>
   {!Object.values(available).every(Boolean)&&<p className={styles.notice} role="status">Vissa uppgifter kunde inte verifieras. Okända värden visas neutralt.</p>}
   <section className={styles.panel}><div className={styles.sectionHead}><span>01</span><div><h2>Organisation & projekt</h2><p>Endast aktiva projekt och registrerade agenter.</p></div></div>
   <div className={styles.atlas}><OmniraMark size={34}/><div><strong>Omnira</strong><small>Dot + Atlas · visuell samordning</small></div></div>

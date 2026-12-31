@@ -11,6 +11,7 @@ import { isVimeloProject, buildVimeloHubView, type VimeloCounts, type VimeloHubV
 type CountQuery = PromiseLike<{ count:number|null;error:unknown }> & {
   eq(column:string, value:string|boolean): CountQuery
   is(column:string, value:null): CountQuery
+  in(column:string, values:string[]): CountQuery
 }
 type CountDb = { from(table:string): { select(columns:'project_id', options:{head:true;count:'exact'}): CountQuery } }
 type CountKey = keyof VimeloCounts
@@ -18,9 +19,16 @@ type Spec = { key:CountKey;table:string;sessionScoped?:boolean;ownerScoped?:bool
 const specs: Spec[] = [
   { key:'prospects',table:'website_prospects',sessionScoped:true },
   { key:'discoveryCandidates',table:'sales_discovery_candidates' },
+  { key:'candidatesReview',table:'sales_discovery_candidates',filter:q=>q.eq('status','needs_review') },
+  { key:'candidatesPromoted',table:'sales_discovery_candidates',filter:q=>q.eq('status','promoted') },
+  { key:'candidatesExcluded',table:'sales_discovery_candidates',filter:q=>q.in('status',['rejected','excluded','suppressed','duplicate']) },
   { key:'contacts',table:'sales_contacts' },
   { key:'drafts',table:'sales_draft_revisions' },
   { key:'initialSendJobs',table:'sales_initial_send_jobs',ownerScoped:true },
+  { key:'sendsPending',table:'sales_initial_send_jobs',ownerScoped:true,filter:q=>q.in('status',['queued','claimed','dispatching']) },
+  { key:'sendsAccepted',table:'sales_initial_send_jobs',ownerScoped:true,filter:q=>q.eq('status','smtp_accepted') },
+  { key:'sendsUncertain',table:'sales_initial_send_jobs',ownerScoped:true,filter:q=>q.eq('status','delivery_unknown') },
+  { key:'sendsClosed',table:'sales_initial_send_jobs',ownerScoped:true,filter:q=>q.in('status',['cancelled','failed_before_send']) },
   { key:'mailboxes',table:'sales_mailbox_connections',sessionScoped:true },
   { key:'authenticatedMailboxes',table:'sales_mailbox_connections',sessionScoped:true,filter:q=>q.eq('status','authenticated') },
   { key:'enabledInitialPolicies',table:'sales_initial_send_policies',ownerScoped:true,filter:q=>q.eq('enabled',true) },

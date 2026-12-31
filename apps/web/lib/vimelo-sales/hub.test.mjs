@@ -92,3 +92,95 @@ test('real private link addresses are injected only through server configuration
  for(const table of ['sales_initial_send_jobs','sales_initial_send_policies']) assert.match(server,new RegExp(`table:'${table}'.*ownerScoped:true`))
  assert.match(server,/if \(spec\.ownerScoped\) q = q\.eq\('owner_id', user\.id\)/)
 })
+
+test('chart inventory uses a common scale for real counts without inventing conversion',()=>{
+ const view=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,prospects:4,discoveryCandidates:8,contacts:null,drafts:2}})
+ assert.equal(view.charts.inventory.state,'partial')
+ assert.deepEqual(view.charts.inventory.rows.map(row=>[row.value,row.percent]),[[4,50],[8,100],[null,null],[2,25]])
+ const noActivity=buildVimeloHubView({project,ownerVerified:true,counts:empty}).charts.inventory
+ assert.equal(noActivity.state,'empty')
+ assert.ok(noActivity.rows.every(row=>row.percent===0))
+ const unreadable=buildVimeloHubView({project,ownerVerified:true,counts:{}}).charts.inventory
+ assert.equal(unreadable.state,'unknown')
+ assert.ok(unreadable.rows.every(row=>row.percent===null))
+})
+
+test('verified candidate status only measures promotion to CRM, not won sales',()=>{
+ const charts=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,discoveryCandidates:8,candidatesReview:3,candidatesPromoted:2,candidatesExcluded:3}}).charts
+ assert.equal(charts.discovery.state,'ready')
+ assert.equal(charts.discovery.total,8)
+ assert.deepEqual(charts.discovery.rows.map(row=>[row.value,row.percent]),[[3,37.5],[2,25],[3,37.5]])
+ assert.equal(charts.promotionPercent,25)
+ assert.equal(charts.salesConversionPercent,null)
+ const zero=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,candidatesReview:0,candidatesPromoted:0,candidatesExcluded:0}}).charts
+ assert.equal(zero.discovery.state,'empty')
+ assert.equal(zero.promotionPercent,null)
+})
+
+test('status chart suppresses shares and promotion when reads are missing or inconsistent',()=>{
+ for (const counts of [
+  {...empty,discoveryCandidates:4,candidatesReview:1,candidatesPromoted:null,candidatesExcluded:1},
+  {...empty,discoveryCandidates:4,candidatesReview:1,candidatesPromoted:3,candidatesExcluded:1},
+  {...empty,discoveryCandidates:null,candidatesReview:0,candidatesPromoted:0,candidatesExcluded:0},
+ ]) {
+  const chart=buildVimeloHubView({project,ownerVerified:true,counts}).charts
+  assert.equal(chart.discovery.state,'unknown')
+  assert.equal(chart.promotionPercent,null)
+  assert.ok(chart.discovery.rows.every(row=>row.percent===null))
+ }
+})
+
+test('send states use verified counts, distinguish uncertainty, and never imply delivery or sales',()=>{
+ const chart=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,initialSendJobs:10,sendsPending:2,sendsAccepted:5,sendsUncertain:1,sendsClosed:2}}).charts.sending
+ assert.equal(chart.state,'ready')
+ assert.deepEqual(chart.rows.map(row=>[row.value,row.percent]),[[2,20],[5,50],[1,10],[2,20]])
+ assert.match(chart.rows[0].label,/Registrerat som/)
+ assert.ok(chart.rows[1].label.includes('SMTP'))
+ assert.ok(chart.rows[2].label.includes('Okänt'))
+ const missing=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,initialSendJobs:10,sendsPending:2,sendsAccepted:5,sendsUncertain:null,sendsClosed:2}}).charts.sending
+ assert.equal(missing.state,'unknown')
+ assert.ok(missing.rows.every(row=>row.percent===null))
+})
+
+test('native cover is only added to VIMELO and visual charts retain read-only semantics',()=>{
+ const cover=load('../atlas/project-command-cover.ts')
+ const overview=load('../../components/platform/vnext/VimeloOverview.tsx')
+ const css=load('../../components/platform/vnext/ProjectCommandCenter.module.css')
+ assert.match(cover,/vimelo:\s*\{[^}]*image:\s*'\/project-covers\/vimelo-studio-v1\.svg'/s)
+ assert.match(css,/data-project-cover='studio'/)
+ assert.match(overview,/view\.charts\.inventory/)
+ assert.match(overview,/view\.charts\.discovery/)
+ assert.match(overview,/view\.charts\.sending/)
+ assert.match(overview,/Kundkonvertering/)
+ assert.match(overview,/inte en livekö/)
+ assert.match(overview,/Siffrorna läses separat/)
+ assert.doesNotMatch(overview,/<form|<button|mailto:/)
+ const svg=load('../../public/project-covers/vimelo-studio-v1.svg')
+ assert.match(svg,/<svg/)
+ assert.doesNotMatch(svg,/<script|<image\b|href="https?:/)
+})
+
+test('new status counts use exact project and owner-scoped head-only reads',()=>{
+ const source=load('./hub-server.ts')
+ for (const key of ['candidatesReview','candidatesPromoted','candidatesExcluded']) assert.match(source,new RegExp("key:'"+key+"',table:'sales_discovery_candidates'"))
+ for (const key of ['sendsPending','sendsAccepted','sendsUncertain','sendsClosed']) assert.match(source,new RegExp("key:'"+key+"',table:'sales_initial_send_jobs',ownerScoped:true"))
+ assert.match(source,/filter:q=>q\.in\('status',\['queued','claimed','dispatching'\]\)/)
+ assert.match(source,/filter:q=>q\.eq\('status','smtp_accepted'\)/)
+ assert.match(source,/filter:q=>q\.eq\('status','delivery_unknown'\)/)
+})
+
+
+test('draft revisions and send jobs are separate record counts, not businesses contacted',()=>{
+ const draftOnly=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,contacts:1,drafts:2,sendsPending:0,sendsAccepted:0,sendsUncertain:0,sendsClosed:0}}).charts
+ assert.equal(draftOnly.inventory.rows[3].value,2)
+ assert.equal(draftOnly.inventory.rows[3].label,'Mejlutkastrevisioner')
+ assert.equal(draftOnly.sending.state,'empty')
+ assert.equal(draftOnly.salesConversionPercent,null)
+ const twoJobsOneContact=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,contacts:1,drafts:2,initialSendJobs:2,sendsPending:0,sendsAccepted:2,sendsUncertain:0,sendsClosed:0}}).charts
+ assert.equal(twoJobsOneContact.sending.total,2)
+ assert.equal(twoJobsOneContact.inventory.rows[2].value,1)
+ assert.equal(twoJobsOneContact.salesConversionPercent,null)
+ const unavailable=buildVimeloHubView({project,ownerVerified:true,counts:{...empty,initialSendJobs:null,sendsPending:0,sendsAccepted:0,sendsUncertain:0,sendsClosed:0}}).charts
+ assert.equal(unavailable.sending.state,'unknown')
+ assert.ok(unavailable.sending.rows.every(row=>row.percent===null))
+})

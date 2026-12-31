@@ -18,6 +18,52 @@ const privateSiteHref = value => {
 }
 const link = (href, expected, label, description) => href === expected ? { href, label, description } : null
 
+// Inventory uses a common scale across independent registers, not a population funnel.
+const chartRows = pairs => pairs.map(([label, value, tone]) => ({label,value:count(value),tone}))
+function inventoryChart(pairs) {
+  const values = chartRows(pairs)
+  const known = values.filter(row=>row.value!==null)
+  const max = Math.max(0,...known.map(row=>row.value))
+  const state = !known.length ? 'unknown' : known.length!==values.length ? 'partial' : max===0 ? 'empty' : 'ready'
+  return {state,rows:values.map(row=>({...row,percent:row.value===null?null:max===0?0:100*row.value/max}))}
+}
+
+// Grouped status reads are separately executed HEAD counts. If a read failed,
+// a status changed mid-read, or a new status is not covered, do not claim a share.
+function distributionChart(rawTotal,pairs) {
+  const total=count(rawTotal), values=chartRows(pairs)
+  const consistent=total!==null && values.every(row=>row.value!==null) &&
+    values.reduce((sum,row)=>sum+row.value,0)===total
+  const state=consistent?(total===0?'empty':'ready'):'unknown'
+  return {state,total,rows:values.map(row=>({...row,percent:!consistent||total===0?null:100*row.value/total}))}
+}
+
+function salesCharts(counts) {
+  const inventory=inventoryChart([
+    ['Webbprospekt',counts.prospects,'blue'],
+    ['Upptäckta kandidater',counts.discoveryCandidates,'cyan'],
+    ['CRM-kontakter',counts.contacts,'teal'],
+    ['Mejlutkastrevisioner',counts.drafts,'violet'],
+  ])
+  const discovery=distributionChart(counts.discoveryCandidates,[
+    ['Väntar på granskning',counts.candidatesReview,'blue'],
+    ['Överförda till CRM',counts.candidatesPromoted,'teal'],
+    ['Avvisade, uteslutna eller spärrade samt dubbletter',counts.candidatesExcluded,'slate'],
+  ])
+  const sending=distributionChart(counts.initialSendJobs,[
+    ['Registrerat som köade eller pågående',counts.sendsPending,'blue'],
+    ['SMTP-accepterade (ej leveransbevis)',counts.sendsAccepted,'teal'],
+    ['Okänt leveransutfall',counts.sendsUncertain,'amber'],
+    ['Avbrutna eller fel före sändning',counts.sendsClosed,'slate'],
+  ])
+  return {
+    inventory,discovery,sending,
+    promotionPercent:discovery.state==='ready'?discovery.rows[1].percent:null,
+    // These sources record activity and status, not paid orders or booked meetings.
+    salesConversionPercent:null,
+  }
+}
+
 /** Owner verification belongs to the server loader. Private site URLs and
  * project-scoped aggregate data never pass through an unauthorized result. */
 export function buildVimeloHubView({ project, ownerVerified, counts = {}, workspace = {}, privateLinks = {} }) {
@@ -61,6 +107,7 @@ export function buildVimeloHubView({ project, ownerVerified, counts = {}, worksp
       { label:'Lagrade CRM-kontakter', value:count(counts.contacts) },
       { label:'Mejlutkastrevisioner', value:count(counts.drafts) },
     ],
+    charts:salesCharts(counts),
     mailbox,sending,social,projectStop,
     initialSendJobLabel: jobs === null ? 'Antalet utskicksjobb kunde inte läsas.'
       : jobs === 0 ? 'Inga registrerade initiala utskicksjobb.'

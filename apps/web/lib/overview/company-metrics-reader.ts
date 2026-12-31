@@ -10,6 +10,7 @@ import {
   HANDLARBORSEN_PROJECT_SLUG,
 } from "@/lib/atlas/collectors/handlarborsen-marketplace";
 import { loadHandlarborsenMarketplaceReport } from "@/lib/atlas/project-analytics/handlarborsen-marketplace-read";
+import { loadHandlarborsenTraffic, type HandlarborsenTraffic, type TrafficSessions } from "@/lib/atlas/project-analytics/handlarborsen-posthog-traffic";
 import {
   PLATFORMS,
   accountCard,
@@ -117,6 +118,41 @@ function sameBindings(a: Binding[] | null, b: Binding[] | null, id: string) {
       .sort()
       .join("|");
   return fingerprint(a) === fingerprint(b);
+}
+// Keep the fixed traffic period independent of the dashboard's 7/30-day activity selector.
+function handlarborsenTrafficCard(traffic: HandlarborsenTraffic | null | undefined, now: Date, slug: string): SourceCard {
+  const title = "Webbtrafik", source = "PostHog · handlarborsen.se", href = "/projects/" + encodeURIComponent(slug);
+  const empty = (state: SourceCard["state"], note: string): SourceCard => ({...missing(title,source,state,note),href});
+  if (traffic?.status === "not_connected") return empty("not_connected","Handlarbörsens verifierade PostHog-anslutning saknas.");
+  const available = traffic?.status === "available" ? traffic : undefined;
+  const partial = traffic?.status === "unavailable" || traffic?.status === "missing_permission" ? traffic.nativeOverview : undefined;
+  const period = available ?? partial;
+  if (!period) return empty("unavailable",traffic?.status === "missing_permission" ? "PostHogs läsbehörighet saknas." : "Inga aktuella verifierade mätvärden kunde hämtas.");
+  const at = time(period.checkedAt, now.getTime()+7000), first = day(period.firstDate), last = day(period.lastDate);
+  if (!at || !first || !last || last !== now.toISOString().slice(0,10) ||
+      Date.parse(last)-Date.parse(first) !== 6*86400000 || now.getTime()-Date.parse(at)>3600000)
+    return empty("unavailable","Inga aktuella verifierade mätvärden för rätt period.");
+  const value = (metric: TrafficSessions | undefined) => metric?.status === "available" ? count(metric.count) : null;
+  const days = available?.days ?? [];
+  const validDays = days.length === 7 && days.every((row,i) =>
+    row.date === new Date(Date.parse(first)+i*86400000).toISOString().slice(0,10) && count(row.pageviews) !== null);
+  const points = validDays ? days.map(row=>({date:row.date,value:row.pageviews})) : undefined;
+  const pageviews = available ? count(available.totalPageviews) : value(partial?.views);
+  const visitors = value(available?.periodVisitors ?? partial?.visitors);
+  const sessions = value(available?.sessions ?? partial?.sessions);
+  if (pageviews === null && visitors === null && sessions === null)
+    return empty("unavailable","PostHog gav inga verifierbara periodvärden.");
+  return {
+    title, source, href, state:"fresh", at,
+    metrics:[
+      {label:"Observerade unika besökare (7 dagar)",value:visitors},
+      {label:"Sidvisningar (7 dagar)",value:pageviews,...(pageviews!==null && points?{points}:{})},
+      {label:"Sessioner (7 dagar)",value:sessions},
+    ],
+    note:`Fast period: ${first}–${last} UTC, oberoende av sidans 7/30-dagarsval. Senast hämtade PostHog-mätvärden, inte realtid eller alla faktiska besök. Konfigurerade testkonton exkluderas; dagliga unika summeras inte.` +
+      (!validDays ? " Dagliga värden kunde inte verifieras." : available?.dailyPageviewsTotal !== undefined && available.dailyPageviewsTotal !== pageviews ? " Periodvärdet och den separata dagsserien skiljer sig; dagsserien summerar till " + available.dailyPageviewsTotal + "." : "") +
+      (pageviews===null || visitors===null || sessions===null ? " Ofullständiga periodvärden visas som okända." : ""),
+  };
 }
 type Dependencies = {
   db: Db;
@@ -280,19 +316,12 @@ export async function buildCompanyMetrics({
         project.slug === HANDLARBORSEN_PROJECT_SLUG
       ) {
         const scope = { allowedProjectIds: ids };
-        // Existing native project workspace owns the actual PostHog traffic reader. Do not duplicate its external queries on a dashboard refresh; future aggregate caching/quota policy is a separate change.
-        company.website = {
-          ...missing(
-            "Webbtrafik",
-            "PostHog · handlarborsen.se",
-            "unavailable",
-            "Ingen extra trafikhämtning i denna översikt. Öppna den befintliga projektvyn för trafikrapporten.",
-          ),
-          href: "/projects/" + encodeURIComponent(project.slug),
-        };
-        const market = await marketplace(project, scope, { db, now }).catch(
-          () => null,
-        );
+        // Dashboard and project statistics reuse the same fixed server cache as the native traffic report.
+        const [traffic, market] = await Promise.all([
+          Promise.resolve(loadHandlarborsenTraffic(project, scope, {now})).catch(()=>null),
+          marketplace(project, scope, { db, now }).catch(()=>null),
+        ]);
+        company.website = handlarborsenTrafficCard(traffic, now, project.slug);
         const report = market?.status === "ok" ? market.report : null,
           s = report?.latest;
         if (

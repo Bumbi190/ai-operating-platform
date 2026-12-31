@@ -23,7 +23,7 @@ const project = {
 };
 const scope = { allowedProjectIds: [HANDLARBORSEN_PROJECT_ID] };
 const env = {
-  HANDLARBORSEN_POSTHOG_PROJECT_ID: "123456",
+  HANDLARBORSEN_POSTHOG_PROJECT_ID: "245437",
   HANDLARBORSEN_POSTHOG_READ_TOKEN: "phx_readonly_0123456789",
 };
 const now = new Date("2026-10-12T14:20:00Z");
@@ -123,7 +123,7 @@ describe("Omnira project-scoped PostHog traffic", () => {
       ]);
     expect(fetcher).toHaveBeenCalledTimes(2);
     const [url, options] = fetcher.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://eu.posthog.com/api/projects/123456/query/");
+    expect(url).toBe("https://eu.posthog.com/api/projects/245437/query/");
     expect(options.method).toBe("POST");
     expect(options.cache).toBe("no-store");
     expect(options.redirect).toBe("error");
@@ -132,7 +132,7 @@ describe("Omnira project-scoped PostHog traffic", () => {
     });
     const query = JSON.parse(options.body as string).query;
     expect(query.kind).toBe("TrendsQuery");
-    expect(query.filterTestAccounts).toBe(false);
+    expect(query.filterTestAccounts).toBe(true);
     expect(query.dateRange).toEqual({date_from:"2026-10-06",date_to:"2026-10-12"});
     expect(query.series).toEqual([
       {kind:"EventsNode",event:"$pageview",math:"total"},

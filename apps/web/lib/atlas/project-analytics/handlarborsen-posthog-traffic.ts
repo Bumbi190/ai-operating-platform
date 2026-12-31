@@ -1,14 +1,21 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { unstable_cache } from "next/cache";
 import { assertProjectAllowed } from "@/lib/atlas/isolation";
 import { HANDLARBORSEN_PROJECT_ID, HANDLARBORSEN_PROJECT_SLUG } from "@/lib/atlas/collectors/handlarborsen-marketplace";
 
 export type TrafficSessions = { status: "available"; count: number } | { status: "unavailable" | "missing_permission" };
+export type TrafficOverview = { visitors: TrafficSessions; views: TrafficSessions; sessions: TrafficSessions };
+export type TrafficDailyStatus = "available" | "unavailable" | "missing_permission";
+export const HANDLARBORSEN_TRAFFIC_TTL_SECONDS = 3600;
 export type TrafficDay = { date: string; pageviews: number; visitors?: number; registrationPageviews?: number; registrationSubmissions?: number };
 export type HandlarborsenTraffic =
-  | { status: "not_connected" | "unavailable" | "missing_permission"; days: []; checkedAt: null }
+  | { status: "not_connected" | "unavailable" | "missing_permission"; days: []; checkedAt: null; nativeOverview?: TrafficOverview & { checkedAt: string; firstDate: string; lastDate: string } }
   | { status: "waiting_for_events"; days: []; checkedAt: string }
   | { status: "available"; days: TrafficDay[]; totalPageviews: number; visitorsToday?: number; registrationPageviews?: number; registrationSubmissions?: number;
-      checkedAt: string; firstDate: string; lastDate: string; sessions?: TrafficSessions };
+      checkedAt: string; firstDate: string; lastDate: string; sessions?: TrafficSessions;
+      periodVisitors?: TrafficSessions; periodPageviews?: TrafficSessions; dailyStatus?: TrafficDailyStatus; dailyPageviewsTotal?: number;
+      pageviewsSource?: "web_overview" | "daily_trends" };
 type TrafficEnv = {
   HANDLARBORSEN_POSTHOG_PROJECT_ID?: string; HANDLARBORSEN_POSTHOG_READ_TOKEN?: string;
   POSTHOG_PROJECT_ID?: string; POSTHOG_PERSONAL_API_KEY?: string;
@@ -26,7 +33,7 @@ function safeConfig(env: TrafficEnv) {
   const legacy = env.HANDLARBORSEN_POSTHOG_PROJECT_ID !== undefined || env.HANDLARBORSEN_POSTHOG_READ_TOKEN !== undefined;
   const id = (legacy ? env.HANDLARBORSEN_POSTHOG_PROJECT_ID : mapped ? env.POSTHOG_PROJECT_ID : undefined)?.trim() ?? "";
   const token = (legacy ? env.HANDLARBORSEN_POSTHOG_READ_TOKEN : mapped ? env.POSTHOG_PERSONAL_API_KEY : undefined)?.trim() ?? "";
-  return /^[1-9][0-9]{0,11}$/.test(id) && /^phx_[a-zA-Z0-9_-]{12,}$/.test(token) ? { id, token } : null;
+  return id === "245437" && /^phx_[a-zA-Z0-9_-]{12,}$/.test(token) ? { id, token } : null;
 }
 /** Legacy two-column parser retained for callers; live reporting uses typed series below. */
 export function parsePageviewRows(input: unknown, dates: string[]): TrafficDay[] | null {
@@ -87,10 +94,10 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
 /** Native PostHog session aggregation for the whole period, never a sum of daily counts.
  * This query returns aggregate metrics only; no session or visitor IDs leave the server.
  */
-async function readSessions(
+async function readOverview(
   config: { id: string; token: string }, dates: string[], fetcher: typeof fetch, signal: AbortSignal,
-): Promise<TrafficSessions> {
-  const unavailable = { status: "unavailable" } as const;
+): Promise<TrafficOverview> {
+  const empty = (status: "unavailable" | "missing_permission" = "unavailable"): TrafficOverview => ({ visitors:{status}, views:{status}, sessions:{status} });
   try {
     const response = await fetcher("https://eu.posthog.com/api/projects/"+config.id+"/query/", {
       method: "POST",
@@ -99,28 +106,31 @@ async function readSessions(
         query: {
           kind: "WebOverviewQuery",
           dateRange: { date_from: dates[0], date_to: dates[6] },
-          filterTestAccounts: false,
+          filterTestAccounts: true,
           properties: [{ key: "$host", type: "event", operator: "exact", value: ["handlarborsen.se","www.handlarborsen.se"] }],
         },
-        name: "omnira_handlarborsen_sessions_7_utc_days", async: false,
+        name: "omnira_handlarborsen_overview_7_utc_days", async: false,
       }),
       cache: "no-store", redirect: "error", signal,
     });
     if (response.status !== 200) {
       void response.body?.cancel().catch(()=>{});
-      return { status: response.status === 403 ? "missing_permission" : "unavailable" };
+      return empty(response.status === 403 ? "missing_permission" : "unavailable");
     }
     const payload = await boundedJson(response, signal);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return unavailable;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return empty();
     const rows = (payload as { results?: unknown }).results;
     if (!Array.isArray(rows) || rows.length > 10 ||
-      rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) return unavailable;
-    const matches = rows.filter(row => row.key === "sessions");
-    if (matches.length !== 1 || matches[0].kind !== "unit") return unavailable;
-    const count: unknown = matches[0].value;
-    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return unavailable;
-    return { status: "available", count };
-  } catch { return unavailable; }
+      rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) return empty();
+    const metric = (key: string): TrafficSessions => {
+      const matches = rows.filter(row => row.key === key);
+      if (matches.length !== 1 || matches[0].kind !== "unit") return {status:"unavailable"};
+      const count: unknown = matches[0].value;
+      if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return {status:"unavailable"};
+      return {status:"available",count};
+    };
+    return {visitors:metric("visitors"),views:metric("views"),sessions:metric("sessions")};
+  } catch { return empty(); }
 }
 
 export async function loadHandlarborsenTraffic(
@@ -140,14 +150,56 @@ export async function loadHandlarborsenTraffic(
   const now = options.now ?? new Date();
   const dates = lastSevenUtcDates(now);
   if (dates.length !== 7) return {status:"unavailable",days:[],checkedAt:null};
+  // Explicit mock/test fetch injection never populates production's shared cache.
+  if (options.fetcher) return fetchTraffic(config, dates, now, options.fetcher);
+  // This is a fixed project aggregate; auth and identity above are checked on EVERY read,
+  // including cache hits. Never serialize or embed the raw bearer in a cache key.
+  const key = ["hb-posthog-traffic-v2", config.id, dates[0], dates[6], createHash("sha256").update(config.token).digest("hex")];
+  const flightKey = key.join(":");
+  let pending = inFlight.get(flightKey);
+  try {
+    if (!pending) {
+      const shared = unstable_cache(async () => {
+        const measuredAt = options.now ?? new Date();
+        return readOncePerHour(flightKey, config, dates, measuredAt);
+      }, key, {revalidate: HANDLARBORSEN_TRAFFIC_TTL_SECONDS});
+      pending = shared();
+      inFlight.set(flightKey, pending);
+    }
+    const result = await pending;
+    const age = now.getTime() - Date.parse(result.measuredAt);
+    // Next may offer stale-while-revalidate. Never display an expired snapshot as current.
+    if (!Number.isFinite(age) || age < -7000 || age > HANDLARBORSEN_TRAFFIC_TTL_SECONDS * 1000)
+      return {status:"unavailable",days:[],checkedAt:null};
+    return result.traffic;
+  } catch {
+    // No uncached provider fallback: cache failures must not amplify usage.
+    return {status:"unavailable",days:[],checkedAt:null};
+  } finally { if (pending && inFlight.get(flightKey) === pending) inFlight.delete(flightKey); }
+}
+
+type CachedTraffic = {measuredAt:string;traffic:HandlarborsenTraffic};
+const inFlight = new Map<string, Promise<CachedTraffic>>();
+// Only used INSIDE the shared cache callback; never a direct fallback.
+// Prevent repeated callbacks on this worker while a stale refresh or write is pending.
+let lastProviderRead: {key:string;at:number;result:Promise<CachedTraffic>} | undefined;
+function readOncePerHour(key:string, config:{id:string;token:string}, dates:string[], measuredAt:Date):Promise<CachedTraffic> {
+  const age = measuredAt.getTime() - (lastProviderRead?.at ?? -Infinity);
+  if (lastProviderRead?.key === key && age >= -7000 && age < HANDLARBORSEN_TRAFFIC_TTL_SECONDS*1000)
+    return lastProviderRead.result;
+  const result = fetchTraffic(config, dates, measuredAt, fetch).then(traffic => ({measuredAt:measuredAt.toISOString(),traffic}));
+  lastProviderRead = {key,at:measuredAt.getTime(),result};
+  return result;
+}
+
+async function fetchTraffic(config: {id:string; token:string}, dates: string[], now: Date, fetcher: typeof fetch): Promise<HandlarborsenTraffic> {
   const signal = AbortSignal.timeout(7000);
-  const fetcher = options.fetcher ?? fetch;
   const trafficPromise = (async (): Promise<HandlarborsenTraffic> => {
   try {
     const response = await fetcher("https://eu.posthog.com/api/projects/"+config.id+"/query/",{
       method:"POST",headers:{Authorization:"Bearer "+config.token,"Content-Type":"application/json"},
       body:JSON.stringify({
-        query:{kind:"TrendsQuery",filterTestAccounts:false,series:[
+        query:{kind:"TrendsQuery",filterTestAccounts:true,series:[
           {kind:"EventsNode",event:"$pageview",math:"total"},
           {kind:"EventsNode",event:"$pageview",math:"dau"},
           {kind:"EventsNode",event:"$pageview",math:"total",properties:[{key:"$pathname",type:"event",operator:"exact",value:["/registrera"]}]},
@@ -175,6 +227,22 @@ export async function loadHandlarborsenTraffic(
   })();
   // Parse each response under the deadline independently. A sessions timeout
   // must not discard an already validated daily traffic response.
-  const [traffic, sessions] = await Promise.all([trafficPromise, readSessions(config, dates, fetcher, signal)]);
-  return traffic.status === "available" ? { ...traffic, sessions } : traffic;
+  const [traffic, overview] = await Promise.all([trafficPromise, readOverview(config, dates, fetcher, signal)]);
+  const aggregate = {sessions:overview.sessions, periodVisitors:overview.visitors, periodPageviews:overview.views};
+  if (traffic.status === "available") {
+    const nativeViews = overview.views.status === "available" ? overview.views.count : undefined;
+    return {...traffic, ...aggregate, dailyStatus:"available", dailyPageviewsTotal:traffic.totalPageviews, totalPageviews:nativeViews ?? traffic.totalPageviews,
+      pageviewsSource:nativeViews === undefined ? "daily_trends" : "web_overview"};
+  }
+  if (overview.views.status === "available") {
+    return {status:"available",days:[],totalPageviews:overview.views.count, ...aggregate,
+      dailyStatus:traffic.status === "missing_permission" ? "missing_permission" : "unavailable",
+      pageviewsSource:"web_overview",checkedAt:now.toISOString(),firstDate:dates[0],lastDate:dates[6]};
+  }
+  // An independently verified visitor/session count remains useful, even if neither
+  // source supplied views. Keep unavailable pageviews distinct from measured zero.
+  if ((traffic.status === "unavailable" || traffic.status === "missing_permission") &&
+      (overview.visitors.status === "available" || overview.sessions.status === "available"))
+    return {...traffic, nativeOverview:{...overview,checkedAt:now.toISOString(),firstDate:dates[0],lastDate:dates[6]}};
+  return traffic;
 }

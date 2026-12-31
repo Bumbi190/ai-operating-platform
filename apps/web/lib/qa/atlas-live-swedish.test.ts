@@ -15,15 +15,16 @@ vi.mock("ws", async () => {
   } };
 });
 
-async function captureSetup(model: "gemini-3.8-live" | "gemini-3.1-flash-live-preview") {
+async function captureSetup(model: "gemini-3.8-live" | "gemini-3.1-flash-live-preview", route: "system" | "trial" | "project" | "standard"="system") {
   const browser = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() });
   const stop = new AbortController();
-  const promise = serveOwnerGeminiVoice(browser as unknown as BrowserSocket, "synthetic-test-key", null, stop.signal, {
-    model, phone: true, singleTrial: true,
-    system: {
+  const promise = serveOwnerGeminiVoice(browser as unknown as BrowserSocket, "synthetic-test-key", route==="system"||route==="trial"?null:Date.now()+30000, stop.signal, {
+    model, phone: route!=="standard", singleTrial: route==="system"||route==="trial",
+    read: route==="project"?async()=>null:undefined,
+    system: route==="system"?{
       memory: false, projects: async () => [{ name: "GainPilot", slug: "gainpilot" }],
       status: async () => ({ status: "test" }), recall: async () => null,
-    },
+    }:undefined,
   });
   const socket = upstream.socket;
   socket.emit("open");
@@ -55,3 +56,16 @@ test("owner commands distinguish opening a project from reporting it, and do not
   expect(instruction).toContain('project_status');
   expect(instruction).toContain('unavailable betyder inte automatiskt att behörighet saknas');
 });
+
+const sharedSwedish="Svara alltid på svenska med naturligt svenskt uttal. Byt inte språk när du hör bakgrundsljud, främmande ord eller läser en engelsk källa; förklara på svenska."
+for(const route of ["trial","project","standard","system"] as const){
+ test(route+" has identical Swedish instruction for both models, without changing model or tool access",async()=>{
+  for(const model of ["gemini-3.8-live","gemini-3.1-flash-live-preview"] as const){
+   const setup=await captureSetup(model,route)
+   expect(setup.model).toBe("models/"+model)
+   expect(setup.systemInstruction.parts[0].text).toContain(sharedSwedish)
+   expect(setup.generationConfig.speechConfig.languageCode).toBe(model==="gemini-3.8-live"?"sv":undefined)
+   expect(!!setup.tools).toBe(route==="project"||route==="system")
+  }
+ })
+}

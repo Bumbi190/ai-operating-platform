@@ -11,6 +11,13 @@ const voiceTrialInstruction = [
  'Det här är ett röstprov. Du har ingen åtkomst till projekt, skärm, mejl eller dator och kan inte utföra åtgärder.'
 ].join(' ')
 
+const swedishVoiceInstruction = 'Svara alltid på svenska med naturligt svenskt uttal. Byt inte språk när du hör bakgrundsljud, främmande ord eller läser en engelsk källa; förklara på svenska.'
+function withSwedishVoice<T extends {systemInstruction:{parts:{text:string}[]}}>(setup:T):T{
+ const parts=setup.systemInstruction.parts
+ if(parts.some(part=>part.text.includes(swedishVoiceInstruction)))return setup
+ return {...setup,systemInstruction:{...setup.systemInstruction,parts:[{text:swedishVoiceInstruction+' '+parts[0].text},...parts.slice(1)]}}
+}
+
 /** One authenticated voice-only provider stream. No browser page or arbitrary text inputs. */
 export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:number|null,signal:AbortSignal,{model='gemini-3.1-flash-live-preview',phone=false,read,singleTrial=false,system}:{system?:OwnerSystem;singleTrial?:boolean;read?:ProjectReader;model?:'gemini-3.1-flash-live-preview'|'gemini-3.8-live',phone?:boolean}={}){
  return new Promise<void>(resolve=>{
@@ -85,7 +92,7 @@ export function serveOwnerGeminiVoice(browser:BrowserSocket,key:string,deadline:
   upstream.on('error',()=>end(1011));upstream.once('close',code=>end(code===1000?1000:1011))
   upstream.on('open',()=>{
    if(done)return
-   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}},...(model==='gemini-3.8-live'?{languageCode:'sv'}:{})}},...(singleTrial?{realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:'START_SENSITIVITY_HIGH',silenceDurationMs:650},activityHandling:'START_OF_ACTIVITY_INTERRUPTS'}}:{}),...(system ? systemSetup(system.memory,system) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
+   try{upstream.send(JSON.stringify({setup:{model:'models/'+model,generationConfig:{responseModalities:['AUDIO'],maxOutputTokens:system?3072:256,speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}},...(model==='gemini-3.8-live'?{languageCode:'sv'}:{})}},...(singleTrial?{realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:'START_SENSITIVITY_HIGH',silenceDurationMs:650},activityHandling:'START_OF_ACTIVITY_INTERRUPTS'}}:{}),...withSwedishVoice(system ? systemSetup(system.memory,system) : projectTools ? projectLiveSetup : {systemInstruction:{parts:[{text:singleTrial?voiceTrialInstruction:OMNIRA_LIVE_CONTEXT}]}})}}))}catch{end(1011)}
   })
   upstream.on('message',raw=>{
     if(done)return

@@ -1,0 +1,29 @@
+import {describe,it,expect} from 'vitest'
+import {buildAgentStudioModel, visualIdentity} from '@/lib/agent-studio/model'
+import {readFileSync} from 'node:fs'
+const p=(id:string,state='active',owner='owner')=>({id,owner_id:owner,name:id,slug:id,color:null,project_lifecycle:{state}})
+const a=(id:string,project_id:string)=>({id,project_id,name:id,description:null,model:null})
+const w=(id:string,project_id:string,steps:unknown)=>({id,project_id,name:id,steps})
+const r=(id:string,project_id:string,workflow_id:string|null,steps_snapshot:unknown)=>({id,project_id,workflow_id,status:'running',steps_snapshot})
+function fake(data:Record<string,any[]>,failure:string[]=[]){
+ const calls:any[]=[]
+ const db={from(table:string){
+  let rows=data[table]??[], q:any={select(s:string){calls.push([table,'select',s]);return q},eq(k:string,v:string){calls.push([table,'eq',k,v]);rows=rows.filter(x=>x[k]===v);return q},in(k:string,vs:string[]){calls.push([table,'in',k,vs]);rows=rows.filter(x=>vs.includes(x[k]));return q},order(){return q},range(from:number,to:number){rows=rows.slice(from,to+1);return q},then(resolve:any){return resolve(failure.includes(table)?{error:'failure',data:null}:{data:rows,error:null})}};return q}}
+ return {db,calls}
+}
+const fixtures={projects:[p('active'),p('archive','archived'),p('trash','trashed'),p('foreign','active','other')],agents:[a('alpha','active'),a('beta','active'),a('archived','archive'),a('other','foreign')],workflows:[w('published','active',[{agent_id:'alpha'}]),w('foreign-flow','foreign',[{agent_id:'alpha'}])],runs:[r('running','active','published',[{agent_id:'alpha'}]),r('foreign-run','foreign','foreign-flow',[{agent_id:'beta'}])]}
+describe('Agent Studio owner scope and truthful status',()=>{
+ it('excludes archived, trashed and foreign projects, uses actual same-project links',async()=>{
+  const {db,calls}=fake(fixtures);const m=await buildAgentStudioModel(db,'owner')
+  expect(m.projects.map(x=>x.id)).toEqual(['active']);expect(m.projects[0].agents.map(x=>[x.id,x.status,x.running])).toEqual([['alpha','linked',['published']],['beta','idle',[]]])
+  for(const [table,action,key,values] of calls.filter(x=>x[1]==='in')) {expect(['agents','runs','workflows']).toContain(table);expect(key).toBe('project_id');expect(values).toEqual(['active'])}
+ })
+ it('unknown when running read fails, not idle',async()=>{const {db}=fake(fixtures,['runs']);const m=await buildAgentStudioModel(db,'owner');expect(m.available.runs).toBe(false);expect(m.projects[0].agents.every(x=>x.status==='unknown')).toBe(true)})
+ it('unknown on missing immutable snapshot',async()=>{const {db}=fake({...fixtures,runs:[r('running','active','published',null)]});const m=await buildAgentStudioModel(db,'owner');expect(m.projects[0].agents.every(x=>x.status==='unknown')).toBe(true)})
+ it('uses snapshot not mutable workflow definition',async()=>{const {db}=fake({...fixtures,runs:[r('running','active','published',[{agent_id:'beta'}])]});const m=await buildAgentStudioModel(db,'owner');expect(m.projects[0].agents.map(x=>x.status)).toEqual(['idle','linked'])})
+ it('no data query if no permitted projects',async()=>{const {db,calls}=fake(fixtures);expect((await buildAgentStudioModel(db,'missing')).projects).toEqual([]);expect(calls.every(c=>c[0]==='projects')).toBe(true)})
+ it('bad or unavailable lifecycle fails closed',async()=>{const {db}=fake({...fixtures,projects:[p('active','invalid')]});expect((await buildAgentStudioModel(db,'owner')).available.projects).toBe(false)})
+ it('workflow error yields unknown instead of fabricated assignment',async()=>{const {db}=fake(fixtures,['workflows']);const m=await buildAgentStudioModel(db,'owner');expect(m.projects[0].agents.every(a=>a.status==='unknown'&&a.workflows===null)).toBe(true)})
+ it('visual avatar deterministic and depends only on source ID',()=>{expect(visualIdentity('a')).toEqual(visualIdentity('a'));expect(visualIdentity('a')).not.toEqual(visualIdentity('b'));expect(visualIdentity('a').signature).toHaveLength(8)})
+ it('native route is authenticated and read-only; no form or synthetic identities',()=>{const route=readFileSync('app/(platform)/organisation/agent-studio/page.tsx','utf8');const view=readFileSync('components/platform/vnext/AgentStudioView.tsx','utf8');expect(route).toContain('session.auth.getUser()');expect(route).toContain('user.id');expect(view).not.toContain('<form');expect(view).toContain('OmniraMark');expect(view).toContain('Ingen förslagskö ansluten');expect(view).toContain('inte kopplade till det befintliga Unreal-kontoret')})
+})

@@ -12,6 +12,8 @@ import styles from './AtlasHomeVNext.module.css'
 import { OWNER_END_AUDIO, startOwnerRingback } from '@/lib/atlas/voice-pilot/owner-call'
 import { createPcmResampler, ownerVoiceClosePlan, pcm16, waitForOwnerAudioPlayback } from '@/lib/atlas/voice-pilot/pcm'
 
+import { NearEndGate, PlaybackReference } from '@/lib/atlas/voice-pilot/near-end'
+
 type Microphone=ReturnType<typeof projectMicrophone>
 type IntegratedCall={
   onAssistant?:(enabled:boolean)=>void
@@ -115,14 +117,16 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
     let phone=false,micSend=false,awaitsGreeting=false,turnSpoke=false,canResume=false,sentBytes=0
     let cancelRing:(()=>void)|undefined,replyDeadline:ReturnType<typeof setTimeout>|undefined
     const sources=new Set<AudioBufferSourceNode>()
-    let skipReply=false,overlapMs=0,noise=.003
+    let skipReply=false,echoTailUntil=0,ringbackTailUntil=0
+    const playback=new PlaybackReference(),nearEnd=new NearEndGate()
     function silence(){
       for(const src of sources){
         src.onended=null
         try{src.stop()}catch{}
         src.disconnect()
       }
-      sources.clear();next=0;overlapMs=0
+      sources.clear();next=0
+      if(ctx&&duplex){playback.cut(ctx.currentTime);echoTailUntil=ctx.currentTime+.30}
     }
     function stopAnswer(){
       if(ended||draining||!duplex||!phone)return
@@ -133,24 +137,7 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
       canResume=true;turnSpoke=true
       listen()
     }
-    function clearPlaybackTail(samples:Float32Array){
-      // A server-side interrupt cannot reach audio already completed on the server.
-      // For that tail only, require sustained near-end sound after echo cancellation.
-      if(!samples.length)return
-      let energy=0
-      for(const v of samples)energy+=v*v
-      const rms=Math.sqrt(energy/samples.length)
-      if(!sources.size){
-        overlapMs=0
-        if(rms<.02)noise=.95*noise+.05*rms
-        return
-      }
-      if(!canResume){overlapMs=0;return}
-      const ms=samples.length/16
-      overlapMs=rms>Math.max(.018,noise*3.5)?overlapMs+ms:Math.max(0,overlapMs-ms*2)
-      if(overlapMs>=110)stopAnswer()
-    }
-    function stopRing(){cancelRing?.();cancelRing=undefined}
+    function stopRing(){if(cancelRing&&ctx&&duplex)ringbackTailUntil=ctx.currentTime+.30;cancelRing?.();cancelRing=undefined}
     function listen(retry=false){
       if(ended||draining||!canResume||sources.size)return
       pause(false);stopRing();micSend=true;sentBytes=0;setPhase(retry?'retry':'listening')
@@ -328,9 +315,15 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
          proc.onaudioprocess=e=>{
           if(!ws||ended||draining||!micSend||ws.readyState!==1||ws.bufferedAmount>131072)return
           const samples=resample(e.inputBuffer.getChannelData(0))
-          if(duplex)clearPlaybackTail(samples)
-          const bytes=pcm16(samples)
-          if(bytes.length&&bytes.length<=6400){ws.send(bytes);sentBytes+=bytes.length}
+          const now=active.currentTime
+          const result=duplex?(cancelRing||now<ringbackTailUntil?nearEnd.suppress(samples):nearEnd.process(samples,now,playback,!!sources.size||now<echoTailUntil)):{frames:[samples],interrupt:false}
+          // Provider interrupts active generation once it receives qualified speech.
+          // Only cut locally where the provider already completed its audio.
+          if(result.interrupt&&canResume&&sources.size)stopAnswer()
+          for(const frame of result.frames){
+            const bytes=pcm16(frame)
+            if(bytes.length&&bytes.length<=6400){ws.send(bytes);sentBytes+=bytes.length}
+          }
          }
          input.connect(proc);proc.connect(limiter);limiter.connect(active.destination)
          sendOk=true;setStatus('speaking')
@@ -345,7 +338,8 @@ export function AtlasGeminiOwnerEntry({onActive,call:legacy,direct}:{onActive?:(
         const at=next<active.currentTime+.012?active.currentTime+(duplex ? .085 : .22):next
         if(at-active.currentTime>(assistant&&useSystem?125:25)||sources.size>(assistant&&useSystem?600:100)){finish('denied');return}
         receivedAudio=true;next=at+out.duration;src.buffer=out;src.connect(active.destination);sources.add(src)
-        src.onended=()=>{sources.delete(src);src.disconnect();if(draining&&!sources.size)finish('ended');else if(phone)listen()};src.start(at)
+        if(duplex){playback.add(mono,at);playback.prune(active.currentTime)}
+        src.onended=()=>{sources.delete(src);src.disconnect();if(duplex&&!sources.size)echoTailUntil=active.currentTime+.30;if(draining&&!sources.size)finish('ended');else if(phone)listen()};src.start(at)
        }catch{finish('denied')}
       })
       ws.addEventListener('error',()=>finish('denied'))

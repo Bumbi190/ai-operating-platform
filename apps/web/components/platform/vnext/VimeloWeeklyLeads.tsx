@@ -16,10 +16,10 @@ const mondayRange=(s:string)=>{
  return format(begin)+' – '+format(end)
 }
 const stage=(id:ProgressStatus)=>PROGRESS_STATES.find(([key])=>key===id)?.[1]??id
-const responsible=(v:Assignee)=>v==='owner'?'Projektägare':'Ej tilldelat'
+const responsible=(v:Assignee)=>v==='collaborator'?'Samarbetspartner':v==='owner'?'Projektägare':'Ej tilldelat'
 const stamp=(v:string)=>new Date(v).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm',dateStyle:'short',timeStyle:'short'})
 const eventKind={added:'Tillagt',progress:'Arbetssteg',review:'Markering som genomgånget',reopen:'Återöppnat'}
-function LeadCard({lead,busy,review,progress}:{lead:WeeklyLead;busy:boolean;review:(l:WeeklyLead)=>void;progress:(a:WeeklyAction)=>void}){
+function LeadCard({lead,busy,review,progress,guest,canAssignGuest}:{guest:boolean;canAssignGuest:boolean;lead:WeeklyLead;busy:boolean;review:(l:WeeklyLead)=>void;progress:(a:WeeklyAction)=>void}){
  const done=lead.reviewedAt!==null
  const [status,setStatus]=useState<ProgressStatus>(lead.status),[assignee,setAssignee]=useState<Assignee>(lead.assignee)
  const [note,setNote]=useState(''),[nextAction,setNextAction]=useState(lead.nextAction)
@@ -30,7 +30,7 @@ function LeadCard({lead,busy,review,progress}:{lead:WeeklyLead;busy:boolean;revi
   historyLock.current=true;setHistoryBusy(true);setHistoryError('')
   try{
    const url='/api/vimelo/weekly-leads/history?id='+encodeURIComponent(lead.id)+(before===null?'':'&before='+before)
-   const response=await fetch(url,{cache:'no-store'}),row=response.ok?parseWeeklyHistory(await response.json(),lead.id,before):null
+   const response=guest?await fetch('/api/vimelo-workspace/weekly-leads/history',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({id:lead.id,before})}):await fetch(url,{cache:'no-store'}),row=response.ok?parseWeeklyHistory(await response.json(),lead.id,before):null
    if(!row)throw new Error('unavailable')
    if(before===null)setHistory(row)
    else setHistory(old=>old&&old.nextBefore===before?{...row,events:[...old.events,...row.events]}:row)
@@ -51,7 +51,7 @@ function LeadCard({lead,busy,review,progress}:{lead:WeeklyLead;busy:boolean;revi
   <details className={styles.leadDetails}><summary>Dokumentera ett steg</summary>
    <form className={styles.stepForm} onSubmit={e=>{e.preventDefault();progress({action:'progress',id:lead.id,expectedVersion:lead.version,status,note,nextAction,assignee})}}>
     <label>Arbetssteg<select aria-label="Arbetssteg" value={status} onChange={e=>setStatus(e.target.value as ProgressStatus)}>{PROGRESS_STATES.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-    <label>Ansvarig<select aria-label="Ansvarig" value={assignee} onChange={e=>setAssignee(e.target.value as Assignee)}><option value="unassigned">Ej tilldelat</option><option value="owner">Projektägare</option></select></label>
+    <label>Ansvarig<select aria-label="Ansvarig" value={assignee} onChange={e=>setAssignee(e.target.value as Assignee)}><option value="unassigned">Ej tilldelat</option><option value="owner">Projektägare</option>{canAssignGuest&&<option value="collaborator">Samarbetspartner</option>}</select></label>
     <label>Vad hände?*<textarea aria-label="Vad hände?*" value={note} onChange={e=>setNote(e.target.value)} required maxLength={500} placeholder="Kort företagsrelaterad notering, inga personuppgifter"/></label>
     <label>Nästa åtgärd<textarea aria-label="Nästa åtgärd" value={nextAction} onChange={e=>setNextAction(e.target.value)} maxLength={250} placeholder="Vad behöver göras härnäst?"/></label>
     <p className={styles.meta}>Fler ansvariga kräver en verifierad, separat VIMELO-behörighet. Kontaktsteg dokumenteras manuellt; inget skickas här.</p>
@@ -63,7 +63,7 @@ function LeadCard({lead,busy,review,progress}:{lead:WeeklyLead;busy:boolean;revi
    {historyBusy&&!history?<p className={styles.meta}>Läser sparade steg…</p>:null}
    {historyError?<p className={styles.meta}>{historyError} <button type="button" className={styles.action} disabled={historyBusy} onClick={()=>void getHistory(history?.nextBefore??null)}>Försök igen</button></p>:null}
    {history?<><ol className={styles.events}>{history.events.map(event=><li key={event.version}>
-     <div><strong>{eventKind[event.kind]} · {stage(event.status)}</strong><small>{stamp(event.occurredAt)} · {event.actorRole==='owner'?'Projektägare':'Tidigare projektägare'}</small></div>
+     <div><strong>{eventKind[event.kind]} · {stage(event.status)}</strong><small>{stamp(event.occurredAt)} · {event.actorRole==='scoped_member'?'Samarbetspartner':event.actorRole==='owner'?'Projektägare':'Tidigare projektägare'}</small></div>
      {event.note?<p>{event.note}</p>:null}
      <small>Ansvarig: {responsible(event.assignee)} · {event.reviewed?'Genomgånget':'Öppet'}</small>
      {event.nextAction?<p>Nästa: {event.nextAction}</p>:null}
@@ -76,7 +76,7 @@ function LeadCard({lead,busy,review,progress}:{lead:WeeklyLead;busy:boolean;revi
   <button type="button" className={styles.action} disabled={busy} onClick={()=>review(lead)}>{done?'Återöppna genomgång':'✓ Markera genomgånget'}</button>
  </li>
 }
-export function VimeloWeeklyLeads({result}:{result:Result}){
+export function VimeloWeeklyLeads({result,guest=false,canAssignGuest=false}:{result:Result;guest?:boolean;canAssignGuest?:boolean}){
  const router=useRouter()
  const [form,setForm]=useState(empty)
  const [busy,setBusy]=useState(false)
@@ -88,10 +88,10 @@ export function VimeloWeeklyLeads({result}:{result:Result}){
  async function submit(action:WeeklyAction){
   if(lock.current||pending)return
   const parsed=parseWeeklyAction(action)
-  if(!parsed){setMessage(labels.invalid);return}
+  if(!parsed||guest&&parsed.action==='add'){setMessage(labels.invalid);return}
   lock.current=true;setBusy(true);setMessage('')
   try{
-   const r=await fetch('/api/vimelo/weekly-leads',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(parsed)})
+   const r=await fetch(guest?'/api/vimelo-workspace/weekly-leads':'/api/vimelo/weekly-leads',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(parsed)})
    const value:unknown=await r.json()
    const status=value&&typeof value==='object'&&'status' in value&&typeof value.status==='string'?value.status:'unavailable'
    setMessage(labels[status]??labels.unavailable)
@@ -121,8 +121,8 @@ export function VimeloWeeklyLeads({result}:{result:Result}){
   <p className={styles.feedback} aria-live="polite">{message}</p>
   <article className={styles.panel}><div className={styles.sectionHeader}><h2>Veckans arbetslista</h2><span className={styles.badge}>{result.view.current.length} av 5</span></div>
    {!result.view.current.length?<div className={styles.empty}><strong>Inga företag sparade denna vecka.</strong><p>Lägg in ett verkligt aktiebolag med kontrollerad offentlig källa. Listan fylls inte med påhittade leads.</p></div>:
-     <ul className={styles.list}>{result.view.current.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)}/>)}</ul>}
-   <details className={styles.add} open={result.view.current.length===0?true:undefined}><summary>Lägg till ett källgranskat företag</summary>
+     <ul className={styles.list}>{result.view.current.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)} guest={guest} canAssignGuest={canAssignGuest}/>)}</ul>}
+   {!guest&&<details className={styles.add} open={result.view.current.length===0?true:undefined}><summary>Lägg till ett källgranskat företag</summary>
     {result.view.current.length>=WEEKLY_LIMIT?<p>Veckans fem platser är fyllda.</p>:<form className={styles.form} onSubmit={e=>{e.preventDefault();void submit({action:'add',lead:form})}}>
      <p className={styles.meta}>Endast aktiebolag och företagsuppgifter, aldrig namn på privatpersoner, e-post eller telefonnummer. Källan hämtas inte automatiskt.</p>
      <label>Bolagsnamn (AB)*<input required maxLength={150} value={form.companyName} onChange={e=>field('companyName',e.target.value)}/></label>
@@ -134,13 +134,13 @@ export function VimeloWeeklyLeads({result}:{result:Result}){
      <label className={styles.checkbox}><input required type="checkbox" checked={form.legalEntityConfirmed} onChange={e=>field('legalEntityConfirmed',e.target.checked)}/> Jag har kontrollerat att det är ett aktiebolag och att källan gäller detta företag.</label>
      <button className={styles.primary} type="submit" disabled={pending||!form.legalEntityConfirmed}>Spara i veckans lista</button>
     </form>}
-   </details>
+   </details>}
   </article>
   <article className={styles.panel}><div className={styles.sectionHeader}><h2>Att göra från tidigare veckor</h2><span className={styles.badge}>{result.view.carryoverCount}</span></div>
-   {result.view.carryover.length?<ul className={styles.list}>{result.view.carryover.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)}/>)}</ul>:<p className={styles.empty}>Inga tidigare öppna genomgångar.</p>}
+   {result.view.carryover.length?<ul className={styles.list}>{result.view.carryover.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)} guest={guest} canAssignGuest={canAssignGuest}/>)}</ul>:<p className={styles.empty}>Inga tidigare öppna genomgångar.</p>}
    {result.view.carryoverCount>result.view.carryover.length?<p className={styles.meta}>Visar de {result.view.carryover.length} äldsta. Fler kvarvarande företag blir synliga när du går igenom dessa.</p>:null}
   </article>
-  <article className={styles.panel}><h2>Senast genomgångna från tidigare veckor</h2>{result.view.history.length?<ul className={styles.list}>{result.view.history.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)}/>)}</ul>:<p className={styles.empty}>Inga tidigare genomgångna företag.</p>}<p className={styles.meta}>Visar upp till 20 senaste. Äldre sparade företag förblir dubblettspärrade i VIMELOs eget register; annan varumärkeshistorik är inte verifierad.</p></article>
+  <article className={styles.panel}><h2>Senast genomgångna från tidigare veckor</h2>{result.view.history.length?<ul className={styles.list}>{result.view.history.map(l=><LeadCard key={l.id+'-'+l.version} lead={l} busy={pending} review={review} progress={a=>void submit(a)} guest={guest} canAssignGuest={canAssignGuest}/>)}</ul>:<p className={styles.empty}>Inga tidigare genomgångna företag.</p>}<p className={styles.meta}>Visar upp till 20 senaste. Äldre sparade företag förblir dubblettspärrade i VIMELOs eget register; annan varumärkeshistorik är inte verifierad.</p></article>
   </>}
  </section>
 }

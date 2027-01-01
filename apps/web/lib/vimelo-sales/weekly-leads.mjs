@@ -10,7 +10,7 @@ export const PROGRESS_STATES = Object.freeze([
 ])
 const industryIds=new Set(INDUSTRIES.map(([key])=>key))
 const statuses=new Set(PROGRESS_STATES.map(([key])=>key))
-const assignee=v=>v==='owner'||v==='unassigned'
+const assignee=v=>v==='owner'||v==='unassigned'||v==='collaborator'
 const version=v=>Number.isSafeInteger(v)&&v>=1&&v<=2147483646
 const progressText=(v,max,optional=false)=>{
  if(optional&&v==='')return ''
@@ -90,7 +90,7 @@ export function parseWeeklyHistory(v,id,before) {
  const events=[]
  let previous=before??2147483647
  for(const e of v.events){
-  if(!object(e)||!version(e.version)||e.version>=previous||!instant(e.occurredAt)||!['owner','previous_owner'].includes(e.actorRole)||
+  if(!object(e)||!version(e.version)||e.version>=previous||!instant(e.occurredAt)||!['owner','previous_owner','scoped_member'].includes(e.actorRole)||
    !['added','progress','review','reopen'].includes(e.kind)||!statuses.has(e.status)||typeof e.reviewed!=='boolean'||!assignee(e.assignee)||
    progressText(e.note,500,e.kind!=='progress')===null||progressText(e.nextAction,250,true)===null)return null
   previous=e.version

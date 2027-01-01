@@ -32,11 +32,11 @@ export function AccessForm({enabled,displayName,hasCookie}:{enabled:boolean;disp
    location.replace('/vimelo-workspace')
   }catch{setError('Utloggningen kunde inte verifieras.')}finally{setBusy(false)}
  }
- return <main className="min-h-screen bg-[#070d13] text-white grid place-items-center px-5 py-12">
+ return <main className="bg-[#070d13] text-white grid place-items-center px-5 py-6">
   <section className="w-full max-w-lg rounded-3xl border border-[#344553] bg-[#101c26] p-8 shadow-2xl">
    <p className="text-xs tracking-[0.3em] uppercase text-[#d3b37a]">VIMELO · Samarbete</p>
    <h1 className="mt-4 text-3xl font-semibold">{displayName?'Välkommen, '+displayName:'Din privata arbetsyta'}</h1>
-   <p className="mt-4 leading-relaxed text-slate-300">{displayName?'Den här åtkomsten gäller endast VIMELO. Veckolistan öppnas när arbetsflödet är färdiggranskat.':!enabled?'Arbetsytan är ännu inte öppen.':token?'Öppna din personliga arbetsyta med engångsinbjudan.':'Öppna den personliga inbjudan du har fått från din administratör.'}</p>
+   <p className="mt-4 leading-relaxed text-slate-300">{displayName?'Den här åtkomsten gäller endast VIMELO.':!enabled?'Arbetsytan är ännu inte öppen.':token?'Öppna din personliga arbetsyta med engångsinbjudan.':'Öppna den personliga inbjudan du har fått från din administratör.'}</p>
    {token&&enabled&&!displayName&&<button disabled={busy} onClick={start} className="mt-7 rounded-xl bg-[#d3b37a] px-5 py-3 font-semibold text-[#101c26] disabled:opacity-50">{busy?'Öppnar…':'Öppna VIMELO'}</button>}
    {hasCookie&&<button disabled={busy} onClick={logout} className="mt-7 rounded-xl border border-slate-500 px-5 py-3 disabled:opacity-50">Logga ut</button>}
    {error&&<p role="alert" className="mt-4 text-amber-200">{error}</p>}

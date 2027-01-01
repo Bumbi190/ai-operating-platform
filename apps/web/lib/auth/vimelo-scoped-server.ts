@@ -26,7 +26,7 @@ export function normalizeDisplayName(x:unknown):string|null{
  return v.length>=1&&v.length<=40&&!CONTROL.test(v)?v:null
 }
 export const accessEnabled=()=>process.env.OMNIRA_VIMELO_SCOPED_ACCESS_ENABLED==='true'
-export const invitesEnabled=()=>accessEnabled()&&process.env.OMNIRA_VIMELO_SCOPED_INVITES_ENABLED==='true'
+export const invitesEnabled=()=>accessEnabled()&&process.env.OMNIRA_VIMELO_SCOPED_INVITES_ENABLED==='true'&&process.env.VIMELO_WEEKLY_LEADS_ENABLED==='true'
 export const mintToken=()=>randomBytes(32).toString('base64url')
 export const digestToken=(x:string)=>createHash('sha256').update(x).digest('hex')
 
@@ -48,17 +48,17 @@ function sameOrigin(request:Request):boolean{
  } catch {return false}
 }
 
-export async function readScopePost(request:Request):Promise<{ok:true;body:Row}|{ok:false;status:number}>{
+export async function readScopePost(request:Request,maxBytes=640):Promise<{ok:true;body:Row}|{ok:false;status:number}>{
  if(!sameOrigin(request)||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')??''))return {ok:false,status:403}
  const rawLength=request.headers.get('content-length')
- if(rawLength!==null&&(!/^\d+$/.test(rawLength)||Number(rawLength)>640))return {ok:false,status:400}
+ if(rawLength!==null&&(!/^\d+$/.test(rawLength)||Number(rawLength)>maxBytes))return {ok:false,status:400}
  const reader=request.body?.getReader()
  if(!reader)return {ok:false,status:400}
  try{
    const decoder=new TextDecoder('utf-8',{fatal:true});let bytes=0,text=''
    for(;;){const {done,value}=await reader.read();if(done)break
      bytes+=value.byteLength
-     if(bytes>640){await reader.cancel();return {ok:false,status:400}}
+     if(bytes>maxBytes){await reader.cancel();return {ok:false,status:400}}
      text+=decoder.decode(value,{stream:true})
    }
    text+=decoder.decode()
@@ -87,8 +87,8 @@ export function setScopeCookie(response:NextResponse,value:string,maxAge:number)
 
 // Only audited RPC names; the server computes token digests and principals.
 // Never forward raw provider or database errors, hashes, tokens or secrets.
-type ScopeRpcName='vimelo_scope_issue'|'vimelo_scope_redeem'|'vimelo_scope_session'|'vimelo_scope_revoke'|'vimelo_scope_logout'
-export async function scopeRpc(name:ScopeRpcName,args:Record<string,string>):Promise<Row|null>{
+type ScopeRpcName='vimelo_scope_issue'|'vimelo_scope_redeem'|'vimelo_scope_session'|'vimelo_scope_revoke'|'vimelo_scope_logout'|'vimelo_scope_weekly_read'|'vimelo_scope_weekly_review'|'vimelo_scope_weekly_progress'|'vimelo_scope_weekly_events'|'vimelo_scope_active_seat'
+export async function scopeRpc(name:ScopeRpcName,args:Record<string,unknown>):Promise<Row|null>{
  try{
   const {data,error}=await (createAdminClient() as any).rpc(name,args)
   return !error&&isRow(data)?data:null

@@ -18,6 +18,7 @@ beforeEach(()=>{
   vi.resetAllMocks()
   process.env.OMNIRA_VIMELO_SCOPED_ACCESS_ENABLED='true'
   process.env.OMNIRA_VIMELO_SCOPED_INVITES_ENABLED='true'
+  process.env.VIMELO_WEEKLY_LEADS_ENABLED='true'
   f.operator.mockResolvedValue({ok:true,userId:OWNER,email:'owner@fixture.test'})
 })
 describe('service-only scoped VIMELO HTTP entry points',()=>{

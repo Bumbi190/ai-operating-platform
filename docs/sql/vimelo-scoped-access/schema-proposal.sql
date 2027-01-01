@@ -16,21 +16,23 @@ create table public.vimelo_scope_sessions (
 create table public.vimelo_scope_redeem_budget(singleton boolean primary key check(singleton), minute_bucket timestamptz not null, attempts integer not null);
 do $$declare t text; begin foreach t in array array['vimelo_scope_members','vimelo_scope_invites','vimelo_scope_sessions','vimelo_scope_redeem_budget'] loop
  execute format('alter table public.%I enable row level security',t); execute format('alter table public.%I force row level security',t);
- execute format('revoke all on public.%I from public, anon, authenticated',t);
+ execute format('revoke all on public.%I from public, anon, authenticated, service_role',t);
  execute format('grant select,insert,update on public.%I to service_role',t);
 end loop; end$$;
 create function public.vimelo_scope_owner_valid(p_owner uuid) returns boolean language sql stable security invoker set search_path='' as $$
  select exists(select 1 from public.omnira_organization_memberships where user_id=p_owner and role='owner' and revoked_at is null)
 $$;
 create function public.vimelo_scope_project_valid(p_project uuid,p_owner uuid) returns boolean language sql stable security invoker set search_path='' as $$
- select public.vimelo_scope_owner_valid(p_owner) and exists(select 1 from public.projects where id=p_project and owner_id=p_owner and slug='vimelo')
+ select public.vimelo_scope_owner_valid(p_owner) and exists(select 1 from public.projects where id=p_project and id='bfe68a52-7ccf-4c8e-8304-2e0414b69e36' and owner_id=p_owner and slug='vimelo')
  and not exists(select 1 from public.project_lifecycle where project_id=p_project and state<>'active')
 $$;
 create function public.vimelo_scope_issue(p_owner uuid,p_email text,p_display_name text,p_invite_hash text) returns jsonb language plpgsql security invoker set search_path='' as $$
 declare v_project uuid; v_member public.vimelo_scope_members%rowtype; v_now timestamptz; v_exp timestamptz;
 begin
  if not public.vimelo_scope_owner_valid(p_owner) or p_invite_hash !~ '^[0-9a-f]{64}$' or p_email<>lower(trim(p_email)) or length(p_email)>254 or p_email!~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' or length(trim(p_display_name)) not between 1 and 40 then return '{"ok":false}'; end if;
- select id into strict v_project from public.projects where owner_id=p_owner and slug='vimelo' for update;
+ select id into strict v_project from public.projects where id='bfe68a52-7ccf-4c8e-8304-2e0414b69e36' and owner_id=p_owner and slug='vimelo' for update;
+ perform 1 from public.omnira_organization_memberships where user_id=p_owner and role='owner' and revoked_at is null for share;
+ perform 1 from public.project_lifecycle where project_id=v_project for share;
  if not public.vimelo_scope_project_valid(v_project,p_owner) then return '{"ok":false}'; end if;
  select * into v_member from public.vimelo_scope_members where project_id=v_project and revoked_at is null for update;
  if found and (v_member.email<>p_email or v_member.owner_id<>p_owner) then return '{"ok":false}'; end if;
@@ -55,6 +57,8 @@ begin
  if not found then return '{"ok":false}'; end if;
  perform 1 from public.projects where id=v_project for share;
  select * into v_member from public.vimelo_scope_members where id=v_member_id for update;
+ perform 1 from public.omnira_organization_memberships where user_id=v_member.owner_id and role='owner' and revoked_at is null for share;
+ perform 1 from public.project_lifecycle where project_id=v_project for share;
  select * into v_invite from public.vimelo_scope_invites where digest=p_invite_hash and member_id=v_member_id for update;
  v_now:=clock_timestamp();
  if not found or v_invite.revoked_at is not null or v_invite.consumed_at is not null or v_invite.expires_at<=v_now or v_member.revoked_at is not null or not public.vimelo_scope_project_valid(v_project,v_member.owner_id) then return '{"ok":false}'; end if;
@@ -71,6 +75,8 @@ begin
  if not found then return '{"ok":false}'; end if;
  perform 1 from public.projects where id=v_project for share;
  select * into v_member from public.vimelo_scope_members where id=v_member_id for update;
+ perform 1 from public.omnira_organization_memberships where user_id=v_member.owner_id and role='owner' and revoked_at is null for share;
+ perform 1 from public.project_lifecycle where project_id=v_project for share;
  select * into v_session from public.vimelo_scope_sessions where digest=p_session_hash and member_id=v_member_id for update;
  v_now:=clock_timestamp(); v_bucket:=date_trunc('minute',v_now);
  if not found or v_session.revoked_at is not null or v_session.expires_at<=v_now or v_member.revoked_at is not null or not public.vimelo_scope_project_valid(v_project,v_member.owner_id) then return '{"ok":false}'; end if;
@@ -85,7 +91,7 @@ create function public.vimelo_scope_revoke(p_owner uuid,p_member_id uuid) return
 declare v_project uuid; v_now timestamptz;
 begin
  if not public.vimelo_scope_owner_valid(p_owner) then return '{"ok":false}'; end if;
- select p.id into v_project from public.projects p join public.vimelo_scope_members m on m.project_id=p.id where m.id=p_member_id and m.owner_id=p_owner and p.owner_id=p_owner and p.slug='vimelo' for update of p;
+ select p.id into v_project from public.projects p join public.vimelo_scope_members m on m.project_id=p.id where m.id=p_member_id and m.owner_id=p_owner and p.owner_id=p_owner and p.id='bfe68a52-7ccf-4c8e-8304-2e0414b69e36' and p.slug='vimelo' for update of p;
  if not found then return '{"ok":false}'; end if;
  perform 1 from public.vimelo_scope_members where id=p_member_id and owner_id=p_owner for update;
  v_now:=clock_timestamp();

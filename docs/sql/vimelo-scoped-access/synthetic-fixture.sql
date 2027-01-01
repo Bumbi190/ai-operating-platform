@@ -7,7 +7,7 @@ create table public.omnira_organization_memberships(user_id uuid primary key ref
 grant usage on schema auth to service_role; grant select on auth.users to service_role;
 grant select,insert,update on public.projects,public.project_lifecycle,public.omnira_organization_memberships to service_role;
 insert into auth.users values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
-insert into public.projects values ('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111','vimelo'), ('44444444-4444-4444-8444-444444444444','11111111-1111-4111-8111-111111111111','familje-stunden');
+insert into public.projects values ('bfe68a52-7ccf-4c8e-8304-2e0414b69e36','11111111-1111-4111-8111-111111111111','vimelo'), ('44444444-4444-4444-8444-444444444444','11111111-1111-4111-8111-111111111111','familje-stunden');
 insert into public.omnira_organization_memberships values ('11111111-1111-4111-8111-111111111111','owner',null),('22222222-2222-4222-8222-222222222222','collaborator',null);
 \ir schema-proposal.sql
 
@@ -18,7 +18,7 @@ foreach f in array array['public.vimelo_scope_issue(uuid,text,text,text)'::regpr
  if has_function_privilege('anon',f,'execute') or has_function_privilege('authenticated',f,'execute') then raise exception 'function ACL';end if;
 end loop; end$$;
 set role service_role;
-do $$declare owner uuid:='11111111-1111-4111-8111-111111111111'; other uuid:='22222222-2222-4222-8222-222222222222'; proj uuid:='33333333-3333-4333-8333-333333333333'; m uuid; r jsonb;begin
+do $$declare owner uuid:='11111111-1111-4111-8111-111111111111'; other uuid:='22222222-2222-4222-8222-222222222222'; proj uuid:='bfe68a52-7ccf-4c8e-8304-2e0414b69e36'; m uuid; r jsonb;begin
  r:=public.vimelo_scope_issue(other,'guest@example.test','Guest',repeat('a',64));if r->>'ok'<>'false' then raise exception 'nonowner';end if;
  r:=public.vimelo_scope_issue(owner,'guest@example.test','Guest',repeat('a',64)); if r->>'ok'<>'true' then raise exception 'issue %',r;end if;m:=(r->>'memberId')::uuid;
  r:=public.vimelo_scope_issue(owner,'different@example.test','Different',repeat('b',64));if r->>'ok'<>'false' then raise exception 'second seat';end if;

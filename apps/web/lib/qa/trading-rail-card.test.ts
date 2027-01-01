@@ -60,6 +60,7 @@ describe('the Trading card on the rail', () => {
     // Same card element, same class — geometry and rail behaviour are shared.
     expect((markup.match(/<article/g) ?? []).length).toBe(2)
     expect(markup).toContain('Trading')
+    expect(markup).toContain('/project-rail/trading.svg')
     expect(markup).toContain('GainPilot')
   })
 

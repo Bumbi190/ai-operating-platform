@@ -97,6 +97,7 @@
   position: relative;
   isolation: isolate;
   display: block;
+  width: 100%;
   min-height: clamp(19rem, 27vw, 25rem);
   aspect-ratio: 16 / 10;
   overflow: hidden;

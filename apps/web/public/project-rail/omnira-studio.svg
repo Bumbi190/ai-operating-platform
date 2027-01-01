@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1000" viewBox="0 0 1200 1000">
+  <!-- Original decorative illustration for Omnira Studio. No live UI or data. -->
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#081831"/><stop offset=".48" stop-color="#07111e"/><stop offset="1" stop-color="#111734"/></linearGradient>
+    <radialGradient id="blue"><stop stop-color="#2ab9e8" stop-opacity=".5"/><stop offset=".5" stop-color="#163f77" stop-opacity=".25"/><stop offset="1" stop-color="#07111e" stop-opacity="0"/></radialGradient>
+    <radialGradient id="violet"><stop stop-color="#8966ff" stop-opacity=".3"/><stop offset="1" stop-color="#0b1634" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#254b69"/><stop offset=".3" stop-color="#102c47"/><stop offset=".8" stop-color="#0a1c32"/><stop offset="1" stop-color="#1b314f"/></linearGradient>
+    <linearGradient id="edge" x2="1" y2="1"><stop stop-color="#ddf8ff"/><stop offset=".26" stop-color="#4bc5ea"/><stop offset=".6" stop-color="#5a88aa"/><stop offset="1" stop-color="#7791de"/></linearGradient>
+    <linearGradient id="light" x2="1" y2="1"><stop stop-color="#c5f7ff"/><stop offset=".43" stop-color="#46bde6"/><stop offset=".75" stop-color="#235cac"/><stop offset="1" stop-color="#213064"/></linearGradient>
+    <linearGradient id="glassRef" x2="1" y2="1"><stop stop-color="#aee8ff" stop-opacity=".38"/><stop offset=".72" stop-color="#507cbb" stop-opacity="0"/></linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="shadow" x="-.3" y="-.4" width="1.6" height="1.9"><feDropShadow dx="0" dy="24" stdDeviation="22" flood-color="#020611" flood-opacity=".82"/></filter>
+  </defs>
+  <rect width="1200" height="1000" fill="url(#bg)"/>
+  <ellipse cx="600" cy="390" rx="720" ry="500" fill="url(#blue)"/>
+  <ellipse cx="965" cy="230" rx="440" ry="460" fill="url(#violet)"/>
+  <g stroke="#62a7d1" stroke-opacity=".15" fill="none">
+    <path d="M0 690h1200M0 740h1200M0 808h1200M0 900h1200M-400 1000L600 580M-130 1000L600 580M140 1000L600 580M410 1000L600 580M790 1000L600 580M1060 1000L600 580M1330 1000L600 580M1600 1000L600 580"/>
+    <ellipse cx="600" cy="620" rx="430" ry="134" stroke-dasharray="3 15"/>
+    <ellipse cx="600" cy="620" rx="350" ry="110"/>
+    <path d="M249 262C410 91 786 62 960 274" stroke-dasharray="60 10 5 10"/>
+  </g>
+  <ellipse cx="620" cy="650" rx="390" ry="86" fill="#030916" opacity=".8" filter="url(#blur)"/>
+  <ellipse cx="600" cy="620" rx="290" ry="64" fill="#1880af" opacity=".2" filter="url(#blur)"/>
+  <!-- Layered glass canvases evoke the studio's digital building workspace. -->
+  <g transform="translate(335 215) rotate(-12 295 195)" filter="url(#shadow)">
+    <rect x="11" y="12" rx="26" width="590" height="365" fill="#0b1528" stroke="#486c9c"/>
+    <rect width="590" height="365" rx="26" fill="url(#glass)" stroke="url(#edge)" stroke-width="2.5"/>
+    <rect x="18" y="18" width="554" height="328" rx="12" fill="#0b2138" stroke="#5084b0" stroke-opacity=".52"/>
+    <path d="M40 64h510" stroke="#6587b0" stroke-opacity=".6"/>
+    <g fill="#8bbcd3"><circle cx="40" cy="43" r="5"/><circle cx="57" cy="43" r="5" opacity=".55"/><circle cx="74" cy="43" r="5" opacity=".35"/></g>
+    <g fill="#34516b" fill-opacity=".72" stroke="#729bbc" stroke-opacity=".45">
+      <rect x="42" y="93" width="140" height="227" rx="12"/><rect x="205" y="93" width="344" height="95" rx="12"/><rect x="205" y="209" width="162" height="111" rx="12"/><rect x="386" y="209" width="163" height="111" rx="12"/>
+    </g>
+    <path d="M57 114h84M57 135h61M57 272h82M57 294h50M224 114h133M224 132h95" stroke="#94c2d8" stroke-opacity=".65" stroke-width="5" stroke-linecap="round"/>
+    <path d="M20 20h270L20 245Z" fill="url(#glassRef)"/>
+  </g>
+  <g transform="translate(434 287) rotate(7 270 170)" filter="url(#shadow)">
+    <rect x="9" y="10" width="540" height="340" rx="27" fill="#0b1528" stroke="#436b9c"/>
+    <rect width="540" height="340" rx="27" fill="url(#glass)" stroke="url(#edge)" stroke-width="3"/>
+    <rect x="18" y="18" width="504" height="304" rx="13" fill="#091a32" stroke="#8cc7f2" stroke-opacity=".55"/>
+    <rect x="37" y="76" width="466" height="222" rx="12" fill="#152e4e" stroke="#74bded" stroke-opacity=".42"/>
+    <path d="M37 56h466M63 263h92M374 261h108" stroke="#9cd5eb" stroke-width="4" stroke-linecap="round" stroke-opacity=".4"/>
+    <circle cx="40" cy="38" r="5" fill="#8edfff"/><circle cx="57" cy="38" r="5" fill="#8edfff" opacity=".6"/><circle cx="74" cy="38" r="5" fill="#8edfff" opacity=".35"/>
+    <ellipse cx="270" cy="187" rx="125" ry="106" fill="url(#blue)" opacity=".8"/>
+    <!-- The established Omnira four-point mark, faceted as brushed metal. -->
+    <g transform="translate(164 81) scale(2.12)">
+      <polygon points="50,5 64,36 50,50" fill="#ecfaff"/>
+      <polygon points="50,5 50,50 36,36" fill="#bad5ed"/>
+      <polygon points="64,36 95,50 50,50" fill="#c6edf5"/>
+      <polygon points="95,50 64,64 50,50" fill="#80b7dc"/>
+      <polygon points="64,64 50,95 50,50" fill="#6496bd"/>
+      <polygon points="50,95 36,64 50,50" fill="#45668f"/>
+      <polygon points="36,64 5,50 50,50" fill="#638bab"/>
+      <polygon points="5,50 36,36 50,50" fill="#a0c9e6"/>
+      <polygon points="50,5 64,36 95,50 64,64 50,95 36,64 5,50 36,36" fill="none" stroke="#d7f3ff" stroke-width=".75" stroke-opacity=".7"/>
+    </g>
+    <path d="M20 20h220L20 203Z" fill="url(#glassRef)" opacity=".38"/>
+  </g>
+  <g transform="translate(270 410) rotate(-8 76 129)" filter="url(#shadow)">
+    <rect x="5" y="8" width="153" height="258" rx="26" fill="#081526" stroke="#486c9c"/>
+    <rect width="153" height="258" rx="26" fill="url(#glass)" stroke="url(#edge)" stroke-width="2"/>
+    <rect x="12" y="14" width="129" height="230" rx="17" fill="#0e2440"/>
+    <rect x="40" y="23" width="73" height="6" rx="3" fill="#7ab5d2" opacity=".35"/>
+    <rect x="25" y="49" width="103" height="89" rx="12" fill="url(#light)" opacity=".8"/>
+    <path d="M25 154h103M25 172h70M25 220h43" stroke="#7ab5d2" stroke-width="4" stroke-linecap="round" opacity=".68"/>
+    <rect x="25" y="182" width="103" height="22" rx="8" fill="#286b97" stroke="#6ea4c3" stroke-opacity=".6"/>
+  </g>
+  <g fill="#b9f4ff" opacity=".78"><circle cx="317" cy="205" r="3"/><circle cx="895" cy="168" r="3.5"/><circle cx="944" cy="426" r="2.5"/><circle cx="249" cy="541" r="3"/></g>
+  <path d="M250 388C169 492 215 602 355 631" fill="none" stroke="#64d9ff" stroke-width="2" opacity=".35"/>
+</svg>

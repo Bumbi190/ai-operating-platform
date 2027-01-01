@@ -1143,7 +1143,8 @@ function apply(ctx: Ctx, op: Op, st: Stmt): void {
       emit(ctx, 'UNPARSED_SECURITY_STATEMENT', st, '?', null, op.reason)
       return
     case 'do_block': {
-      const { stmts, unresolved } = expandPlpgsql(op.body, 'do-block')
+      const literal = st.origin === 'statement' && op.language === 'plpgsql' ? literalSecurityLoopStatements(st.toks) : null
+      const { stmts, unresolved } = literal ? { stmts: literal, unresolved: [] } : expandPlpgsql(op.body, 'do-block')
       for (const u of unresolved) emit(ctx, 'DYNAMIC_SECURITY_SQL', { ...st, toks: u, origin: 'do-block' }, '?', null, 'EXECUTE of SQL the gate cannot resolve')
       for (const inner of stmts) {
         const iop = parseOp(inner.toks)
@@ -1496,6 +1497,41 @@ function resolveExecute(expr: Tok[]): { sql: string; dynamic: boolean; used: Tok
     if (used.length) return { sql, dynamic: true, used }
   }
   return null
+}
+
+
+// Recognize only the complete, unconditional literal-array hardening block.
+// No inferred values, extra statements, conditional branches, assignment,
+// early exit or arbitrary dynamic SQL. Everything else stays on the existing
+// conservative PL/pgSQL path; it cannot gain a concrete-table RLS receipt.
+function literalSecurityLoopTables(toks: Tok[]): string[] | null {
+  if (toks.length !== 2 || !isWord(toks[0], 'do') || toks[1].kind !== 'dollar') return null
+  const body = toks[1].value
+  const match = /^\s*declare t text;\s*begin foreach t in array array\[('(?:[a-z_][a-z0-9_]{0,62})'(?:\s*,\s*'(?:[a-z_][a-z0-9_]{0,62})')*)\] loop\s+execute format\('alter table public\.%I enable row level security',\s*t\);\s*execute format\('alter table public\.%I force row level security',\s*t\);\s*execute format\('revoke all on public\.%I from public, anon, authenticated, service_role',\s*t\);\s*execute format\('grant select,insert,update on public\.%I to service_role',\s*t\);\s*end loop;\s*end\s*$/.exec(body)
+  if (!match) return null
+  const names = [...match[1].matchAll(/'([a-z_][a-z0-9_]*)'/g)].map(m => m[1])
+  return new Set(names).size === names.length ? names : null
+}
+
+// Shared by the source invariant: credit only standalone, lexed DO statements,
+// never comments, SQL string literals or a function body.
+export function extractLiteralSecurityLoopTables(sql: string): Set<string> {
+  const names = new Set<string>()
+  for (const statement of splitStatements(safeLex(sql))) {
+    for (const name of literalSecurityLoopTables(statement) ?? []) names.add(name)
+  }
+  return names
+}
+
+function literalSecurityLoopStatements(toks: Tok[]): Stmt[] | null {
+  const names = literalSecurityLoopTables(toks)
+  if (!names) return null
+  return names.flatMap(name => [
+    'alter table public."' + name + '" enable row level security',
+    'alter table public."' + name + '" force row level security',
+    'revoke all on public."' + name + '" from public, anon, authenticated, service_role',
+    'grant select,insert,update on public."' + name + '" to service_role',
+  ].map(text => ({toks: lex(text), origin: 'do-execute' as const, dynamic: false})))
 }
 
 /** The SQL a PL/pgSQL body runs: static statements, resolved EXECUTEs, and SQL-shaped literals. */

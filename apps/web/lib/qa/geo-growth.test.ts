@@ -28,6 +28,19 @@ describe("public GEO baseline boundaries",()=>{
     expect(geoMeasurementGaps.every(x=>x.status==="Ej ansluten")).toBe(true);
     expect(geoMeasurementGaps.length).toBe(4);
   });
+  it("shows later verified fixes separately from the historical baseline",()=>{
+    const resultHtml=renderToStaticMarkup(React.createElement(CompanyMetricsPanel,{result:result(gainpilot),single:true}));
+    expect(resultHtml).toContain("Historisk webbkontroll");
+    expect(resultHtml).toContain("13:13 CET");
+    expect(resultHtml).toContain("application/xml");
+    expect(resultHtml).toContain("Åtgärdat vid kontrollen");
+    expect(resultHtml).toContain("Historiska förbättringsförslag");
+    expect(resultHtml).not.toContain("13:04 CET");
+    const hb=getGeoObservation({id:"8f673c09-1c8f-4d78-876e-4c14bf1c89b3",slug:"handlarborsen",name:"Handlarbörsen"});
+    expect(hb?.recheck?.label).toContain("13:04 CET");
+    expect(hb?.recheck?.observations.join(" ")).toContain("fem publika adresser");
+    expect(getGeoObservation(vimelo)?.recheck).toBeUndefined();
+  });
   it("renders a collapsed section in both owner metric entry points with dated scope and no cross-project sources",()=>{
     for(const single of [true,false]){
       const html=renderToStaticMarkup(React.createElement(CompanyMetricsPanel,{result:result(vimelo),single}));

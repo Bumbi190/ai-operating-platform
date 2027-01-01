@@ -13,6 +13,7 @@ type Audit = {
   actions: readonly string[];
   questions: readonly string[];
   conversionGoal: string;
+  recheck?: { at: string; label: string; observations: readonly string[]; resolved: string; next: string };
 };
 
 const baselineDate = "2027-01-01";
@@ -41,7 +42,13 @@ const audits: Record<string, Audit & { name: string; id?: string }> = {
     webSample: "Inte sedd i det begränsade neutrala urvalet. Varumärkessökning hittade sidan; inget AI-resultat verifierat.",
     actions: ["P1: Ersätt appskalets /sitemap.xml med faktisk XML och ange den i robots.txt.", "P1: Serverrendera publik landningssida med unik rubrik, canonical och läsbar produkttext.", "P2: Lägg till korrekt, validerad produktinformation i strukturerade data. Indexera inte personliga träningsvyer."],
     questions: ["Hur får jag ett träningsprogram efter min utrustning och nivå?", "Hur följer jag min styrkeutveckling och personbästa?", "Hur byter jag en övning i min träningsplan?"],
-    conversionGoal: "Verifierad betaansökan eller slutförd onboarding."
+    conversionGoal: "Verifierad betaansökan eller slutförd onboarding.",
+    recheck: {
+      at: "2027-01-01T13:13:00+01:00", label: "1 januari 2027, 13:13 CET",
+      observations: ["Publik sitemap.xml HTTP 200 med application/xml och endast startsidan som loc. robots.txt har Sitemap-direktiv.", "Okänd XML-adress gav 404; privata sidor, autentisering och API hade noindex. Startsida och tillhörande resurser svarade korrekt."],
+      resolved: "Den tidigare felaktiga HTML-sitemapens format och Sitemap-direktivet är rättade vid efterkontrollen.",
+      next: "Kontrollera läsbar serverrenderad produkttext, canonical och strukturerade produktdata i nästa manuella genomgång; ingen aktuell indexering eller konvertering är verifierad."
+    }
   },
   "handlarborsen": {
     name: "Handlarbörsen", id: "8f673c09-1c8f-4d78-876e-4c14bf1c89b3",
@@ -54,7 +61,13 @@ const audits: Record<string, Audit & { name: string; id?: string }> = {
     webSample: "Inte sedd i det begränsade neutrala urvalet. Varumärkessökning hittade en LinkedIn-sida; inget AI-resultat verifierat.",
     actions: ["P1: Publicera robots.txt och giltig sitemap.xml för avsedda publika sidor; respektera B2B-inloggning.", "P1: Ange konsekvent canonical på www och validera omdirigeringar.", "P2: Skapa saklig publik guide för verifiering, annonsering och hjälp att komma igång; inga påhittade lagerstorlekar."],
     questions: ["Hur köper och säljer bilhandlare bilar mellan företag?", "Hur blir jag verifierad som bilhandlare?", "Hur lägger jag upp min första bil?"],
-    conversionGoal: "Verifierad återförsäljarregistrering och första publicerade annons."
+    conversionGoal: "Verifierad återförsäljarregistrering och första publicerade annons.",
+    recheck: {
+      at: "2027-01-01T13:04:00+01:00", label: "1 januari 2027, 13:04 CET",
+      observations: ["Publik www-startsida svarade; robots.txt HTTP 200 text/plain och sitemap.xml HTTP 200 giltig XML med fem publika adresser.", "Privat app har noindex och omdirigerar till autentisering."],
+      resolved: "robots.txt och sitemap.xml som tidigare gav 404 är åtgärdade vid efterkontrollen.",
+      next: "Kontrollera canonical på publika sidor och utvärdera en faktabaserad publik guide för verifiering och annonsering; ingen aktuell indexering eller konvertering är verifierad."
+    }
   },
   "vimelo": {
     name: "VIMELO", id: "bfe68a52-7ccf-4c8e-8304-2e0414b69e36",

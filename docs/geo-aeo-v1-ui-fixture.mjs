@@ -29,7 +29,7 @@ try{
   await page.goto(origin+suffix);
   await page.getByText("Synlighet i AI-sök (GEO/AEO)",{exact:true}).waitFor();
   await page.getByText("Synlighet i AI-sök (GEO/AEO)",{exact:true}).click();
-  await page.getByRole("heading",{name:"Prioriterad checklista"}).waitFor();
+  await page.getByRole("heading",{name:"Prioriterad checklista från utgångsläget"}).waitFor();
   assert.equal(await page.getByText("AI-citeringar",{exact:true}).isVisible(),true);
   assert.equal(await page.getByText("Ej ansluten",{exact:true}).count(),5);
   for(const width of [320,390,1440]){

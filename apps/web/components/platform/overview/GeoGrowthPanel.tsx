@@ -21,15 +21,22 @@ export function GeoGrowthPanel({ company }: { company: Company }) {
         </div>
         {audit ? <>
           <section aria-label="Daterad webbkontroll" className={s.audit}>
-            <h4>Publik webbkontroll · <time dateTime={geoBaselineDate}>1 januari 2027</time></h4>
-            <p>Engångsobservation av offentlig HTTP-respons och rå HTML, inte live eller bekräftad indexering.</p>
+            <h4>Historisk webbkontroll · <time dateTime={geoBaselineDate}>1 januari 2027, ca 12:32 CET</time></h4>
+            <p>Utgångsläge före eventuella senare rättningar. Engångsobservation av offentlig HTTP-respons och rå HTML, inte live eller bekräftad indexering.</p>
             <ul>{audit.observations.map(observation => <li key={observation}>{observation}</li>)}</ul>
             <div className={s.sources}>{audit.sourceUrls.map(url => <a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>
             <h4>Vanligt webbsök · samma datum</h4>
             <p>{audit.webSample} Detta är en liten ögonblicksbild, inte ranking, räckvidd eller ett representativt test.</p>
           </section>
+          {audit.recheck ? <section className={s.audit} aria-label="Daterad efterkontroll">
+            <h4>Senaste verifierade efterkontroll · <time dateTime={audit.recheck.at}>{audit.recheck.label}</time></h4>
+            <p>Daterad offentlig HTTP-kontroll, inte en liveindikator.</p>
+            <ul>{audit.recheck.observations.map(observation => <li key={observation}>{observation}</li>)}</ul>
+            <p><strong>Åtgärdat vid kontrollen:</strong> {audit.recheck.resolved}</p>
+            <p><strong>Nästa kontroll:</strong> {audit.recheck.next}</p>
+          </section> : null}
           <div className={s.plan}>
-            <section><h4>Prioriterad checklista</h4><ol>{audit.actions.map(action => <li key={action}>{action}</li>)}</ol></section>
+            <section><h4>Prioriterad checklista från utgångsläget</h4><p>Historiska förbättringsförslag. Kontrollera aktuell status innan åtgärd; senare kontroller kan redan ha löst punkter.</p><ol>{audit.actions.map(action => <li key={action}>{action}</li>)}</ol></section>
             <section><h4>Kundfrågor att besvara</h4><p>Innehållsidéer, ännu inte publicerade eller belagda med sökvolym.</p><ul>{audit.questions.map(question => <li key={question}>{question}</li>)}</ul>
               <p><strong>Mätmål:</strong> {audit.conversionGoal}</p>
             </section>

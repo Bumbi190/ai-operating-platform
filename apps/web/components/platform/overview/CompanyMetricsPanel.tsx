@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { BusinessResult } from "@/lib/overview/company-metrics-reader";
 import type { Metric, SourceCard, State } from "@/lib/overview/company-metrics";
+import { GeoGrowthPanel } from "./GeoGrowthPanel";
 import s from "./company-metrics.module.css";
 const labels: Record<State, string> = {
   fresh: "Senaste insamlade",
@@ -183,6 +184,7 @@ export function CompanyMetricsPanel({
                   </div>
                 </details>
               ) : null}
+              <GeoGrowthPanel company={p} />
             </article>
           ))}
         </div>

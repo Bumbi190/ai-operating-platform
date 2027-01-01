@@ -18,5 +18,6 @@ export function initializeConnectionDb(){
   const acl=[...migration.matchAll(/(?:revoke all|grant execute) on function [\s\S]*?;/g)].map(m=>m[0])
   testSql('begin;'+definitions.join('\n')+acl.join('\n')+'commit;')
  }
+ testSql(readFileSync(resolve(dir,'20270101151000_linkedin_community_management_scope.sql'),'utf8'))
  return db
 }

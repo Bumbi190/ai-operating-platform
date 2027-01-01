@@ -1,7 +1,7 @@
 import 'server-only'
 import type {Provider,OAuthConfig,Grant,Candidate,ConnectionSetup} from './types'
 import {ConnectionError} from './types'
-export const REQUIRED_SCOPES:Record<Provider,string[]>={linkedin:['r_organization_admin','w_organization_social'],pinterest:['user_accounts:read','boards:read','pins:read','pins:write'],x:['tweet.read','users.read','tweet.write','offline.access']}
+export const REQUIRED_SCOPES:Record<Provider,string[]>={linkedin:['rw_organization_admin','w_organization_social'],pinterest:['user_accounts:read','boards:read','pins:read','pins:write'],x:['tweet.read','users.read','tweet.write','offline.access']}
 const consoles:Record<Provider,string>={linkedin:'https://www.linkedin.com/developers/apps',pinterest:'https://developers.pinterest.com/apps/',x:'https://console.x.com/'}
 const endpoints:Record<Provider,string>={linkedin:'https://www.linkedin.com/oauth/v2/authorization',pinterest:'https://www.pinterest.com/oauth/',x:'https://x.com/i/oauth2/authorize'}
 const idPattern=/^[A-Za-z0-9_-]{1,64}$/
@@ -59,8 +59,13 @@ async function linkedCandidates(token:string,fetcher:typeof fetch):Promise<Candi
   const data=await json(url.toString(),{headers},fetcher)
   if(!Array.isArray(data.elements))return fail('IDENTITY_UNVERIFIED')
   for(const raw of data.elements){
-   const entry=object(raw),urn=typeof entry.organization==='string'?entry.organization:''
-   if(entry.state==='APPROVED'&&entry.role==='ADMINISTRATOR'&&/^urn:li:organization:[0-9]{1,64}$/.test(urn))ids.add(urn.slice('urn:li:organization:'.length))
+   const entry=object(raw)
+   if(entry.state!=='APPROVED'||entry.role!=='ADMINISTRATOR')continue
+   // Current roleAssignee ACL uses organizationTarget; accept legacy organization only when unambiguous.
+   if(entry.organizationTarget!==undefined&&entry.organization!==undefined&&entry.organizationTarget!==entry.organization)return fail('IDENTITY_UNVERIFIED')
+   const urn=entry.organizationTarget===undefined?entry.organization:entry.organizationTarget
+   if(typeof urn!=='string'||!/^urn:li:organization:[0-9]{1,64}$/.test(urn))return fail('IDENTITY_UNVERIFIED')
+   ids.add(urn.slice('urn:li:organization:'.length))
   }
   if(ids.size>100)return fail('INVENTORY_LIMIT')
   const total=data.paging&&typeof data.paging==='object'?(data.paging as Obj).total:null

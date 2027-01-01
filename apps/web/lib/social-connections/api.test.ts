@@ -28,7 +28,7 @@ function network(){
  const id=String(Date.now())+String(Math.floor(Math.random()*100000)),calls:string[]=[]
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
   const url=new URL(String(input));calls.push(url.pathname)
-  const bodies:Record<string,unknown>={'/oauth/v2/accessToken':{access_token:'private-provider-access',expires_in:3600},'/oauth/v2/introspectToken':{active:true,scope:REQUIRED_SCOPES.linkedin.join(',')},'/rest/organizationAcls':{elements:[{organization:'urn:li:organization:'+id,role:'ADMINISTRATOR',state:'APPROVED'}]},'/rest/organizations':{results:{[id]:{id,localizedName:'Handlarbörsen'}}}}
+  const bodies:Record<string,unknown>={'/oauth/v2/accessToken':{access_token:'private-provider-access',expires_in:3600},'/oauth/v2/introspectToken':{active:true,scope:REQUIRED_SCOPES.linkedin.join(',')},'/rest/organizationAcls':{elements:[{organizationTarget:'urn:li:organization:'+id,role:'ADMINISTRATOR',state:'APPROVED'}]},'/rest/organizations':{results:{[id]:{id,localizedName:'Handlarbörsen'}}}}
   return Response.json(bodies[url.pathname]??{})
  }))
  return {id,calls}

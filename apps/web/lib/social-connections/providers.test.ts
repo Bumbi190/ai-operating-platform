@@ -63,3 +63,27 @@ it('denies every runtime X request before fetch regardless of configured credent
 it('refuses a changed bound destination when re-attesting',async()=>{
  const {f}=fixture('pinterest');await expect(attestDestination('pinterest',config,'access-secret',{key:'999',accountId:'123',accountLabel:'Familjen',destinationId:'999',destinationLabel:'Other'},f)).rejects.toMatchObject({code:'IDENTITY_UNVERIFIED'})
 })
+
+it('requests only Community Management organization scopes',()=>{
+ const url=new URL(authorizationUrl('linkedin',config,'a'.repeat(43),'b'.repeat(43)))
+ expect(url.searchParams.get('scope')?.split(' ')).toEqual(['rw_organization_admin','w_organization_social'])
+})
+it('uses current organizationTarget ACL with exact organization lookup',async()=>{
+ const {f}=fixture('linkedin',{
+ '/oauth/v2/introspectToken':{active:true,scope:'rw_organization_admin,w_organization_social'},
+ '/rest/organizationAcls':{elements:[{organizationTarget:'urn:li:organization:123',role:'ADMINISTRATOR',state:'APPROVED'},{organizationTarget:'urn:li:organization:456',role:'ADMINISTRATOR',state:'REQUESTED'},{organizationTarget:'urn:li:organization:789',role:'ANALYST',state:'APPROVED'}]}
+ })
+ expect((await exchangeAndDiscover('linkedin',config,{code:'code',verifier:'v'.repeat(43)},f)).candidates.map(c=>c.accountId)).toEqual(['123'])
+})
+it('rejects conflicting ACL identities, even if a legacy field is valid',async()=>{
+ const {f}=fixture('linkedin',{'/rest/organizationAcls':{elements:[{organization:'urn:li:organization:123',organizationTarget:'urn:li:organization:456',role:'ADMINISTRATOR',state:'APPROVED'}]}})
+ await expect(exchangeAndDiscover('linkedin',config,{code:'code',verifier:'v'.repeat(43)},f)).rejects.toMatchObject({code:'IDENTITY_UNVERIFIED'})
+})
+it('requires a new Community Management grant, not the old read-admin scope',async()=>{
+ const {f}=fixture('linkedin',{'/oauth/v2/introspectToken':{active:true,scope:'r_organization_admin,w_organization_social'}})
+ await expect(exchangeAndDiscover('linkedin',config,{code:'code',verifier:'v'.repeat(43)},f)).rejects.toMatchObject({code:'SCOPE_MISSING'})
+})
+it('refuses another organization even if the same token administers it',async()=>{
+ const {f}=fixture('linkedin',{'/rest/organizationAcls':{elements:[{organizationTarget:'urn:li:organization:123',role:'ADMINISTRATOR',state:'APPROVED'}]}})
+ await expect(attestDestination('linkedin',config,'access-secret',{key:'456',accountId:'456',accountLabel:'Other',destinationId:null,destinationLabel:null},f)).rejects.toMatchObject({code:'IDENTITY_UNVERIFIED'})
+})

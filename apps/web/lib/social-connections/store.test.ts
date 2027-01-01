@@ -16,7 +16,7 @@ async function fixture(approved=true){
  const stateHash=createHash('sha256').update(randomUUID()).digest('hex')
  const input={projectId,provider:'linkedin' as const,planRevisionId:plan.currentRevision!.id,expectedBindingId:null,stateHash,verifier:'v'.repeat(43)}
  const id=String(Date.now())+String(Math.floor(Math.random()*10000000))
- const grant:Grant={accessToken:'private-access',refreshToken:'private-refresh',scopes:['r_organization_admin','w_organization_social'],expiresAt:new Date(Date.now()+3600000).toISOString(),refreshExpiresAt:null,candidates:[{key:id,accountId:id,accountLabel:'Handlarbörsen',destinationId:null,destinationLabel:null}]}
+ const grant:Grant={accessToken:'private-access',refreshToken:'private-refresh',scopes:['rw_organization_admin','w_organization_social'],expiresAt:new Date(Date.now()+3600000).toISOString(),refreshExpiresAt:null,candidates:[{key:id,accountId:id,accountLabel:'Handlarbörsen',destinationId:null,destinationLabel:null}]}
  return {p,input,grant}
 }
 async function staged(f:Awaited<ReturnType<typeof fixture>>){
@@ -151,4 +151,15 @@ it('rejects an older successful health result after a newer failure on the same 
  expect(await writeConnectionHealth(db,{bindingId:done.bindingId,status:'ok',identityVerified:true,verifiedAccountId:f.grant.candidates[0].accountId,accountLabel:'Stale name',checkedAt:older})).toBe(false)
  expect(testSql("select status='verification_failed' and not identity_verified and checked_at='"+newer+"'::timestamptz from social_credential_health where binding_id='"+done.bindingId+"';")).toBe('t')
  expect(testSql("select account_label<>'Stale name' from social_account_bindings where binding_id='"+done.bindingId+"';")).toBe('t')
+})
+
+it('requires the Community Management scope at the database grant gate',async()=>{
+ const f=await fixture(),start=await beginConnection(db,f.p,f.input)
+ await consumeConnection(db,f.p,{provider:'linkedin',stateHash:f.input.stateHash})
+ await expect(stageConnection(db,f.p,{intentId:start.intentId,grant:{...f.grant,scopes:['r_organization_admin','w_organization_social']}})).rejects.toMatchObject({code:'INVALID_BODY'})
+ expect(testSql("select access_token is null from social_connection_intents where id='"+start.intentId+"';")).toBe('t')
+ const view=await stageConnection(db,f.p,{intentId:start.intentId,grant:f.grant})
+ expect(view.status).toBe('awaiting_selection')
+ expect(testSql("select granted_scopes @> array['rw_organization_admin','w_organization_social'] from social_connection_intents where id='"+start.intentId+"';")).toBe('t')
+ expect(testSql("select has_function_privilege('authenticated','public.social_connection_stage(jsonb,jsonb)','execute');")).toBe('f')
 })

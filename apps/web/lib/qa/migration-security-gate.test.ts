@@ -72,6 +72,42 @@ function withClasses(tables: Record<string, string> = {}, views: Record<string, 
 }
 const OWNER = `project_id in (select id from public.projects where owner_id = auth.uid())`
 
+// A fixed literal FOREACH block is replayed rather than excused. Unknown or
+// conditional loop shapes cannot establish RLS on the created table.
+describe('literal security-loop replay', () => {
+  const create = 'create table public.loop_probe (id int);'
+  const registry = withClasses({loop_probe: 'SERVER_ONLY'})
+  const body = `declare t text; begin foreach t in array array['loop_probe'] loop
+    execute format('alter table public.%I enable row level security',t);
+    execute format('alter table public.%I force row level security',t);
+    execute format('revoke all on public.%I from public, anon, authenticated, service_role',t);
+    execute format('grant select,insert,update on public.%I to service_role',t);
+    end loop; end`
+  const inspect = (sql: string) => probe(create + 'do $$' + sql + '$$;', {registry})
+  it('replays each exact operation against the actual public table', () => {
+    const result = inspect(body)
+    expect(result.blocking).toEqual([])
+    expect(result.findings.filter(f => f.object === 'public.loop_probe').map(f => f.rule)).toEqual(expect.arrayContaining([
+      'RLS_ENABLED', 'CLIENT_PRIVILEGE_REVOKED', 'SERVICE_ROLE_GRANT',
+    ]))
+  })
+  it.each([
+    body.replace("array['loop_probe']", 'array[]::text[]'),
+    body.replace('loop\n    execute', 'loop\n    if false then execute').replace('end loop', 'end if; end loop'),
+    body.replace('loop\n    execute', "loop\n    t := 'different_table'; execute"),
+    body.replace('enable row level security', 'disable row level security'),
+    body.replace('force row level security', 'no force row level security'),
+    body.replace('to service_role', 'to anon'),
+    body.replace('end loop', 'exit; end loop'),
+  ])('does not silently recognize a changed/unsafe loop (%#)', (changed) => {
+    expect(inspect(changed).blocking).toContain('NEW_TABLE_WITHOUT_RLS')
+  })
+  it('does not credit a valid-looking block inside a SQL string', () => {
+    const result = probe(create + 'select $$do $q$' + body + '$q$;$$;', {registry})
+    expect(result.blocking).toContain('NEW_TABLE_WITHOUT_RLS')
+  })
+})
+
 // ─── 1. Self-test: roots and CI ─────────────────────────────────────────────
 
 describe('Phase 9AA — the gate scans BOTH migration roots', () => {

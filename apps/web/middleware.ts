@@ -1,6 +1,11 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import {
+  VIMELO_SCOPE_COOKIE, VIMELO_SCOPE_PAGE, VIMELO_SCOPE_HEADERS,
+  scopedVimeloPath, reservedScopedVimeloPath,
+} from '@/lib/auth/vimelo-scoped-paths'
+
+import {
   OMNIRA_UI_COOKIE,
   OMNIRA_UI_COOKIE_MAX_AGE,
   parseUiGenerationParam,
@@ -40,6 +45,26 @@ function refuseOfficePairing(): NextResponse {
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname
+  // The independent VIMELO guest cookie is not a Supabase JWT or an organization
+  // role. Guest routes independently validate the opaque capability on the
+  // server. Never enter shared auth, owner shell, legacy APIs or voice bypasses.
+  if (scopedVimeloPath(path, request.method)) {
+    const response=NextResponse.next({ request })
+    for (const [k,v] of Object.entries(VIMELO_SCOPE_HEADERS)) response.headers.set(k,v)
+    return response
+  }
+  if (request.cookies.has(VIMELO_SCOPE_COOKIE)||reservedScopedVimeloPath(path)) {
+    if (path.startsWith('/api')||request.method!=='GET'&&request.method!=='HEAD') {
+      return NextResponse.json({error:'Forbidden'},{status:403,headers:VIMELO_SCOPE_HEADERS})
+    }
+    const url=request.nextUrl.clone()
+    url.pathname=VIMELO_SCOPE_PAGE
+    url.search=''
+    const response=NextResponse.redirect(url)
+    for (const [k,v] of Object.entries(VIMELO_SCOPE_HEADERS)) response.headers.set(k,v)
+    return response
+  }
+
   const isOfficePairingPage = path === '/atlas/office/connect'
   // Diagnostics are preview-only, including when live streaming is enabled.
   if (process.env.VERCEL_ENV === 'production' &&

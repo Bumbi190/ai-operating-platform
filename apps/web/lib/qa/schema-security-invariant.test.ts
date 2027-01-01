@@ -37,6 +37,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { extractLiteralSecurityLoopTables } from './migration-security-gate'
 
 interface Entry {
   class: 'SERVER_ONLY' | 'TENANT_RLS' | 'INTERNAL_DENY_ALL' | 'INTENTIONALLY_PUBLIC' | 'DB_INTERNAL'
@@ -128,9 +129,11 @@ function createdTables(): Set<string> {
 }
 
 /** Does the corpus turn RLS on for this table anywhere? */
+const LITERAL_RLS_TABLES = new Set(SOURCES.flatMap(({sql}) => [...extractLiteralSecurityLoopTables(sql)]))
 function rlsDeclaredInMigrations(t: string): boolean {
   return new RegExp(`alter\\s+table\\s+(?:if\\s+exists\\s+)?public\\.${t}\\s+enable\\s+row\\s+level\\s+security`, 'i').test(ALL_SQL)
     || new RegExp(`alter\\s+table\\s+${t}\\s+enable\\s+row\\s+level\\s+security`, 'i').test(ALL_SQL)
+    || LITERAL_RLS_TABLES.has(t)
 }
 
 describe('Phase 9Y — schema-security invariant: effective state', () => {

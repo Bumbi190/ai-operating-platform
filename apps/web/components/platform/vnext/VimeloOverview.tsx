@@ -73,6 +73,11 @@ function DistributionChart({ chart, id, title, caption, promotionPercent }: {
 export function VimeloOverview({ view }: { view:VimeloHubView }) {
   return <section className={styles.hub} aria-label="VIMELOs samlade arbetsyta">
     <article className={command.panel}>
+      <div className={command.sectionHead}><h2 className={command.sectionTitle}>Veckans leads</h2></div>
+      <p className={styles.intro}>Fem nya företag per vecka. Bocka av genomgången och behåll tidigare öppna företag i en egen VIMELO-lista.</p>
+      <Link href="/projects/vimelo/weekly-leads" className={styles.link}>Öppna veckans arbetslista ↗</Link>
+    </article>
+    <article className={command.panel}>
       <div className={command.sectionHead}><h2 className={command.sectionTitle}>Säljflöde · överblick</h2></div>
       <p className={styles.intro}>Uppgifter från VIMELOs egna register. Siffrorna läses separat och kan förändras mellan avläsningarna. Testföretag finns endast i testförhandsvisningen.</p>
       <div className={styles.chartGrid}>

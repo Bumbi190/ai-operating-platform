@@ -18,6 +18,8 @@ Private owner-reviewed manifest is deliberately NOT part of public Git. It can c
 4. Production acceptance is authenticated same-owner and different-owner visibility, no private refs, unchanged native registry/run counts and source freshness. New roles are responsibility reservations; no actual native runtime activation until separately reviewed workflow linking, permissions, cost and execution gate. Existing permissions/Office/automation stay intact.
 5. Rollback before import: revert UI or leave empty additive registry; after import, no deletion of existing agents/schedules, no destructive cleanup. An operator can separately review any change to the new assignment records only. No raw source IDs in public repo.
 
+Continuous external observation refresh is a separate, governed integration task, not part of this candidate. Without an independently reviewed read-only refresh, observations expire to unknown after 24 hours; no schedule or runtime process is added here.
+
 ## Local verification
 
 Synthetic fixture tests validate no direct data mutations, malformed/foreign scope refusal, archive hiding, freshness, reuse of stable native identities, pending project states, and no private source reference selected or shown. The disposable PostgreSQL fixture (see `docs/agent-studio-responsibility-fixture.sql`) uses synthetic roles/data, the exact migration, no network/host port and verifies default Supabase-style grants are removed, service role display columns only, private refs denied, owner/project/agent mismatch and immutable key rejection. Browser fixtures use actual component + CSS and only synthetic records; not an authenticated production proof.

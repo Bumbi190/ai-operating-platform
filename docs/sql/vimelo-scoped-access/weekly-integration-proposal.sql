@@ -113,12 +113,13 @@ end$$;
 create or replace function public.vimelo_weekly_owner(p_project uuid,p_owner uuid,p_write boolean default false) returns void
 language plpgsql security invoker set search_path='' as $$
 begin
+ if current_setting('transaction_isolation')<>'read committed' then raise exception 'FORBIDDEN' using errcode='42501';end if;
  if p_project is distinct from 'bfe68a52-7ccf-4c8e-8304-2e0414b69e36'::uuid or p_owner is null then raise exception 'FORBIDDEN' using errcode='42501';end if;
  if p_write then
    -- Serialize the (single) project's weekly cap and lock the project against ownership changes.
    perform pg_advisory_xact_lock(hashtext('vimelo_weekly_leads'),hashtext(p_project::text));
  end if;
- perform 1 from public.projects where id=p_project and owner_id=p_owner and slug='vimelo' for share;
+ perform 1 from public.projects where id=p_project and owner_id=p_owner and slug='vimelo' for update;
  if not found or not public.vimelo_scope_project_valid(p_project,p_owner) then raise exception 'FORBIDDEN' using errcode='42501';end if;
 end$$;
 create function public.vimelo_scope_active_seat(p_owner uuid) returns jsonb language sql stable security invoker set search_path='' as $$

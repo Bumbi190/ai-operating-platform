@@ -5,10 +5,19 @@ create table public.projects(id uuid primary key,owner_id uuid references auth.u
 create table public.project_lifecycle(project_id uuid primary key references public.projects,state text);
 create table public.omnira_organization_memberships(user_id uuid primary key references auth.users,role text,revoked_at timestamptz);
 grant usage on schema auth to service_role; grant select on auth.users to service_role;
-grant select,insert,update on public.projects,public.project_lifecycle,public.omnira_organization_memberships to service_role;
+grant select,update on public.projects,public.omnira_organization_memberships to service_role;
+grant select on public.project_lifecycle to service_role;
 insert into auth.users values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
 insert into public.projects values ('bfe68a52-7ccf-4c8e-8304-2e0414b69e36','11111111-1111-4111-8111-111111111111','vimelo'), ('44444444-4444-4444-8444-444444444444','11111111-1111-4111-8111-111111111111','familje-stunden');
 insert into public.omnira_organization_memberships values ('11111111-1111-4111-8111-111111111111','owner',null),('22222222-2222-4222-8222-222222222222','collaborator',null);
+-- Fixture-only analogue of canonical lifecycle writer: project lock before row insertion.
+create function public.fixture_lifecycle_change(p_project uuid,p_state text) returns void language plpgsql security definer set search_path='' as $$
+begin
+ perform 1 from public.projects where id=p_project for update;
+ insert into public.project_lifecycle(project_id,state) values(p_project,p_state) on conflict(project_id) do update set state=excluded.state;
+end$$;
+revoke all on function public.fixture_lifecycle_change(uuid,text) from public,anon,authenticated;
+grant execute on function public.fixture_lifecycle_change(uuid,text) to service_role;
 \ir schema-proposal.sql
 
 do $$declare t text; f regprocedure;begin foreach t in array array['vimelo_scope_members','vimelo_scope_invites','vimelo_scope_sessions','vimelo_scope_redeem_budget'] loop
@@ -30,9 +39,9 @@ do $$declare owner uuid:='11111111-1111-4111-8111-111111111111'; other uuid:='22
  if public.vimelo_scope_session(repeat('1',64))->>'ok'<>'true' then raise exception 'refresh';end if;
  if public.vimelo_scope_session(repeat('2',64))->>'ok'<>'false' then raise exception 'wrong session';end if;
  if public.vimelo_scope_revoke(other,m)->>'ok'<>'false' then raise exception 'nonowner revoke';end if;
- insert into public.project_lifecycle values(proj,'archived');
+ perform public.fixture_lifecycle_change(proj,'archived');
  if public.vimelo_scope_session(repeat('1',64))->>'ok'<>'false' then raise exception 'archived project';end if;
- update public.project_lifecycle set state='active' where project_id=proj;
+ perform public.fixture_lifecycle_change(proj,'active');
  r:=public.vimelo_scope_issue(owner,'guest@example.test','Guest',repeat('b',64)); if r->>'memberId'<>m::text then raise exception 'reissue';end if;
  if public.vimelo_scope_session(repeat('1',64))->>'ok'<>'false' then raise exception 'old session active';end if;
  update public.vimelo_scope_invites set expires_at=clock_timestamp()-interval '1 minute' where digest=repeat('b',64);

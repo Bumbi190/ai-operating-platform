@@ -17,3 +17,10 @@ for(const [name,mutate] of [
 test('historical read allowed, current age recalculated, stale upload refused',()=>{const p=sample();assert(researchIsStale(p,time+151*60000));assert(validateResearchSnapshot(p,time+151*60000));assert.throws(()=>validateResearchSnapshot(p,time+151*60000,true));});
 test('real local research export reconciles without writing', {skip:!process.env.OMNIRA_RESEARCH_REPORT_DIR},()=>{const p=readSnapshot(process.env.OMNIRA_RESEARCH_REPORT_DIR);assert.equal(validateResearchSnapshot(p).strategies.length,6);assert.equal(p.openCount,p.strategies.filter(s=>s.openPosition).length);assert.equal(p.closedOOS,p.strategies.reduce((n,s)=>n+s.closedTrades.length,0))});
 test('current observation requires matching source names',()=>{const p=sample();p.source.iteration='iteration-458-current-observed';assert.throws(()=>validateResearchSnapshot(p));const hash='a'.repeat(64);p.source.sha256={'summary.json':hash,'hourly-diagnostic.json':hash,'15m-audit.json':hash};assert.equal(validateResearchSnapshot(p).source.iteration,p.source.iteration)});
+test('ledger provenance binds cutoff, all six chains and shorter freshness',()=>{
+ const p=sample();p.source={iteration:'ledger-'+time,sha256:Object.fromEntries(p.strategies.map(s=>[s.id,'b'.repeat(64)]))};p.forge.observedQuoteFills=null;
+ assert.equal(validateResearchSnapshot(p,time,true),p);
+ assert.equal(researchIsStale(p,time+41*60000),true);
+ assert.throws(()=>validateResearchSnapshot(p,time+41*60000,true));
+ delete p.source.sha256.mean;assert.throws(()=>validateResearchSnapshot(p,time,true));
+});

@@ -16,7 +16,7 @@ async function bound(){
  const plan=await proposeSocialLaunchPlan(db,p,{projectId,expectedRevisionId:null,idempotencyKey:randomUUID(),choices:[{channel:'linkedin',purpose:'B2B',format:'link',cadence:'weekly'}]})
  await decideSocialLaunchPlan(db,p,{projectId,revisionId:plan.currentRevision!.id,sha256:plan.currentRevision!.sha256,decision:'approve',idempotencyKey:randomUUID()})
  const stateHash=randomUUID().replaceAll('-','').repeat(2),intent=await beginConnection(db,p,{projectId,provider:'linkedin',planRevisionId:plan.currentRevision!.id,expectedBindingId:null,stateHash,verifier:'v'.repeat(43)})
- await consumeConnection(db,p,{provider:'linkedin',stateHash});await stageConnection(db,p,{intentId:intent.intentId,grant:{accessToken:'private-health-access',refreshToken:null,scopes:['r_organization_admin','w_organization_social'],expiresAt:new Date(Date.now()+30*86400000).toISOString(),refreshExpiresAt:null,candidates:[{key:id,accountId:id,accountLabel:'Sidnamn',destinationId:null,destinationLabel:null}]}})
+ await consumeConnection(db,p,{provider:'linkedin',stateHash});await stageConnection(db,p,{intentId:intent.intentId,grant:{accessToken:'private-health-access',refreshToken:null,scopes:['rw_organization_admin','w_organization_social'],expiresAt:new Date(Date.now()+30*86400000).toISOString(),refreshExpiresAt:null,candidates:[{key:id,accountId:id,accountLabel:'Sidnamn',destinationId:null,destinationLabel:null}]}})
  const result=await commitConnection(db,p,{projectId,intentId:intent.intentId,candidateKey:id}),read=await readActiveBinding(projectId,'linkedin',db)
  if(!read.ok||!read.binding)throw Error('No fixture binding')
  return {p,projectId,binding:read.binding,id}

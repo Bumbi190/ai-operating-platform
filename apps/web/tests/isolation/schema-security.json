@@ -48,6 +48,7 @@
     "created_not_live": {
       "tables": [
         "agent_decisions",
+        "agent_studio_responsibilities",
         "ai_cost_snapshots",
         "memory_refs",
         "media_provider_connections",
@@ -57,6 +58,7 @@
       "requirement": "Every entry must have RLS declared in the migration corpus.",
       "classes": {
         "agent_decisions": "SERVER_ONLY",
+        "agent_studio_responsibilities": "SERVER_ONLY",
         "ai_cost_snapshots": "SERVER_ONLY",
         "memory_refs": "SERVER_ONLY",
         "media_provider_connections": "SERVER_ONLY",

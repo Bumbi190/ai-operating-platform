@@ -126,8 +126,10 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Exact reviewed SQL only; no replay, exemptions, ledger mutation or activation.
 // Jan 1 LinkedIn Community Management scope: one enforced canonical migration, pending approved apply.
 // 196/182 -> 197/183; frozen exceptions and fail-closed production guard unchanged.
-export const EXPECTED_CANONICAL_SQL_COUNT = 197
-export const EXPECTED_ENFORCED_COUNT = 183
+// Jan 1 Agent Studio responsibilities: one additional enforced canonical migration, pending approved apply.
+// 197/183 -> 198/184; frozen exceptions and fail-closed production guard unchanged.
+export const EXPECTED_CANONICAL_SQL_COUNT = 198
+export const EXPECTED_ENFORCED_COUNT = 184
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

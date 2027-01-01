@@ -1,6 +1,7 @@
 import { getAllowedProjectIds } from '@/lib/atlas/isolation'
 import { projectLifecycleState } from '@/lib/project/lifecycle/list'
 import { readOverviewPages } from '@/lib/overview/read-pages'
+import { readResponsibilities, type ResponsibilityModel } from './responsibilities'
 
 type ProjectRow = {id:string; owner_id:string; name:string; slug:string; color:string|null; project_lifecycle?:unknown}
 type AgentRow = {id:string; project_id:string; name:string; description:string|null; model:string|null}
@@ -8,8 +9,8 @@ type WorkflowRow = {id:string; project_id:string; name:string; active:boolean; s
 type RunRow = {id:string; project_id:string; workflow_id:string|null; status:string; steps_snapshot:unknown}
 export type StudioAgent = {id:string; name:string; description:string|null; model:string|null; workflows:string[]|null; running:string[]; status:'linked'|'idle'|'unknown'}
 export type StudioProject = {id:string; name:string; agents:StudioAgent[]; workflowCount:number|null}
-export type AgentStudioModel = {projects:StudioProject[]; available:{projects:boolean;agents:boolean;workflows:boolean;runs:boolean}; generatedAt:string}
-const blank = (now:Date):AgentStudioModel => ({projects:[],available:{projects:false,agents:false,workflows:false,runs:false},generatedAt:now.toISOString()})
+export type AgentStudioModel = {projects:StudioProject[]; available:{projects:boolean;agents:boolean;workflows:boolean;runs:boolean}; generatedAt:string; responsibilities?:ResponsibilityModel}
+const blank = (now:Date):AgentStudioModel => ({projects:[],available:{projects:false,agents:false,workflows:false,runs:false},generatedAt:now.toISOString(),responsibilities:{state:'unavailable',items:[]}})
 const label = (v:unknown,max=120):string => typeof v==='string' ? v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max) : ''
 function agentIds(steps:unknown):Set<string>|null {
   if(!Array.isArray(steps)) return null
@@ -68,12 +69,22 @@ export async function buildAgentStudioModel(db:any,userId:string,now=new Date())
     readOverviewPages<WorkflowRow>((from,to)=>db.from('workflows').select('id,project_id,name,active,steps').in('project_id',ids).order('id').range(from,to)),
     readOverviewPages<RunRow>((from,to)=>db.from('runs').select('id,project_id,workflow_id,status,steps_snapshot').in('project_id',ids).eq('status','running').order('id').range(from,to)),
   ])
+  let responsibilityRead=await readResponsibilities(db,userId,initialScope.projects,new Set(initialScope.lifecycle.keys()),a.state==='complete'&&a.rows.every(x=>scope.has(x.project_id)&&!!label(x.name))?a.rows:null,now)
+  // Review bindings use native IDs, not matching names. Revalidate each before
+  // the final project-scope check, in case the agent moved or was removed.
+  const reused=responsibilityRead.items.filter(item=>item.nativeAgentId!==null)
+  if(reused.length){
+    const nativeIds=reused.map(item=>item.nativeAgentId!)
+    const current=await readOverviewPages<AgentRow>((from,to)=>db.from('agents').select('id,project_id').in('project_id',ids).in('id',nativeIds).order('id').range(from,to))
+    if(current.state!=='complete'||current.rows.length!==reused.length||reused.some(item=>!current.rows.some(row=>row.id===item.nativeAgentId&&row.project_id===item.projectId)))responsibilityRead={state:'unavailable',items:[]}
+  }
   // The aggregates are admin reads against the first allowlist. Do not
   // serialize any of them if ownership or lifecycle drifted mid-request.
   const finalScope=await readStudioScope(db,userId)
   if(!sameScope(initialScope,finalScope))return model
   const projects=finalScope.projects
   model.available.projects=true
+  model.responsibilities=responsibilityRead
   model.available.agents=a.state==='complete'&&a.rows.every(x=>scope.has(x.project_id)&&!!label(x.name))
   model.available.workflows=w.state==='complete'&&w.rows.every(x=>scope.has(x.project_id)&&!!label(x.name)&&typeof x.active==='boolean'&&(!x.active||agentIds(x.steps)!==null))
   model.available.runs=r.state==='complete'&&r.rows.every(x=>scope.has(x.project_id)&&x.status==='running')

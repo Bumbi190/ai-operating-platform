@@ -30,6 +30,18 @@ describe('Agent Studio owner scope and truthful status',()=>{
   const {db}=fake(data,[],table=>{if(table==='agents'&&!changed){changed=true;data.projects=data.projects.map(x=>x.id==='active'?{...x,owner_id:'other'}:x)}})
   const m=await buildAgentStudioModel(db,'owner');expect(changed).toBe(true);expect(m.projects).toEqual([]);expect(Object.values(m.available)).toEqual([false,false,false,false])
  })
+ it('discards native and reviewed assignment evidence if ownership drifts during assignment read',async()=>{
+  const data=structuredClone(fixtures);let changed=false
+  const {db}=fake(data,[],table=>{if(table==='agent_studio_responsibilities'&&!changed){changed=true;data.projects=data.projects.map(x=>x.id==='active'?{...x,owner_id:'other'}:x)}})
+  const m=await buildAgentStudioModel(db,'owner');expect(changed).toBe(true);expect(m.projects).toEqual([]);expect(m.responsibilities).toEqual({state:'unavailable',items:[]})
+ })
+ it('revalidates a reused native agent project binding after assignment read',async()=>{
+  const owner='owner',project='20000000-0000-4000-8000-000000000001',agent='30000000-0000-4000-8000-000000000001',assignment='40000000-0000-4000-8000-000000000001'
+  const checkedAt='2027-01-01T18:17:00Z'
+  const data={projects:[p(project),p('other-active')],agents:[a(agent,project)],workflows:[],runs:[],agent_studio_responsibilities:[{id:assignment,owner_id:owner,project_id:project,pending_project_label:null,native_agent_id:agent,role_key:'reviewed-role',role_label:'Fixture role',responsibility:'Reviewed synthetic responsibility',reviewed_at:checkedAt,evidence:[{title:'Synthetic source',kind:'external',state:'active',observedAt:checkedAt,detail:'Reported observation'}]}]}
+  let moved=false;const {db}=fake(data,[],table=>{if(table==='agent_studio_responsibilities'&&!moved){moved=true;data.agents=[a(agent,'other-active')]}})
+  const m=await buildAgentStudioModel(db,owner,new Date(checkedAt));expect(moved).toBe(true);expect(m.responsibilities).toEqual({state:'unavailable',items:[]})
+ })
  it('discards everything if active lifecycle changes during aggregate reads',async()=>{
   const data=structuredClone(fixtures);let changed=false
   const {db}=fake(data,[],table=>{if(table==='workflows'&&!changed){changed=true;data.projects=data.projects.map(x=>x.id==='active'?{...x,project_lifecycle:{state:'archived'}}:x)}})

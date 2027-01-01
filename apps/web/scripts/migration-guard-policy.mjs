@@ -121,8 +121,11 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // already applied as ledger version 20261230160631, name family_daily_social_capacity_mandate_boundary.
 // Exact 16504-byte applied statement SHA-256 38841af3d5b7e0f0acff3d1eae0b323c2fd585fc93659f1ec5b14020a5c4ab2c.
 // No replay, ledger mutation, or exception expansion. 192/178 -> 193/179.
-export const EXPECTED_CANONICAL_SQL_COUNT = 193
-export const EXPECTED_ENFORCED_COUNT = 179
+// Jan 1 VIMELO source-only reconciliation: weekly leads, scoped access, integration applied at
+// ledger versions 20270101093124, 20270101093133, 20270101093141; enforced 193/179 -> 196/182.
+// Exact reviewed SQL only; no replay, exemptions, ledger mutation or activation.
+export const EXPECTED_CANONICAL_SQL_COUNT = 196
+export const EXPECTED_ENFORCED_COUNT = 182
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([

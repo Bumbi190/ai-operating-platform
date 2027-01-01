@@ -110,14 +110,14 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
   // NOTE ON 3B1A: these two counts describe the CANONICAL CORPUS, so they move as soon
   // as the file exists. The production APPLY is a separate fact, and it has NOT happened
   // for 3B1A — see the ledger assertion below, which is deliberately left RED.
-  it('pins policy v2 and the current 193/179/14/30 counts', () => {
+  it('pins policy v2 and the current 196/182/14/30 counts', () => {
     expect(MIGRATION_GUARD_POLICY_VERSION).toBe(2)
-    expect(EXPECTED_CANONICAL_SQL_COUNT).toBe(193)
-    expect(EXPECTED_ENFORCED_COUNT).toBe(179)
+    expect(EXPECTED_CANONICAL_SQL_COUNT).toBe(196)
+    expect(EXPECTED_ENFORCED_COUNT).toBe(182)
     expect(GRANDFATHERED_MIGRATION_NAMES).toHaveLength(14)
     expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).toHaveLength(30)
-    expect(repositoryState.sqlFiles).toHaveLength(193)
-    expect(repositoryState.enforcedNames).toHaveLength(179)
+    expect(repositoryState.sqlFiles).toHaveLength(196)
+    expect(repositoryState.enforcedNames).toHaveLength(182)
     expect(repositoryState.enforcedNames).toContain('atlas_gemini_free_trial_grants')
   })
 
@@ -153,6 +153,24 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
     expect(() => evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger, repositoryState)).not.toThrow()
   })
 
+  it('registers the three Jan 1 VIMELO applied statements exactly, all enforced', () => {
+    const reconciled = [
+      ['20270101093124_vimelo_weekly_leads.sql','vimelo_weekly_leads','6a79bc22550f36b3bd29c6104ee4029d4cd0cf8a230d0aa2928d0dd6a3632d0d'],
+      ['20270101093133_vimelo_scoped_access.sql','vimelo_scoped_access','0283101a84b108f559594e7f41cbae111cc805aa4335c580cb372c767a01c2d5'],
+      ['20270101093141_vimelo_scoped_weekly_integration.sql','vimelo_scoped_weekly_integration','62ab4bd0f2c55088f0c1387e4f94904e403b36e899a57a011101451fcc73a12c'],
+    ] as const
+    for (const [file,name,sha256] of reconciled) {
+      expect(repositoryState.enforcedNames).toContain(name)
+      expect(GRANDFATHERED_MIGRATION_NAMES).not.toContain(name)
+      expect(LEGACY_ONLY_PRODUCTION_LEDGER_NAMES).not.toContain(name)
+      const sql=readFileSync(resolve(CANONICAL_DIR,file),'utf8').replace(/\r\n/g,'\n')
+      expect(createHash('sha256').update(sql).digest('hex')).toBe(sha256)
+      expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger.filter(n=>n!==name),repositoryState)).toThrow(name)
+      expect(()=>evaluateAppliedMigrationLedger([...hypotheticalPostApplyLedger,name],repositoryState)).toThrow(name)
+    }
+    expect(()=>evaluateAppliedMigrationLedger(hypotheticalPostApplyLedger,repositoryState)).not.toThrow()
+  })
+
   it('proves the Higgsfield code and database change require one coordinated release', () => {
     const migration = 'higgsfield_mcp_readonly'
     expect(repositoryState.enforcedNames).toContain(migration)
@@ -166,8 +184,8 @@ describe('Migration Guard v2 — frozen policy and repository set', () => {
     expect(previous.enforcedNames).toHaveLength(EXPECTED_ENFORCED_COUNT - 1)
     const beforeApply = [...previous.enforcedNames, ...GRANDFATHERED_PRESENT_IN_VERIFIED_LEDGER, ...LEGACY_ONLY_PRODUCTION_LEDGER_NAMES]
     const afterApply = [...beforeApply, migration]
-    expect(beforeApply).toHaveLength(215)
-    expect(afterApply).toHaveLength(216)
+    expect(beforeApply).toHaveLength(218)
+    expect(afterApply).toHaveLength(219)
     expect(() => evaluateAppliedMigrationLedger(beforeApply, previous)).not.toThrow()
     expect(() => evaluateAppliedMigrationLedger(beforeApply, repositoryState)).toThrow(/higgsfield_mcp_readonly/)
     expect(() => evaluateAppliedMigrationLedger(afterApply, previous)).toThrow(/unknown migration name/)
@@ -332,7 +350,7 @@ describe('Migration Guard v2 — production ledger set integrity', () => {
     // P1E (`handlarborsen_guarded_snapshot_store`, file 20261010130000) takes the enforced set
     // from 97 to 98 and this fixture from 134 to 135. Not applied yet: this line records the
     // post-apply state and is true only after the operator-approved apply.
-    expect(result.appliedLedgerCount).toBe(216)
+    expect(result.appliedLedgerCount).toBe(219)
     expect(result.unknownLedgerNames).toEqual([])
     expect(result.duplicateLedgerNames).toEqual([])
   })
@@ -470,9 +488,9 @@ describe('Migration Guard v2 — Vercel fail-closed runtime', () => {
     expect(result).toMatchObject({
       skipped: false,
       policyVersion: 2,
-      canonicalSqlCount: 193,
-      enforcedCount: 179,
-      appliedLedgerCount: 216,
+      canonicalSqlCount: 196,
+      enforcedCount: 182,
+      appliedLedgerCount: 219,
     })
   })
 })
@@ -681,7 +699,7 @@ it('recognizes the read-only Nov13 ledger observation and preserves fail-closed 
  expect(createHash('sha256').update(sql).digest('hex')).toBe('03dfd37e3749030523094dbdbca20b86a54b410b7be4acfa79f2ed6592b6014c')
  // Captured Nov13 evidence predates Office scopes, calendar run link, Family capacity,
  // the Dec3 voice migration and the Dec5 Crypto Lab paper snapshot schema.
- const officeNames = ['office_visit_sessions', 'office_step_activity', 'office_workflow_state', 'calendar_run_link', 'atlas_sanna_premium_speech_budget', 'crypto_paper_owner_snapshots_20261205', 'the_prompt_openai_image_reserve_monthly_cap','atlas_gemini_preview_claims', 'atlas_gemini_free_trial_grants', 'atlas_gemini_paid_demo_admission', 'crypto_research_snapshot_v1', 'theprompt_mira_private_import_foundation', 'theprompt_mira_private_intake', 'theprompt_mira_reviewed_transfer_v1', 'theprompt_mira_reviewed_release_v1', 'family_daily_social_capacity_mandate_boundary']
+ const officeNames = ['office_visit_sessions', 'office_step_activity', 'office_workflow_state', 'calendar_run_link', 'atlas_sanna_premium_speech_budget', 'crypto_paper_owner_snapshots_20261205', 'the_prompt_openai_image_reserve_monthly_cap','atlas_gemini_preview_claims', 'atlas_gemini_free_trial_grants', 'atlas_gemini_paid_demo_admission', 'crypto_research_snapshot_v1', 'theprompt_mira_private_import_foundation', 'theprompt_mira_private_intake', 'theprompt_mira_reviewed_transfer_v1', 'theprompt_mira_reviewed_release_v1', 'family_daily_social_capacity_mandate_boundary','vimelo_weekly_leads','vimelo_scoped_access','vimelo_scoped_weekly_integration']
  const beforeOffice = { ...repositoryState, sqlFiles: repositoryState.sqlFiles.filter((f: string) => !officeNames.some(n => f.endsWith('_' + n + '.sql'))), repositoryNames: repositoryState.repositoryNames.filter((n: string) => !officeNames.includes(n)), enforcedNames: repositoryState.enforcedNames.filter((n: string) => !officeNames.includes(n)) }
  expect(() => evaluateAppliedMigrationLedger(observation.migrationNames, repositoryState)).toThrow(/office_visit_sessions/)
  const beforeOfficeAndFamily = { ...beforeOffice, sqlFiles: beforeOffice.sqlFiles.filter((f: string) => !f.endsWith('_family_daily_social_capacity_20261114.sql')), repositoryNames: beforeOffice.repositoryNames.filter((n: string) => n !== 'family_daily_social_capacity_20261114'), enforcedNames: beforeOffice.enforcedNames.filter((n: string) => n !== 'family_daily_social_capacity_20261114') }

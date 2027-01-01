@@ -107,6 +107,7 @@ describe('project cover gallery · artwork', () => {
 describe('project cover gallery · mobile readability', () => {
   it('lays cards out in a responsive non-overlapping grid', () => {
     expect(CSS).toMatch(/\.gallery\s*\{[^}]*display:\s*grid/)
+    expect(CSS).toMatch(/\.card\s*\{[^}]*width:\s*100%/)
     expect(CSS).toMatch(/\.gallery\s*\{[^}]*grid-template-columns:\s*repeat\(2/)
     expect(CSS).toContain('@media (max-width: 767px)')
     expect(CSS).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/)
@@ -185,6 +186,24 @@ describe('project breadcrumbs', () => {
 })
 
 describe('project cover gallery rendered structure and orbit geometry', () => {
+  it('renders distinct covers for Omnira Studio, VIMELO and Trading without changing their destinations', () => {
+    const cards = composeAtlasRailCards([
+      { id: 'studio', slug: 'omnira-studio', name: 'Omnira Studio', color: '#22d3ee', href: '/projects/omnira-studio', runningRuns: null, pendingApprovals: null },
+      { id: 'vimelo', slug: 'vimelo', name: 'VIMELO', color: '#22d3ee', href: '/projects/vimelo', runningRuns: null, pendingApprovals: null },
+    ])
+    const out = renderToStaticMarkup(React.createElement(ProjectCoverGallery, { cards, projectsAvailable: true }))
+    const covers = ['/project-rail/omnira-studio.svg', '/project-covers/vimelo-studio-v1.svg', '/project-rail/trading.svg']
+    for (const cover of covers) {
+      expect(existsSync(join(WEB_ROOT, 'public', cover.slice(1))), cover).toBe(true)
+      expect(out).toContain(cover)
+    }
+    for (const href of ['/projects/omnira-studio', '/projects/vimelo', '/trading']) expect(out).toContain(`href="${href}"`)
+    expect(out).toContain('Systemarbetsyta')
+    expect(out).toContain('Utveckling')
+    expect(out).toContain('fixturdata')
+    expect(out.match(/<img\b/g)).toHaveLength(3)
+  })
+
   it('renders a native list of authorized destinations with one selection', () => {
     const cards = composeAtlasRailCards([
       { id: 'authorized-hb', slug: 'handlarborsen', name: 'Handlarborsen', color: '#22d3ee', href: '/projects/handlarborsen?ui=vnext', runningRuns: null, pendingApprovals: null },
@@ -199,7 +218,7 @@ describe('project cover gallery rendered structure and orbit geometry', () => {
     expect(out.match(/aria-pressed="true"/g)).toHaveLength(1)
     expect(out).toContain('aria-live="polite"')
     expect(out).not.toContain('disabled=""')
-    expect(out.match(/<img\b/g)).toHaveLength(2)
+    expect(out.match(/<img\b/g)).toHaveLength(3)
   })
 
   it('distinguishes unavailable from an empty authorized portfolio', () => {

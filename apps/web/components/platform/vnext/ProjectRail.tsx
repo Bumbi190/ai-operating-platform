@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronDown, CircleDot, Clock3 } from 'lucide-react'
 import { ATLAS_MODE_LABELS } from '@/lib/atlas/lifecycle'
 import type { AtlasHomeViewModel } from '@/lib/atlas/home-view-model'
 import { resolveRailSelectionIndex, type AtlasRailCard } from '@/lib/atlas/first-party-workspaces'
-import { presentationForProject } from '@/lib/atlas/project-presentation'
+import { presentationForProject, presentationForWorkspace } from '@/lib/atlas/project-presentation'
 import { resolveProjectRailKeyAction } from '@/lib/atlas/project-rail-keyboard'
 import { wrapIndex } from '@/lib/atlas/project-rail-geometry'
 import {
@@ -82,14 +82,14 @@ export function ProjectRail({ cards, generatedAt, availability }: ProjectRailPro
 
   /**
    * Card faces. Projects keep the existing slug-keyed presentation table; a
-   * system workspace carries its own label and has no hero image, so it renders
-   * through the same fallback a project without one already uses.
+   * system workspace has a separate presentation lookup and still renders
+   * through the same fallback when artwork is not registered.
    */
   const presentations = useMemo(
     () => cards.map((card) => (
       card.kind === 'PROJECT'
         ? presentationForProject(card.project.slug, card.project.name)
-        : { shortLabel: card.workspace.shortLabel }
+        : presentationForWorkspace(card.workspace.id, card.workspace.shortLabel)
     )),
     [cards],
   )

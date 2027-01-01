@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1000" viewBox="0 0 1200 1000">
+ <!-- Original decorative market/analysis emblem. No prices, charts, signals or live data. -->
+ <defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101c23"/><stop offset=".52" stop-color="#07131e"/><stop offset="1" stop-color="#0e1e2d"/></linearGradient>
+  <radialGradient id="a"><stop stop-color="#4fbaa9" stop-opacity=".35"/><stop offset=".5" stop-color="#197b74" stop-opacity=".14"/><stop offset="1" stop-color="#091720" stop-opacity="0"/></radialGradient>
+  <radialGradient id="b"><stop stop-color="#d3964d" stop-opacity=".28"/><stop offset="1" stop-color="#0a1620" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rim" x2=".82" y2="1"><stop stop-color="#f6e1aa"/><stop offset=".18" stop-color="#d0a761"/><stop offset=".32" stop-color="#594d3c"/><stop offset=".49" stop-color="#356b68"/><stop offset=".77" stop-color="#8ac4bc"/><stop offset=".94" stop-color="#243f49"/><stop offset="1" stop-color="#bd9b60"/></linearGradient>
+  <linearGradient id="inner" x2="1" y2="1"><stop stop-color="#183d44"/><stop offset=".6" stop-color="#0b242e"/><stop offset="1" stop-color="#102e39"/></linearGradient>
+  <radialGradient id="sphere" cx=".35" cy=".25"><stop stop-color="#488d85"/><stop offset=".47" stop-color="#1d5257"/><stop offset=".85" stop-color="#102e40"/><stop offset="1" stop-color="#081a2b"/></radialGradient>
+  <linearGradient id="metal" x2=".7" y2="1"><stop stop-color="#f5db9d"/><stop offset=".26" stop-color="#b79b64"/><stop offset=".55" stop-color="#745c3d"/><stop offset="1" stop-color="#ddc592"/></linearGradient>
+  <filter id="blur"><feGaussianBlur stdDeviation="25"/></filter>
+  <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.8"><feDropShadow dx="0" dy="30" stdDeviation="24" flood-color="#01070f" flood-opacity=".8"/></filter>
+  <clipPath id="globe"><circle cx="600" cy="421" r="141"/></clipPath>
+ </defs>
+ <rect width="1200" height="1000" fill="url(#bg)"/>
+ <ellipse cx="640" cy="415" rx="700" ry="520" fill="url(#a)"/>
+ <ellipse cx="1000" cy="285" rx="480" ry="400" fill="url(#b)"/>
+ <g stroke="#91aaa1" stroke-opacity=".11" fill="none">
+  <path d="M0 697h1200M0 758h1200M0 835h1200M0 936h1200M-250 1000L600 584M30 1000L600 584M310 1000L600 584M890 1000L600 584M1170 1000L600 584M1450 1000L600 584"/>
+  <ellipse cx="600" cy="640" rx="390" ry="118"/>
+  <ellipse cx="600" cy="640" rx="470" ry="143" stroke-dasharray="3 17"/>
+  <path d="M290 212A350 350 0 0 1 915 224" stroke-dasharray="80 27 3 14"/>
+ </g>
+ <ellipse cx="600" cy="703" rx="348" ry="68" fill="#020913" opacity=".9" filter="url(#blur)"/>
+ <ellipse cx="600" cy="689" rx="294" ry="51" fill="#58d5b6" opacity=".17" filter="url(#blur)"/>
+ <!-- Solid machined pedestal, miniature market compass. -->
+ <g filter="url(#shadow)">
+  <ellipse cx="600" cy="672" rx="312" ry="85" fill="#0c202a" stroke="#517b7d" stroke-width="2"/>
+  <path d="M288 647v24a312 85 0 0 0 624 0v-24" fill="#142e35" stroke="#577670" stroke-width="1.5"/>
+  <ellipse cx="600" cy="647" rx="312" ry="85" fill="url(#inner)" stroke="url(#rim)" stroke-width="3"/>
+  <ellipse cx="600" cy="647" rx="278" ry="67" fill="none" stroke="#a9c5b2" stroke-opacity=".36"/>
+ </g>
+ <g filter="url(#shadow)">
+  <circle cx="600" cy="421" r="252" fill="#081a24" stroke="#59786e" stroke-width="3"/>
+  <circle cx="600" cy="421" r="241" fill="url(#inner)" stroke="url(#rim)" stroke-width="8"/>
+  <circle cx="600" cy="421" r="220" fill="#0b2630" stroke="#729990" stroke-width="2"/>
+  <circle cx="600" cy="421" r="207" fill="none" stroke="#acbfa4" stroke-dasharray="4 17" stroke-width="2" stroke-opacity=".62"/>
+  <circle cx="600" cy="421" r="178" fill="none" stroke="url(#rim)" stroke-width="3" stroke-opacity=".85"/>
+  <path d="M600 176v32M845 421h-32M600 666v-32M355 421h32" stroke="#bca268" stroke-width="6" stroke-linecap="round"/>
+  <path d="M434 250l18 18M766 250l-18 18M766 592l-18-18M434 592l18-18" stroke="#8abdb0" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="600" cy="421" r="141" fill="url(#sphere)" stroke="#81c6b6" stroke-width="2"/>
+  <g clip-path="url(#globe)" stroke="#92c9bb" stroke-opacity=".43" stroke-width="1.5" fill="none">
+   <ellipse cx="600" cy="421" rx="91" ry="141"/><ellipse cx="600" cy="421" rx="43" ry="141"/>
+   <ellipse cx="600" cy="421" rx="141" ry="101"/><ellipse cx="600" cy="421" rx="141" ry="51"/>
+   <path d="M459 421h282M600 280v282"/>
+  </g>
+  <path d="M446 454C485 365 612 304 752 354" fill="none" stroke="#d4ae72" stroke-width="2.8" opacity=".83"/>
+  <path d="M446 454C485 365 612 304 752 354" fill="none" stroke="#e5c889" stroke-width="12" opacity=".13" filter="url(#blur)"/>
+  <circle cx="514" cy="374" r="7" fill="#e1c383" stroke="#f4e3b2" stroke-width="1.4"/>
+  <circle cx="692" cy="339" r="5.5" fill="#94d6c5" stroke="#d2f6ec" stroke-width="1.2"/>
+  <path d="M488 530l81-140 31 31-112 109z" fill="#7faeaa" fill-opacity=".7" stroke="#95c7c0"/>
+  <path d="M712 312L631 452 600 421Z" fill="url(#metal)" stroke="#edcd93" stroke-width="1.2"/>
+  <circle cx="600" cy="421" r="15" fill="#122f37" stroke="url(#rim)" stroke-width="4"/>
+  <circle cx="600" cy="421" r="5.5" fill="#ecd49b"/>
+  <path d="M390 320a241 241 0 0 1 207-140" stroke="#f1d29a" stroke-width="5" stroke-linecap="round" opacity=".8" fill="none"/>
+  <path d="M807 528a241 241 0 0 1-210 134" stroke="#92e5cf" stroke-width="4" stroke-linecap="round" opacity=".5" fill="none"/>
+ </g>
+ <path d="M287 412C248 475 279 540 354 563M918 285c73 31 108 90 83 165" fill="none" stroke="#99b7a5" stroke-width="2" opacity=".38"/>
+ <g fill="#d4be94" opacity=".68"><circle cx="289" cy="412" r="3.5"/><circle cx="1001" cy="450" r="3.5"/><circle cx="877" cy="174" r="2.2"/><circle cx="330" cy="210" r="2.5"/></g>
+</svg>

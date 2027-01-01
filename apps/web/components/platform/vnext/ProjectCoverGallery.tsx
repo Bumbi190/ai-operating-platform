@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { ArrowLeft, ArrowRight, ArrowUpRight, CircleDot } from 'lucide-react'
 import { ATLAS_MODE_LABELS } from '@/lib/atlas/lifecycle'
 import type { AtlasRailCard } from '@/lib/atlas/first-party-workspaces'
-import { presentationForProject, type ProjectPresentation } from '@/lib/atlas/project-presentation'
+import { presentationForProject, presentationForWorkspace, type ProjectPresentation } from '@/lib/atlas/project-presentation'
 import { resolveProjectRailKeyAction } from '@/lib/atlas/project-rail-keyboard'
 import { wrapIndex } from '@/lib/atlas/project-rail-geometry'
 import { markAtlasProjectRailOpen } from './AtlasProjectReturnShortcut'
@@ -143,7 +143,7 @@ export function ProjectCoverGallery({ cards, projectsAvailable }: ProjectCoverGa
             const workspace = card.kind === 'SYSTEM_WORKSPACE' ? card.workspace : null
             const presentation: ProjectPresentation = project
               ? presentationForProject(project.slug, project.name)
-              : { shortLabel: workspace!.shortLabel }
+              : presentationForWorkspace(workspace!.id, workspace!.shortLabel)
             const hasCover = Boolean(presentation.heroImage)
             const contain = presentation.heroFit === 'contain'
 

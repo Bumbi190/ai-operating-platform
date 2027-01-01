@@ -124,8 +124,10 @@ export const MIGRATION_GUARD_POLICY_VERSION = 2
 // Jan 1 VIMELO source-only reconciliation: weekly leads, scoped access, integration applied at
 // ledger versions 20270101093124, 20270101093133, 20270101093141; enforced 193/179 -> 196/182.
 // Exact reviewed SQL only; no replay, exemptions, ledger mutation or activation.
-export const EXPECTED_CANONICAL_SQL_COUNT = 196
-export const EXPECTED_ENFORCED_COUNT = 182
+// Jan 1 LinkedIn Community Management scope: one enforced canonical migration, pending approved apply.
+// 196/182 -> 197/183; frozen exceptions and fail-closed production guard unchanged.
+export const EXPECTED_CANONICAL_SQL_COUNT = 197
+export const EXPECTED_ENFORCED_COUNT = 183
 
 // Frozen baseline present when the original guard was introduced. NEVER grows.
 export const GRANDFATHERED_MIGRATION_NAMES = Object.freeze([
